@@ -75,7 +75,6 @@ export const SimpleHome: React.FC<{
   tools: ToolInfo[];
   onOpenTool: (m: ToolMode) => void;
   /** Takip bekleyen teklif sayısı (zil) */
-  followCount?: number;
   syncStatus?: SyncStatus;
   onSync?: () => void;
   onSignOut?: () => void;

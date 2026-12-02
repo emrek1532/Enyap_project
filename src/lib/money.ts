@@ -1,4 +1,4 @@
-import { trNum, trMoney } from './num';
+import { trMoney } from './num';
 import { Quote, QuoteItem } from '../types';
 
 export type Currency = Quote['currency'];
@@ -23,6 +23,3 @@ export const quoteAmountParts = (q: Quote): string[] => {
 
 /** Teklif tutarını tek satırda yazar: "12.000 TL + 500 USD" */
 export const formatQuoteAmount = (q: Quote): string => quoteAmountParts(q).join(' + ');
-
-export const hasAmount = (q: Quote) =>
-  (q.totalAmount || 0) > 0 || (q.amountUsd || 0) > 0 || (q.amountEur || 0) > 0;

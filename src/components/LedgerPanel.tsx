@@ -1,6 +1,6 @@
 import { listCard, ctrl, theadCls, SearchBox, FilterBar, WideOnly, NarrowOnly, LastEdit, NewButton } from './ListUI';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Search, Pencil, Trash2, X, Wallet, Receipt, Send, Loader2, Camera } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Wallet, Receipt, Send, Loader2, Camera } from 'lucide-react';
 import { Collection, Customer, Expense, UserRole } from '../types';
 import { CURRENCY_LABEL, Currency } from '../lib/money';
 import { findCustomer } from '../lib/customers';
@@ -1088,42 +1088,5 @@ const MultiExpenseForm: React.FC<{
         </div>
       </form>
     </div>
-  );
-};
-
-/** Cari hesap gibi başka ekranlardan, firması dolu yeni tahsilat formu */
-export const CollectionQuickForm: React.FC<{
-  customerName: string;
-  city?: string;
-  records: Collection[];
-  customers: Customer[];
-  currentRole: UserRole;
-  onCancel: () => void;
-  onSave: (c: Collection) => void;
-}> = ({ customerName, city, records, customers, currentRole, onCancel, onSave }) => {
-  const methods = useMemo(() => withExisting(COLLECTION_METHODS, records.map(r => r.method)), [records]);
-  const branches = useMemo(() => {
-    const out: { bank: string; branch: string }[] = [];
-    const seen = new Set<string>();
-    records.forEach(r => {
-      if (!r.bankBranch?.trim()) return;
-      const k = fold(`${r.bankName || ''}|${r.bankBranch}`);
-      if (seen.has(k)) return;
-      seen.add(k);
-      out.push({ bank: r.bankName || '', branch: r.bankBranch.trim() });
-    });
-    return out;
-  }, [records]);
-  const [record] = useState<Collection>(() => {
-    const now = new Date().toISOString();
-    return {
-      id: `thl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      date: today(), amount: 0, currency: 'TRY' as Currency, method: methods[0], description: '',
-      customerName, ...(city ? { city } : {}),
-      createdBy: currentRole, createdAt: now, updatedAt: now,
-    } as Collection;
-  });
-  return (
-    <MultiCollectionForm record={record} methods={methods} customers={customers} branches={branches} onCancel={onCancel} onSave={onSave} />
   );
 };

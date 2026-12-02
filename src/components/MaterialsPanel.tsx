@@ -501,7 +501,7 @@ export const MaterialsPanel: React.FC<{
         subtitle={SECTION_SUB.materials}
         icon={Package}
         onBack={onBack || (() => undefined)}
-        hero={{ lg: '/hero-malzeme-sabit.png', sm: '/hero-malzeme-sabit.png', materials: true }}
+        hero={{ lg: '/hero-malzeme-sabit.webp', sm: '/hero-malzeme-sabit.webp', materials: true }}
       />
       <div className="space-y-3 lg:space-y-4">
         {showOwn && showSup && <div className="flex gap-1 rounded-2xl border border-[#E2EAF3] bg-[#E7F3FC] p-1 lg:p-1.5" role="tablist">

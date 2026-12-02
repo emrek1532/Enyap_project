@@ -6,9 +6,6 @@ import type { ReqRow } from '../lib/requests';
 export const money = (m: Pick<Material, 'price' | 'currency'>) => (m.price > 0
   ? `${m.price.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${m.currency === 'TRY' ? 'TL' : m.currency}` : 'fiyat yok');
 
-/** Seçim bekleyen satır sayısı (adayı olup seçilmemiş; katalogda olmayanlar teklif notuna yazılır) */
-export const openCount = (rows: ReqRow[] | null | undefined) => rows?.filter(r => !r.skip && !r.pick && r.m.cands.length > 0).length || 0;
-
 /**
  * Okunan talep satırları: talepteki yazı, adet, katalog adayından seçim, atla.
  * Yeşil = ürün seçildi, sarı = seçim bekliyor, kırmızı yazı = katalogda yok.

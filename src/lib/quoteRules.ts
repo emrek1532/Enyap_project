@@ -21,23 +21,8 @@ export const isPendingQuote = (q: Pick<Quote, 'status' | 'lostReason'>) => PENDI
 /** Ekranda gösterilecek durum: pasifse 'pasif' */
 export const viewStatus = (q: Pick<Quote, 'status' | 'lostReason'>): QuoteStatus | 'pasif' => (isPassive(q) ? 'pasif' : q.status);
 
-/** Beklemede kalan teklif için bu kadar günden sonra "müşteri ile tekrar görüş" uyarısı çıkar */
-export const FOLLOW_UP_AFTER_DAYS = 3;
-
 export const quoteAgeInDays = (q: Quote, now = Date.now()) =>
   Math.floor((now - new Date(q.createdAt).getTime()) / DAY);
-
-/**
- * Bu tarihten önce girilen bekleyen tekliflerle işimiz kalmadı: yalnızca Beklemede görünürler,
- * "tekrar görüş" uyarısı sadece bu tarihten sonra girilen teklifler için çıkar.
- */
-export const FOLLOW_UP_START = new Date('2026-10-06T22:05:00Z').getTime();
-
-/** Takip tarihi verilmişse o gün (ve sonrası) "tekrar görüş"; verilmemişse 3 gün kuralı */
-export const needsFollowUp = (q: Quote) =>
-  isPendingQuote(q) && (q.followUpAt
-    ? q.followUpAt <= localDay()
-    : new Date(q.createdAt).getTime() >= FOLLOW_UP_START && quoteAgeInDays(q) >= FOLLOW_UP_AFTER_DAYS);
 
 /** Takip günü bugün ya da geçmiş (bekleyen tekliflerde) */
 export const followDue = (q: Quote, today = localDay()) =>

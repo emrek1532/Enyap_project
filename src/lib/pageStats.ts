@@ -2,7 +2,7 @@ import { notIade } from './constants';
 import { trNum, trMoney } from './num';
 import { AppData, Collection, Expense, Quote } from '../types';
 import { dayOf } from './dates';
-import { isPassive, isPendingQuote, needsFollowUp } from './quoteRules';
+import { followDue, isPassive, isPendingQuote } from './quoteRules';
 import { Rates, quoteTry } from './rates';
 
 /** Sayfa başlığındaki (koyu bant) özet rakam */
@@ -42,7 +42,7 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
     const all = view.quotes.filter(q => q.status !== 'iptal');
     const won = all.filter(q => q.status === 'onaylandi');
     const pend = view.quotes.filter(q => q.status === 'gonderildi');
-    const follow = view.quotes.filter(needsFollowUp).length;
+    const follow = view.quotes.filter(q => followDue(q)).length;
     const av = all.reduce((a, q) => a + qv(q), 0), wv = won.reduce((a, q) => a + qv(q), 0);
     return [
       { label: `${view.label} verilen`, value: lira(av), sub: `${n(all.length)} teklif` },
@@ -54,7 +54,7 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
     const month = quotes.filter(q => inR(q.createdAt, mFrom) && q.status !== 'iptal');
     const won = month.filter(q => q.status === 'onaylandi');
     const pend = month.filter(q => q.status === 'gonderildi');
-    const follow = quotes.filter(needsFollowUp).length;
+    const follow = quotes.filter(q => followDue(q)).length;
     const mv = month.reduce((a, q) => a + qv(q), 0), wv = won.reduce((a, q) => a + qv(q), 0);
     const pv = pend.reduce((a, q) => a + qv(q), 0);
     // Geçen ayın aynı gün aralığı (1 → bugünün günü; ay kısaysa ay sonu)
