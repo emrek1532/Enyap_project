@@ -5,7 +5,7 @@ import { dayOf } from '../lib/dates';
 import { Printer, Share2, Trash2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, LayoutList, Columns3, Phone, BellRing, Bookmark, X, MapPin, PackageCheck, Loader2 } from 'lucide-react';
 import { listCard, ctrl, rowCls, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
-import { needsFollowUp, quoteAgeInDays, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays } from '../lib/quoteRules';
+import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
 import { QuoteBoard, BoardCol } from './QuoteBoard';
 import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
@@ -184,7 +184,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           (statusFilter === 'aktif'
             ? isPendingQuote(quote)
             : statusFilter === 'takip'
-              ? needsFollowUp(quote)
+              ? followDue(quote)
               : statusFilter === 'pasif'
                 ? isPassive(quote)
               : statusFilter === 'siparis'
@@ -218,7 +218,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
     () => [...new Set(quotes.map((q) => q.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')),
     [quotes]
   );
-  const followUpCount = useMemo(() => quotes.filter(needsFollowUp).length, [quotes]);
+  const followUpCount = useMemo(() => quotes.filter(q => followDue(q)).length, [quotes]);
   const orderCount = useMemo(() => quotes.filter(isOrderWaiting).length, [quotes]);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processErr, setProcessErr] = useState('');
@@ -322,7 +322,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
 
   // Kayıtlı filtreler
   const saveCurrent = () => {
-    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Görüşülecek', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', searchTerm.trim()].filter(Boolean).join(' · ');
+    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Bugün aranacak', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', searchTerm.trim()].filter(Boolean).join(' · ');
     const name = prompt('Bu filtreye bir ad verin', def || 'Filtrem')?.trim();
     if (!name) return;
     setSaved([...saved.filter(f => f.name !== name), { name, status: statusFilter, city: cityFilter, from: dateFrom, to: dateTo, search: searchTerm, preset: activePreset }].slice(-8));
@@ -373,7 +373,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               <option value="all">Tüm Teklifler</option>
               <option value="aktif">Beklemede</option>
               <option value="pasif">Pasif (neden seçilmiş)</option>
-              <option value="takip">Tekrar Görüşülecek ({followUpCount})</option>
+              <option value="takip">Bugün aranacak ({followUpCount})</option>
               <option value="expiring">Süresi Dolanlar ({expiringCount})</option>
               <option value="siparis">Sipariş Bekleyen ({orderCount})</option>
               <option value="onaylandi">Onaylandı</option>
@@ -535,7 +535,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                     <StatusPill status={viewStatus(quote)} />
                     {priceChanges.has(quote.id) && <span className="mt-1 block w-fit">{priceBadge(quote.id)}</span>}
                     {quote.status === 'gonderildi' && quote.lostReason && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
-                    {needsFollowUp(quote) && !quote.followUpAt && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border bg-[#E6F7F4] text-[#008F79] border-[#00B49A]/30 whitespace-nowrap">⏰ Tekrar görüş ({quoteAgeInDays(quote)} gün)</span>}
                     {isPendingQuote(quote) && <span className="mt-1 flex flex-wrap gap-1">{extraBadges(quote)}</span>}
                   </td>
                   <td className="hidden xl:table-cell py-3 px-3 text-slate-600 whitespace-nowrap tabular-nums"><span className="inline-flex items-center gap-1.5"><CalendarDays className="w-4 h-4 text-slate-400" />{new Date(quote.createdAt).toLocaleDateString('tr-TR')}</span></td>

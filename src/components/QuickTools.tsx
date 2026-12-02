@@ -1,9 +1,12 @@
-import React, { useEffect } from 'react';
-import { Bot, Mic, Search, X } from 'lucide-react';
+import React, { Suspense, lazy, useEffect } from 'react';
+import { Bot, Loader2, Mic, Search, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
-import { QuickPrice } from './QuickPrice';
-import { QuoteBuilder } from './QuoteBuilder';
-import { VoiceCommand, VoiceResult } from './VoiceCommand';
+import type { VoiceResult } from './VoiceCommand';
+
+// Araçlar yalnız açılınca yüklenir (ana dosyayı küçültür)
+const QuickPrice = lazy(() => import('./QuickPrice').then(m => ({ default: m.QuickPrice })));
+const QuoteBuilder = lazy(() => import('./QuoteBuilder').then(m => ({ default: m.QuoteBuilder })));
+const VoiceCommand = lazy(() => import('./VoiceCommand').then(m => ({ default: m.VoiceCommand })));
 
 export type ToolMode = 'search' | 'ask' | 'draft' | 'voice';
 export type ToolAllow = { quote: boolean; collection: boolean; expense: boolean };
@@ -60,29 +63,13 @@ export const QuickToolsModal: React.FC<{
           <button onClick={onClose} className="p-2 rounded-xl text-slate-500 hover:bg-slate-100" aria-label="Kapat"><X className="w-5 h-5" /></button>
         </div>
         <div className="overflow-y-auto p-3 pb-[calc(0.75rem+env(safe-area-inset-bottom,0px))]">
+          <Suspense fallback={<div className="py-10 flex justify-center text-slate-400"><Loader2 className="w-6 h-6 animate-spin" /></div>}>
           {active === 'search' && <QuickPrice quotes={quotes} customers={customers} ai={ai} onOpenQuote={q => { onClose(); onOpenQuote(q); }} onOpenCustomer={onOpenCustomer && (n => { onClose(); onOpenCustomer(n); })} />}
           {active === 'draft' && <QuoteBuilder quotes={quotes} customers={customers} onDraft={draft => { onClose(); onVoice({ kind: 'quote', draft }); }} />}
           {active === 'voice' && <VoiceCommand customers={customers.map(c => c.name)} allow={allow} onResult={r => { onClose(); onVoice(r); }} />}
+          </Suspense>
         </div>
       </div>
     </div>
   );
 };
-
-/** Ana sayfadaki kısayol düğmeleri */
-export const QuickToolButtons: React.FC<{ tools: ToolInfo[]; onOpen: (m: ToolMode) => void }> = ({ tools, onOpen }) => (
-  <div className={`grid grid-cols-2 gap-2 sm:gap-3 ${tools.length >= 4 ? 'lg:grid-cols-4' : tools.length === 3 ? 'lg:grid-cols-3' : ''}`}>
-    {tools.map(t => (
-      <button key={t.key} onClick={() => onOpen(t.key)}
-        className="group flex items-center gap-3 p-2.5 sm:p-3 rounded-2xl bg-white/90 backdrop-blur border border-white shadow-[0_4px_18px_-8px_rgba(15,60,120,0.25)] text-left hover:-translate-y-0.5 hover:shadow-[0_10px_24px_-10px_rgba(15,60,120,0.35)] active:scale-[0.98] transition">
-        <span className={`w-10 h-10 sm:w-11 sm:h-11 rounded-xl bg-gradient-to-br ${t.tone} text-white flex items-center justify-center shrink-0 shadow-sm`}>
-          <t.icon className="w-5 h-5" />
-        </span>
-        <span className="min-w-0">
-          <span className="block text-sm font-black text-slate-900 truncate">{t.label}</span>
-          <span className="block text-[11px] text-slate-500 truncate">{t.desc}</span>
-        </span>
-      </button>
-    ))}
-  </div>
-);

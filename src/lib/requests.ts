@@ -5,8 +5,7 @@
  */
 import { supabase } from './supabase';
 import type { Material } from './materials';
-import type { Quote, QuoteItem } from '../types';
-import { Match, PrefRule, ReqLine, excelToText, imageToDataUrl, listDiscounts, matchLine, readRequest } from './requestRead';
+import { Match, ReqLine, imageToDataUrl } from './requestRead';
 
 export type RequestStatus = 'yeni' | 'hazirlaniyor' | 'yuklendi' | 'iptal';
 export const REQUEST_STATUS: Record<RequestStatus, { label: string; cls: string }> = {
@@ -146,69 +145,4 @@ export function subscribeRequests(onChange: (id: string) => void): () => void {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'quote_requests' }, (p: any) => onChange(p.new?.id || p.old?.id))
     .subscribe();
   return () => { supabase.removeChannel(ch); };
-}
-
-/**
- * Talebi okur: yazı/Excel cihazda (yapay zekâsız), fotoğraf yapay zekâyla; her satır kataloğa eşleştirilir.
- * Birden çok kaynak varsa satırlar birleştirilir.
- */
-export async function readRequestLines(req: Pick<QuoteRequest, 'rawText' | 'files'>, prefs: PrefRule[], onStep?: (s: string) => void): Promise<{ rows: ReqRow[]; customer: string }> {
-  const lines: ReqLine[] = [];
-  let customer = '';
-  if (req.rawText?.trim()) {
-    onStep?.('Yazı okunuyor…');
-    const out = await readRequest({ text: req.rawText });
-    lines.push(...out.lines);
-  }
-  for (const f of req.files) {
-    const blob = await (await fetch(await fileUrl(f.path))).blob();
-    if (f.type.startsWith('image/')) {
-      onStep?.('Fotoğraf okunuyor (yapay zekâ)…');
-      const url = await new Promise<string>((ok, bad) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.onerror = bad; r.readAsDataURL(blob); });
-      const out = await readRequest({ image: url });
-      lines.push(...out.lines);
-      customer ||= out.customer;
-    } else if (/sheet|excel|\.xlsx$/i.test(f.type + f.name)) {
-      onStep?.('Excel okunuyor…');
-      const t = await excelToText(new File([blob], f.name));
-      if (t) lines.push(...(await readRequest({ text: t })).lines);
-    }
-  }
-  if (!lines.length) throw new Error('Talepte ürün satırı bulunamadı. Yazıyı ya da dosyayı kontrol edin.');
-  onStep?.('Katalogda aranıyor…');
-  const rows = await Promise.all(lines.map(async l => {
-    const m = await matchLine(l, prefs);
-    return { ...l, m, pick: m.pick, skip: false } as ReqRow;
-  }));
-  return { rows, customer };
-}
-
-/**
- * Satırlardan teklif taslağı: seçilen ürün, liste iskontosu; o firmaya daha önce aynı ürün için verilen iskonto varsa o.
- * auto=true: seçilmemiş satırlarda ilk aday alınır (otomatik hazırla); bulunamayanlar nota yazılır.
- */
-export async function rowsToDraft(rows: ReqRow[], customerName: string, quotes: Quote[], opts: { auto?: boolean; city?: string; note?: string } = {}): Promise<{ draft: Partial<Quote>; missing: string[] }> {
-  const missing: string[] = [];
-  const use: { r: ReqRow; m: Material }[] = [];
-  for (const r of rows) {
-    if (r.skip) continue;
-    const code = r.pick || (opts.auto ? r.m.cands[0]?.code : null);
-    const m = code ? r.m.cands.find(c => c.code === code) : undefined;
-    if (m) use.push({ r, m }); else missing.push(r.text);
-  }
-  const disc = await listDiscounts(use.map(u => u.m.code)).catch(() => new Map<string, number>());
-  // Bu firmaya son verilen iskonto (ürün koduna göre)
-  const key = customerName.trim().toLocaleUpperCase('tr-TR');
-  const last = new Map<string, number>();
-  quotes.filter(q => q.customerName.trim().toLocaleUpperCase('tr-TR') === key)
-    .sort((a, b) => a.createdAt.localeCompare(b.createdAt))
-    .forEach(q => q.items.forEach(i => { if (i.code) last.set(i.code, i.discount); }));
-  const items: QuoteItem[] = use.map(({ r, m }, i) => ({
-    id: `it-${Date.now()}-${i}`, code: m.code, productName: m.name, quantity: r.qty,
-    unit: (m.unit || r.unit) as QuoteItem['unit'], unitPrice: m.price, currency: m.currency,
-    discount: last.get(m.code) ?? disc.get(m.code) ?? 0, vatRate: m.vatRate ?? 20, totalPrice: 0,
-    notes: !r.pick && opts.auto ? `Otomatik seçildi, kontrol edin. Talep: ${r.text}` : undefined,
-  }));
-  const notes = [opts.note, missing.length ? `Katalogda bulunamayan talep satırları: ${missing.join('; ')}` : ''].filter(Boolean).join('\n');
-  return { draft: { customerName, ...(opts.city ? { city: opts.city } : {}), items, ...(notes ? { notes } : {}) }, missing };
 }

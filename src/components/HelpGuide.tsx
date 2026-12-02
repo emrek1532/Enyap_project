@@ -20,7 +20,7 @@ const GUIDE: [string, string[]][] = [
     'Bugün / Bu hafta / Bu ay / Geçen ay / Bu yıl düğmeleri tarih aralığını tek dokunuşla seçer; tekrar basınca kaldırır.',
     'Bir teklife dokununca ayrıntısı açılır: PDF önizleme, WhatsApp/e-posta ile gönderme, düzenleme, onaylama veya iptal (iptal = sipariş olup sonradan iptal).',
     'Bekleyen teklifte "Neden bekliyor?" seçilir (Fiyat yüksek, Rakip daha ucuz…); rakip firma ve fiyatı not düşülebilir. Raporda nedenlere göre dağılım görünür.',
-    '"Tekrar görüşülecek" filtresi uzun süredir cevap bekleyen teklifleri gösterir.',
+    '"Bugün aranacak" filtresi, arama günü bugün ya da geçmiş olan bekleyen teklifleri gösterir (tarih teklif penceresinden verilir).',
   ]],
   ['Müşteriler', [
     'Liste sekmesi: firmalar, teklif/onay/bekleyen sayıları ve onaylı toplam tutar. Firmaya dokununca cari kartı açılır.',

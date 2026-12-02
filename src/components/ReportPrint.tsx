@@ -138,16 +138,6 @@ export const ReportPrint: React.FC<{ doc: PrintDoc }> = ({ doc }) => createPorta
   document.body,
 );
 
-/** Tarayıcının yazdır penceresini açar; PDF dosya adı sayfa başlığından gelir */
-export function printReport(fileName: string) {
-  const prev = document.title;
-  document.title = fileName;
-  const restore = () => { document.title = prev; window.removeEventListener('afterprint', restore); };
-  window.addEventListener('afterprint', restore);
-  // İçerik çizildikten sonra yazdır
-  window.setTimeout(() => window.print(), 50);
-}
-
 /** Her raporda görünen hazırlayan bilgisi */
 export const PREPARER = { name: 'Emre KARAKAYA', title: 'Makine Mühendisi · Bölge Satış Sorumlusu' };
 

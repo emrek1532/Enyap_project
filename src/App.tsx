@@ -38,7 +38,7 @@ import { Header, BandTools } from './components/Header';
 import type { ActiveTab } from './components/Sections';
 import { HERO_IMG, PageHeader, SECTION_META, SECTION_SUB } from './components/Sections';
 import { Sidebar } from './components/Sidebar';
-import { isOrderWaiting, needsFollowUp, nextRev, quoteNo, supersededMap } from './lib/quoteRules';
+import { isOrderWaiting, nextRev, quoteNo, supersededMap } from './lib/quoteRules';
 import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
@@ -48,7 +48,7 @@ import { useSetting } from './lib/settings';
 import { BottomNav } from './components/BottomNav';
 import { readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
-import { AdminPanel, PendingScreen } from './components/AdminPanel';
+import { PendingScreen } from './components/PendingScreen';
 import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
 import { UpdateBanner } from './components/UpdateBanner';
@@ -75,6 +75,7 @@ const MaterialsPanel = lazy(() => loaders.materials().then(m => ({ default: m.Ma
 const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.ReportsPanel })));
 const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
 const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
+const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
 export default function App() {
@@ -986,7 +987,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               userName={userName}
               tools={tools}
               onOpenTool={openTool}
-              followCount={liveQuotes.filter(needsFollowUp).length}
               reviewQuotes={profile.isAdmin ? liveQuotes.filter(q => q.reviewPending) : []}
               myRequests={requests.filter(r => r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))}
               onOpenRequest={id => setOpenRequestId(id)}

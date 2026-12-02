@@ -51,18 +51,6 @@ export function useRates(quotes: Quote[]): Rates {
   return rates;
 }
 
-/** Teklifin KDV hariç TL karşılığı */
-export function quoteNetTry(q: Quote, r: Rates): number {
-  const toTry = (v: number, c?: string) => v * (c === 'USD' ? r.USD : c === 'EUR' ? r.EUR : 1);
-  if (q.items?.length) {
-    return q.items.reduce((s, it) =>
-      s + toTry((it.quantity || 0) * (it.unitPrice || 0) * (1 - (it.discount || 0) / 100), it.currency || q.currency), 0);
-  }
-  // Kalemsiz tekliflerde tutarlar KDV dahil tutulur (Excel'den gelenler de KDV dahile çevrildi)
-  const broken = (q.amountTry || 0) + toTry(q.amountUsd || 0, 'USD') + toTry(q.amountEur || 0, 'EUR');
-  return (broken > 0 ? broken : toTry(q.totalAmount || 0, q.currency)) / 1.2;
-}
-
 /**
  * Teklifin TL karşılığı, Google Sheet'teki "Genel Toplam TL" ile aynı formül:
  * TL + USD × güncel kur + EUR × güncel kur (kırılım yoksa toplam tutar kendi para biriminden çevrilir).
