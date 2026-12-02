@@ -83,17 +83,17 @@ const CSS = `
 .rp-doc *{box-sizing:border-box}
 .rp-page{position:relative;width:${PAGE_W}px;height:${PAGE_H}px;overflow:hidden;background:#fff}
 .rp-blk{padding-bottom:12px}
-.rp-cover{position:relative;height:150px;border-radius:14px;overflow:hidden;background:#0b2a4c url('/hero-teklifler-2.webp') right center/cover no-repeat;color:#fff}
+.rp-cover{position:relative;height:205px;border-radius:14px;overflow:hidden;background:#0b2a4c url('/hero-teklifler-2.webp') right center/cover no-repeat;color:#fff}
 .rp-cover .ov{position:absolute;inset:0;background:linear-gradient(90deg,rgba(9,33,62,0.97) 0%,rgba(11,42,76,0.9) 42%,rgba(11,42,76,0.35) 75%,rgba(11,42,76,0.1) 100%)}
-.rp-cover .in{position:absolute;left:22px;top:0;bottom:0;display:flex;flex-direction:column;justify-content:center;gap:12px;max-width:420px}
+.rp-cover .in{position:absolute;left:22px;top:22px;display:flex;flex-direction:column;gap:12px;max-width:420px}
 .rp-cover .in img{height:34px;width:auto;display:block;align-self:flex-start}
 .rp-cover h1{margin:0;font-size:25px;font-weight:800;letter-spacing:-0.01em;color:#fff;line-height:1.1}
 .rp-cover .rp-sub{margin-top:4px;font-size:11px;color:#BFD9F2}
-.rp-meta{display:flex;gap:8px}
-.rp-meta>div{flex:1;background:#F1F6FC;border:1px solid #DCE7F3;border-left:4px solid var(--c);border-radius:10px;padding:8px 12px}
-.rp-meta i{display:block;font-style:normal;font-size:8.5px;font-weight:800;letter-spacing:0.08em;text-transform:uppercase;color:var(--c)}
-.rp-meta b{display:block;font-size:13px;font-weight:800;margin-top:2px;color:#0B2343}
-.rp-meta span{display:block;font-size:9.5px;color:#5E7491;margin-top:1px}
+.rp-cover .bot{position:absolute;left:22px;right:22px;bottom:16px;display:flex;gap:26px;padding-top:11px;border-top:1px solid rgba(255,255,255,0.22)}
+.rp-cover .bot>div{padding-left:11px;border-left:3px solid var(--c)}
+.rp-cover .bot i{display:block;font-style:normal;font-size:8.5px;font-weight:800;letter-spacing:0.09em;text-transform:uppercase;color:#8FC3EC}
+.rp-cover .bot b{display:block;font-size:13.5px;font-weight:800;margin-top:2px;color:#fff}
+.rp-cover .bot span{display:block;font-size:9.5px;color:#C9DDF1;margin-top:1px}
 .rp-run{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #006DBB;padding:0 2px 7px}
 .rp-run img{height:24px;display:block}
 .rp-run b{font-size:12px;font-weight:800;color:#173F73}
@@ -298,13 +298,14 @@ function kpiHtml(k: PrintKpi, i: number): string {
 
 type Block = { html: string; table?: { sec: PrintSection }; breakBefore?: boolean };
 
+const metaItems = (doc: PrintDoc) => `<div style="--c:#00B49A"><i>Hazırlayan</i><b>${esc(PREPARER.name)}</b><span>${esc(PREPARER.title)}</span></div>
+  <div style="--c:#5DA9D6"><i>Dönem</i><b>${esc(doc.period)}</b><span>Rapor kapsamı</span></div>`;
 function coverHtml(doc: PrintDoc): string {
+  // Kapak tek parça: logo ve başlık üstte, hazırlayan / dönem altta (aynı banner içinde)
   return `<div class="rp-cover"><div class="ov"></div><div class="in"><img src="/logo-dark.png" alt="ENYAP"/>
-    <div><h1>${esc(doc.title)}</h1><div class="rp-sub">${esc(doc.subtitle || 'Enyap Isı Sistemleri Pazarlama Ltd. Şti.')}</div></div></div></div>`;
+    <div><h1>${esc(doc.title)}</h1><div class="rp-sub">${esc(doc.subtitle || 'Enyap Isı Sistemleri Pazarlama Ltd. Şti.')}</div></div></div>
+    <div class="bot">${metaItems(doc)}</div></div>`;
 }
-/** Kapağın altındaki hazırlayan / dönem kutuları */
-const metaHtml = (doc: PrintDoc) => `<div class="rp-meta"><div style="--c:#00B49A"><i>Hazırlayan</i><b>${esc(PREPARER.name)}</b><span>${esc(PREPARER.title)}</span></div>
-  <div style="--c:#006DBB"><i>Dönem</i><b>${esc(doc.period)}</b><span>Rapor kapsamı</span></div></div>`;
 const runHtml = (doc: PrintDoc) => `<div class="rp-run"><img src="/teklif-logo.jpg" alt="Enyap"/><div><b>${esc(doc.title)}</b><span>${esc(doc.period)}</span></div></div>`;
 
 function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
@@ -323,7 +324,7 @@ function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; 
 
 /** Raporun blokları: kapak, özet, öne çıkanlar, grafik satırları, tablolar */
 function reportBlocks(doc: PrintDoc): Block[] {
-  const out: Block[] = [{ html: coverHtml(doc) }, { html: metaHtml(doc) }];
+  const out: Block[] = [{ html: coverHtml(doc) }];
   if (doc.summary?.length) out.push({ html: `<div class="rp-kpis">${doc.summary.map(kpiHtml).join('')}</div>` });
   if (doc.highlights?.length) out.push({ html: `<div class="rp-hl"><h3><i></i>Öne çıkanlar</h3><ul>${doc.highlights.map(h => `<li style="--c:${TONE[h.tone || 'blue'].c}">${h.text}</li>`).join('')}</ul></div>` });
   if (doc.suggestions?.length) out.push({ html: `<div class="rp-sg"><h3><i></i>Öneriler</h3><ol>${doc.suggestions.map((g, i) => `<li><span class="n">${i + 1}</span><span><b>${esc(g.title)}:</b> ${esc(g.text)}</span></li>`).join('')}</ol></div>` });
