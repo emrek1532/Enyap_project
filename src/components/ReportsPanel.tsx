@@ -712,10 +712,6 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
     const weakFirms = customerRows.filter(r => r.total >= 5 && r.totalAmt > 0 && r.approvedAmt / r.totalAmt < 0.4).sort((a, b) => b.totalAmt - a.totalAmt);
     if (weakFirms.length) suggestions.push({ title: 'Düşük dönüşümlü firmalarla görüşün',
       text: weakFirms.slice(0, 3).map(r => `${r.name} (${r.total} teklif, ${pct(r.approvedAmt, r.totalAmt)})`).join(', ') + ': teklif çok, onay az; nedenini konuşun.' });
-    const avgRate = stats.totalAmt > 0 ? stats.approvedAmt / stats.totalAmt : 0;
-    const weakCity = cities.filter(([, g]) => g.total >= 10 && g.totalAmt > 0).sort((a, b) => a[1].approvedAmt / a[1].totalAmt - b[1].approvedAmt / b[1].totalAmt)[0];
-    if (weakCity && weakCity[1].approvedAmt / weakCity[1].totalAmt < avgRate - 0.05) suggestions.push({ title: `${weakCity[0]} bölgesine ağırlık verin`,
-      text: `Satış oranı ${pct(weakCity[1].approvedAmt, weakCity[1].totalAmt)}, genel ortalama ${pct(stats.approvedAmt, stats.totalAmt)}. Ziyaret ve teklif takibi artırılabilir.` });
     if (stats.approvedAmt > 0 && colTry / stats.approvedAmt < 0.7) suggestions.push({ title: 'Tahsilatı hızlandırın',
       text: `Tahsilat / onay oranı %${share(colTry, stats.approvedAmt)}. Açık bakiyeleri ve vadesi gelen çekleri takip edin.` });
     // Önemli müşteri sessizleşti: dönemde onay veren, son 60 günde teklif istemeyen
@@ -724,6 +720,106 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
     const quiet = firmsByAppr.slice(0, 15).filter(r => Date.now() - (lastQuote.get(foldName(r.name)) || 0) > 60 * DAY_MS);
     if (quiet.length) suggestions.push({ title: 'Sessizleşen önemli müşterileri arayın',
       text: `${names(quiet.map(r => r.name))} son 60 günde teklif istemedi; dönemde onay vermiş firmalar.` });
+
+    // ---- Bölge analizi: teklif, onay, bekleme nedeni ve harcama birlikte ----
+    const avgRate = stats.totalAmt > 0 ? stats.approvedAmt / stats.totalAmt : 0;
+    const monthsN = Math.max(1, monthly.length);
+    const expTry = pExpenses.filter(x => (x.currency || 'TRY') === 'TRY');
+    const expTotal = expTry.reduce((a, x) => a + x.amount, 0);
+    // Harcamadaki bölge yazımı şehirle eşleştirilir ("KONYA BÖLGE" → Konya, "AFYON" → Afyonkarahisar)
+    const cityOf = (region: string) => {
+      const fr = foldName(region), w = fr.split(/\s+/)[0] || fr;
+      const hit = cities.find(([n]) => { const fc = foldName(n); return fr === fc || fr.includes(fc) || (w.length >= 4 && fc.startsWith(w)); });
+      return hit ? hit[0] : region.trim();
+    };
+    const expByCity = new Map<string, { name: string; amt: number; n: number }>();
+    expTry.forEach(x => {
+      const name = x.region?.trim() ? cityOf(x.region) : ''; if (!name) return;
+      const k = foldName(name); const g = expByCity.get(k) || { name, amt: 0, n: 0 };
+      g.amt += x.amount; g.n++; expByCity.set(k, g);
+    });
+    const cityRate = (g: { approvedAmt: number; totalAmt: number }) => (g.totalAmt > 0 ? g.approvedAmt / g.totalAmt : 0);
+    const topReasonIn = (city: string) => {
+      const m = new Map<string, number>();
+      pQuotes.filter(q => (isPending(q) || isPassive(q)) && foldName(q.city || '') === foldName(city)).forEach(q => {
+        const r = splitReason(q.lostReason).reason; if (r) m.set(r, (m.get(r) || 0) + 1);
+      });
+      return [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    };
+    const homeCities = new Set([...cities].sort((a, b) => b[1].total - a[1].total).slice(0, 3).map(([n]) => foldName(n)));
+    const REGION_ACTION: Record<string, string> = {
+      'Teslim süresi': 'bölgede stok/depo olmaması teslimi uzatıyor olabilir; konsinye stok, yerel bayi ya da haftalık sabit sevkiyat günü değerlendirilebilir',
+      'Fiyat yüksek': 'uzaklık ve nakliye maliyeti fiyatı yükseltiyor olabilir; bölgeye özel iskonto, toplu sevkiyat ya da alternatif marka denenebilir',
+      'Rakip daha ucuz': 'bölgede yerel rakip güçlü; rakip fiyatları not edilip hedef fiyatlı teklif verilebilir',
+      'Proje ertelendi': 'projeler ertelenmiş; proje takvimine göre arama tarihi girilmeli',
+      'Müşteri düşünüyor': 'karar süreci uzun; teklif sonrası 3-5 gün içinde aranmalı',
+    };
+    const weakRegions = cities.filter(([name, g]) => g.total >= 5 && !homeCities.has(foldName(name)) && cityRate(g) < avgRate - 0.1)
+      .sort((a, b) => b[1].totalAmt - a[1].totalAmt).slice(0, 3);
+    const overallEff = stats.approvedAmt > 0 ? expTotal / stats.approvedAmt : 0;
+    const regionTips = weakRegions.map(([name, g]) => {
+      const ex = expByCity.get(foldName(name));
+      const r = topReasonIn(name);
+      const action = (r && REGION_ACTION[r[0]]) || 'bölgede depo/stok ve düzenli ziyaret olmaması geri dönüşü düşürüyor olabilir; bekleme nedenleri girilirse asıl sebep netleşir. Yerel bayi ya da anlaşmalı tesisatçı ile çalışmak değerlendirilebilir';
+      return { title: `${name}: geri dönüş düşük`,
+        text: `${g.total} teklif, ${g.approved} onay (satış oranı ${pct(g.approvedAmt, g.totalAmt)}, genel ${pct(stats.approvedAmt, stats.totalAmt)})${ex ? `; bölgeye ${tl(ex.amt)} saha harcaması yapıldı${g.approvedAmt > 0 ? ` (her 100 TL satışa ${trMoney((ex.amt / g.approvedAmt) * 100)} TL, genelde ${trMoney(overallEff * 100)} TL)` : ''}` : ''}. ${r ? `Bekleyenlerde en sık neden "${r[0]}" (${r[1]} teklif): ` : ''}${action}.` };
+    });
+    // Harcama verimi: bölgeye yapılan harcama ile o bölgeden onaylanan satış
+    const effRows = [...expByCity.values()].map(x => {
+      const c = cities.find(([n]) => foldName(n) === foldName(x.name));
+      return { ...x, appr: c ? c[1].approvedAmt : 0, approved: c ? c[1].approved : 0, total: c ? c[1].total : 0 };
+    }).sort((a, b) => b.amt - a.amt);
+    const weakSet = new Set(weakRegions.map(([n]) => foldName(n)));
+    // Zayıf bölge önerisinde harcama zaten yazılı; aynı bölge ikinci kez önerilmez
+    const wasteful = effRows.filter(x => !weakSet.has(foldName(x.name)) && x.amt >= 5000 && (x.appr <= 0 || x.amt / x.appr > overallEff * 3)).slice(0, 2);
+    wasteful.forEach(x => suggestions.push({ title: `${x.name}: harcama yüksek, satış düşük`,
+      text: `Bölgeye ${tl(x.amt)} harcama (${x.n} kayıt) yapıldı; karşılığında ${x.approved} onay${x.appr > 0 ? ` (${tl(x.appr)}, her 100 TL satışa ${trMoney((x.amt / x.appr) * 100)} TL harcama; genelde ${trMoney(overallEff * 100)} TL)` : ''}. Ziyaretler sonuca bağlanmalı; ilk görüşmeler telefon/görüntülü yapılıp sahaya yalnız sıcak işler için gidilebilir.` }));
+    suggestions.unshift(...regionTips);
+
+    // ---- Harcama · tasarruf önerileri (en büyük kalemlere göre) ----
+    const costTips: NonNullable<PrintDoc['costTips']> = [];
+    const byCatCity = (cat: string) => {
+      const m = new Map<string, number>();
+      expTry.filter(x => foldName(x.category || '') === foldName(cat) && x.region?.trim()).forEach(x => { const k = cityOf(x.region!); m.set(k, (m.get(k) || 0) + x.amount); });
+      return [...m.entries()].sort((a, b) => b[1] - a[1]);
+    };
+    const catN = (cat: string) => expTry.filter(x => foldName(x.category || '') === foldName(cat)).length;
+    if (expTotal > 0) costTips.push({ title: 'Genel tablo',
+      text: `Dönemde ${tl(expTotal)} saha harcaması (aylık ortalama ${tl(expTotal / monthsN)}).${stats.approvedAmt > 0 ? ` Her 100 TL onaylanan satış için ${trMoney(overallEff * 100)} TL harcandı.` : ''}${effRows[0] ? ` En çok harcama ${effRows[0].name} bölgesinde: ${tl(effRows[0].amt)}.` : ''}` });
+    expByCategory.slice(0, 3).forEach(c => {
+      const f = foldName(c.label), n = catN(c.label), sh = share(c.value, expTotal);
+      const top = byCatCity(c.label).slice(0, 2).map(([k, v]) => `${k} ${tl(v)}`).join(', ');
+      let tip = 'Kalem aylık gözden geçirilip gereksiz olanlar ayıklanabilir.';
+      if (f.includes('yakit') || f.includes('akaryakit')) tip = 'Aynı bölgedeki ziyaretleri tek güne toplayan haftalık rota planı; akaryakıt filo kartı / istasyon anlaşması (genelde %3-6 indirim); düşük dönüşlü uzak bölgelerde ilk görüşmeyi telefon/görüntülü yapıp yalnız sıcak işler için yola çıkmak; düzenli bakım, lastik basıncı ve sabit hızla tüketim %5-10 düşer.';
+      else if (f.includes('konaklama') || f.includes('otel')) tip = 'Sık gidilen şehirlerde anlaşmalı otel / kurumsal fiyat; bölge ziyaretlerini aynı haftaya toplayıp gece sayısını azaltmak; 2-2,5 saatlik mesafelerde günübirlik dönüş; konaklamayı satış potansiyeli yüksek bölgelere ayırmak.';
+      else if (f.includes('yemek')) tip = 'Günlük yemek limiti ya da yemek kartı; müşteri ziyaretlerinde ikram/yemek bütçesini satış potansiyeline göre planlamak.';
+      else if (f.includes('otoyol') || f.includes('kopru') || f.includes('hgs')) tip = 'Güzergâh karşılaştırması (ücretsiz yol ile süre farkı) ve rota planıyla tekrar eden geçişleri azaltmak.';
+      costTips.push({ title: c.label, text: `${tl(c.value)} (${n} kayıt, payı %${sh}${top ? `; en çok ${top}` : ''}). ${tip}` });
+    });
+
+    // ---- Ek öne çıkanlar ----
+    const firstQuote = new Map<string, number>();
+    quotes.forEach(q => { const k = foldName(q.customerName); const t = new Date(q.createdAt).getTime(); if (!firstQuote.has(k) || t < firstQuote.get(k)!) firstQuote.set(k, t); });
+    const fromT = from.startsWith('0000') ? 0 : new Date(from).getTime();
+    const newFirms = customerRows.filter(r => (firstQuote.get(foldName(r.name)) || 0) >= fromT);
+    if (fromT && newFirms.length) highlights.push({ tone: 'teal', text: `Dönemde <b>${newFirms.length}</b> yeni firmaya ilk kez teklif verildi; bunlardan ${newFirms.filter(r => r.approved > 0).length} tanesi onay verdi (${tl(newFirms.reduce((a, r) => a + r.approvedAmt, 0))}).` });
+    const mostAsked = [...customerRows].sort((a, b) => b.total - a.total)[0];
+    if (mostAsked) highlights.push({ tone: 'blue', text: `En çok teklif istenen firma <b>${e(mostAsked.name)}</b>: ${mostAsked.total} teklif, ${mostAsked.approved} onay (${pct(mostAsked.approvedAmt, mostAsked.totalAmt)}).` });
+    const curYm = ymd(new Date()).slice(0, 7);
+    const full = monthly.filter(([m]) => m < curYm);
+    if (full.length >= 2) {
+      const [m1, v1] = full[full.length - 1], [, v0] = full[full.length - 2];
+      const ch = v0.apprAmt > 0 ? Math.round(((v1.apprAmt - v0.apprAmt) / v0.apprAmt) * 100) : 0;
+      highlights.push({ tone: ch >= 0 ? 'teal' : 'rose', text: `Son tamamlanan ay <b>${monthLabel(m1)}</b>: ${tl(v1.apprAmt)} onay, önceki aya göre <b>${ch >= 0 ? '+' : ''}%${Math.abs(ch)}</b>${ch < 0 ? ' düşüş' : ' artış'}.` });
+    }
+    const decided = pQuotes.filter(q => isApproved(q) && q.approvedAt);
+    if (decided.length >= 5) {
+      const days = decided.map(q => (new Date(q.approvedAt!).getTime() - new Date(q.createdAt).getTime()) / DAY_MS).filter(d => d >= 0).sort((a, b) => a - b);
+      if (days.length) highlights.push({ tone: 'sky', text: `Teklif verildikten sonra onay ortalama <b>${Math.round(days[Math.floor(days.length / 2)])} gün</b> içinde geliyor (ortanca, ${days.length} teklif).` });
+    }
+    if (expTotal > 0 && stats.approvedAmt > 0) highlights.push({ tone: 'rose', text: `Saha harcaması ${tl(expTotal)}: her 100 TL onaylanan satış için <b>${trMoney(overallEff * 100)} TL</b>; en büyük kalem ${e(expByCategory[0]?.label || '-')} (payı %${share(expByCategory[0]?.value || 0, expTotal)}).` });
+    const bestEff = effRows.filter(x => x.appr > 0 && x.amt >= 3000).sort((a, b) => a.amt / a.appr - b.amt / b.appr)[0];
+    if (bestEff) highlights.push({ tone: 'navy', text: `Harcamasına göre en verimli bölge <b>${e(bestEff.name)}</b>: ${tl(bestEff.amt)} harcamayla ${tl(bestEff.appr)} onay.` });
 
     return {
       title: 'Satış ve Tahsilat Raporu',
@@ -739,7 +835,8 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         { label: 'Ortalama Teklif', value: tl(stats.total ? stats.totalAmt / stats.total : 0), sub: `onaylananlarda ${tl(stats.approved ? stats.approvedAmt / stats.approved : 0)}`, tone: 'sky', spark: monthly.map(([, v]) => (v.quoteCount ? v.quoteAmt / v.quoteCount : 0)) },
       ],
       highlights,
-      suggestions: suggestions.slice(0, 6),
+      suggestions: suggestions.slice(0, 10),
+      costTips,
       charts: [
         { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); altta o ay verilen tekliflerin satış oranı', months: months.map(monthLabel), series: [
           { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
@@ -767,6 +864,12 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           { type: 'bars' as const, title: 'En Çok Satan Ürünler (Tutar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (KDV dahil TL)', color: C_APPROVED, rows: productStats.products },
           { type: 'bars' as const, title: 'En Çok Satan Ürünler (Adet bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (miktar)', color: '#173F73',
             rows: productStats.byQty.map(p => { const [unit, ...rest] = (p.sub || '').split(' · '); return { label: p.label, value: p.value, text: `${p.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`, sub: rest.join(' · ') }; }) },
+        ] : []),
+        ...(expTotal > 0 ? [
+          { type: 'share' as const, title: 'Harcama · Kategori', subtitle: 'Dönemde yapılan saha harcamaları (TL)', center: String(pExpenses.length), centerSub: 'harcama',
+            parts: expByCategory.map((r, i) => ({ label: r.label, value: r.value, color: PALETTE[i % PALETTE.length] })) },
+          { type: 'bars' as const, half: true, title: 'Harcama · Bölge', subtitle: 'Bölgeye yapılan harcama · aynı şehirden onay', color: '#E11D48',
+            rows: effRows.slice(0, 6).map(x => ({ label: x.name, value: x.amt, sub: `${x.approved} onay` })) },
         ] : []),
       ],
       sections: [
@@ -804,6 +907,13 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           columns: [{ label: 'Neden' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
           rows: stats.waiting.map(([k, g]) => [k, String(g.n), tl(g.amt), pct(g.amt, stats.pendingAmt + stats.passiveAmt)]),
         },
+        ...(effRows.length ? [{
+          heading: 'Harcama Verimi (Bölgeye Göre)', note: 'Bölgeye yapılan saha harcaması ile o şehirden gelen onaylar.',
+          columns: [{ label: 'Bölge' }, { label: 'Harcama', align: 'right' as const }, { label: 'Kayıt', align: 'right' as const }, { label: 'Teklif', align: 'right' as const },
+            { label: 'Onay', align: 'right' as const }, { label: 'Onay Tutarı', align: 'right' as const }, { label: '100 TL satışa harcama', align: 'right' as const }],
+          rows: effRows.map(x => [x.name, tl(x.amt), String(x.n), String(x.total), String(x.approved), x.appr ? tl(x.appr) : '-', x.appr ? `${trMoney((x.amt / x.appr) * 100)} TL` : 'satış yok']),
+          foot: ['Toplam', tl(expTotal), String(expTry.length), '', '', tl(stats.approvedAmt), stats.approvedAmt ? `${trMoney(overallEff * 100)} TL` : '-'],
+        }] : []),
         {
           heading: 'Tahsilatlar (Ödeme Şekline Göre)', note: 'Seçilen dönemde yapılan tahsilatlar.',
           columns: [{ label: 'Ödeme Şekli' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
