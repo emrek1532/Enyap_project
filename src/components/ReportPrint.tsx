@@ -3,6 +3,24 @@ import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Send, X } from 'lucide-react';
 
+/**
+ * PDF raporları (Raporlar sayfası, Tahsilat/Harcama dökümü).
+ * Rapor HTML olarak A4 sayfalarına dizilir, her sayfa resme çevrilip PDF'e eklenir.
+ * Sayfa bölme gerçek yükseklik ölçülerek yapılır (tablolar sayfa sonunda bölünür, başlık tekrarlanır).
+ * Renkler uygulamanınkiler: lacivert #173F73, mavi #006DBB, turkuaz #00B49A.
+ */
+
+export type Tone = 'blue' | 'teal' | 'navy' | 'sky' | 'amber' | 'rose' | 'slate';
+const TONE: Record<Tone, { c: string; bg: string }> = {
+  blue: { c: '#006DBB', bg: '#EAF5FC' },
+  teal: { c: '#00B49A', bg: '#E6F7F4' },
+  navy: { c: '#173F73', bg: '#EEF2F8' },
+  sky: { c: '#5DA9D6', bg: '#EEF6FB' },
+  amber: { c: '#D97706', bg: '#FEF6E7' },
+  rose: { c: '#E11D48', bg: '#FDECEF' },
+  slate: { c: '#5E7491', bg: '#F1F5F9' },
+};
+
 /** PDF'e basılacak bir tablo bölümü */
 export interface PrintSection {
   heading: string;
@@ -10,208 +28,362 @@ export interface PrintSection {
   columns: { label: string; align?: 'left' | 'right' }[];
   rows: string[][];
   foot?: string[];
+  /** "%66,2" gibi oran sütunları renkli rozet olarak çizilir */
+  rateCols?: number[];
+  /** Satırların başına sıra numarası */
+  rank?: boolean;
+  /** Bölüm yeni sayfadan başlar */
+  breakBefore?: boolean;
 }
 
-/** PDF'teki grafikler (sayfa resmine çizilir) */
+/** PDF'teki grafikler */
 export type PrintChart =
-  | { type: 'columns'; title: string; months: string[]; series: { label: string; color: string; values: number[] }[] }
-  | { type: 'share'; title: string; center?: string; parts: { label: string; value: number; color: string }[] }
-  | { type: 'bars'; title: string; color: string; half?: boolean; rows: { label: string; value: number; sub?: string }[] };
+  | { type: 'columns'; title: string; subtitle?: string; wide?: boolean; months: string[]; series: { label: string; color: string; values: number[] }[];
+      /** Sağ eksende yüzde çizgisi (0-100), ör. satış oranı */
+      line?: { label: string; color: string; values: (number | null)[] } }
+  | { type: 'share'; title: string; subtitle?: string; center?: string; centerSub?: string; parts: { label: string; value: number; color: string }[] }
+  | { type: 'bars'; title: string; subtitle?: string; color: string; half?: boolean; rows: { label: string; value: number; sub?: string }[] };
+
+/** Özet kutusu: [etiket, değer, alt satır] ya da renk ve aylık küçük çizgiyle */
+export type PrintKpi = [string, string, string?] | { label: string; value: string; sub?: string; tone?: Tone; spark?: number[] };
 
 export interface PrintDoc {
   title: string;
   period: string;
-  /** Üstteki özet kutuları: [etiket, değer, alt satır] */
-  summary?: [string, string, string?][];
+  /** Kapakta başlığın altındaki kısa açıklama */
+  subtitle?: string;
+  summary?: PrintKpi[];
+  /** Özetin altında "Öne çıkanlar" kutusu */
+  highlights?: { text: string; tone?: Tone }[];
   /** Özetin altında, tablolardan önce çizilen grafikler */
   charts?: PrintChart[];
   sections: PrintSection[];
   fileName: string;
-  /** Alttaki "Enyap Isı Teklif & Takip" yazısını gizle */
+  /** Alttaki "Enyap Isı Teklif & Takip" yazısını gizle (sayfa numarası kalır) */
   hideFooter?: boolean;
 }
-
-const CSS = `
-#rp-print{display:none}
-.rp-doc{color:#0f172a;font-family:Arial,Arimo,'Liberation Sans',Helvetica,sans-serif;font-size:8.5pt;line-height:1.35;
-  -webkit-print-color-adjust:exact;print-color-adjust:exact;background:#fff}
-.rp-doc .rp-head{display:flex;align-items:center;justify-content:space-between;gap:6mm;border-bottom:0.5mm solid #006DBB;padding:4mm 5mm 3.5mm;margin-bottom:3.5mm}
-.rp-doc .rp-head img{height:15mm;display:block}
-.rp-doc .rp-head h1{margin:0;font-size:16pt;font-weight:800;text-align:right;color:#0f172a}
-.rp-doc .rp-meta{display:flex;justify-content:space-between;align-items:stretch;gap:6mm;background:#f1f6fb;border-radius:2mm;padding:3mm 4mm;margin-bottom:6mm}
-.rp-doc .rp-meta i{display:block;font-style:normal;font-size:6.5pt;font-weight:700;color:#64748b;text-transform:uppercase;letter-spacing:0.06em}
-.rp-doc .rp-meta b{display:block;font-size:10.5pt;font-weight:800;color:#0f172a;margin-top:0.8mm}
-.rp-doc .rp-meta span{display:block;font-size:8pt;color:#475569;margin-top:0.6mm}
-.rp-doc .rp-prep{padding-left:3mm;border-left:0.8mm solid #00B49A}
-.rp-doc .rp-when{text-align:right}
-.rp-doc .rp-head p{margin:1mm 0 0;font-size:8.5pt;color:#475569;text-align:right}
-.rp-doc .rp-sum{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-bottom:6mm}
-.rp-doc .rp-card{border:0.25mm solid #cbd5e1;border-radius:2mm;padding:3.2mm 3.5mm;break-inside:avoid}
-.rp-doc .rp-card b{display:block;font-size:7pt;color:#64748b;text-transform:uppercase;letter-spacing:0.03em}
-.rp-doc .rp-card span{display:block;font-size:12pt;font-weight:800;margin-top:0.8mm}
-.rp-doc .rp-card i{display:block;font-style:normal;font-size:7.5pt;color:#64748b;margin-top:0.5mm}
-.rp-doc .rp-sec{margin-bottom:5mm}
-.rp-doc .rp-sec h2{font-size:10.5pt;margin:0 0 1mm;font-weight:800;break-after:avoid}
-.rp-doc .rp-sec .rp-note{margin:0 0 1.5mm;font-size:7.5pt;color:#64748b}
-.rp-doc .rp-sec table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
-.rp-doc .rp-sec th{background:#eef2f7;font-size:7.5pt;font-weight:700;color:#334155;padding:1.4mm 1.8mm;border-bottom:0.3mm solid #94a3b8;text-align:left}
-.rp-doc .rp-sec td{padding:1.2mm 1.8mm;border-bottom:0.2mm solid #e2e8f0;vertical-align:top}
-.rp-doc .rp-sec tr{break-inside:avoid}
-.rp-doc .rp-sec .r{text-align:right;white-space:nowrap}
-.rp-doc .rp-sec tfoot td{font-weight:800;border-top:0.4mm solid #334155;border-bottom:none;background:#f8fafc}
-.rp-doc .rp-empty{color:#64748b;font-style:italic;padding:2mm 0}
-.rp-doc .rp-charts{display:grid;grid-template-columns:1fr 1fr;gap:4mm;margin-bottom:5mm}
-.rp-doc .rp-ch{border:0.25mm solid #cbd5e1;border-radius:2mm;padding:2.5mm 3mm}
-.rp-doc .rp-ch.wide{grid-column:1/-1}
-.rp-doc .rp-ch h3{margin:0 0 2mm;font-size:9pt;font-weight:800}
-.rp-doc .rp-leg{display:flex;flex-wrap:wrap;gap:1mm 4mm;font-size:7pt;color:#475569;margin-bottom:1.5mm}
-.rp-doc .rp-leg i{display:inline-block;width:2.5mm;height:2.5mm;border-radius:0.6mm;margin-right:1mm;vertical-align:-0.3mm}
-.rp-doc .rp-cols{display:flex;align-items:flex-end;gap:1.5mm;height:46mm;border-bottom:0.3mm solid #94a3b8}
-.rp-doc .rp-cols>div{flex:1;display:flex;align-items:flex-end;justify-content:center;gap:0.5mm;height:100%}
-.rp-doc .rp-cols b{display:block;width:100%;max-width:6mm;border-radius:0.6mm 0.6mm 0 0}
-.rp-doc .rp-mo{display:flex;gap:1.5mm;font-size:6.5pt;color:#64748b;margin-top:0.8mm}
-.rp-doc .rp-mo span{flex:1;text-align:center;white-space:nowrap;overflow:hidden}
-.rp-doc .rp-max{font-size:6.5pt;color:#94a3b8;text-align:right;margin-bottom:0.5mm}
-.rp-doc .rp-stack{display:flex;height:5mm;border-radius:1.2mm;overflow:hidden;background:#eef2f7;margin:1mm 0 2mm}
-.rp-doc .rp-row{display:flex;justify-content:space-between;gap:2mm;font-size:7.5pt;padding:0.6mm 0;border-bottom:0.2mm solid #f1f5f9}
-.rp-doc .rp-row span:last-child{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
-.rp-doc .rp-big{font-size:14pt;font-weight:800;color:#0f172a}
-.rp-doc .rp-bar{margin-bottom:2.6mm;font-size:7.5pt}
-.rp-doc .rp-bar>div:first-child{display:flex;justify-content:space-between;gap:2mm}
-.rp-doc .rp-bar>div:first-child span:last-child{font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}
-.rp-doc .rp-bar em{font-style:normal;color:#64748b;font-size:6.5pt}
-.rp-doc .rp-track{height:2.2mm;background:#eef2f7;border-radius:1mm;overflow:hidden;margin-top:0.5mm}
-.rp-doc .rp-track b{display:block;height:100%;border-radius:1mm}
-.rp-doc .rp-foot{margin-top:4mm;font-size:7pt;color:#94a3b8;text-align:right}
-@media print{
-  @page{size:A4;margin:12mm 11mm}
-  html,body{background:#fff!important;margin:0!important;padding:0!important}
-  body>*:not(#rp-print){display:none!important}
-  #rp-print{display:block!important}
-}
-`;
-
-/** Rapor sayfası açıkken PDF içeriği gizlice hazır durur; window.print() onu basar */
-export const ReportPrint: React.FC<{ doc: PrintDoc }> = ({ doc }) => createPortal(
-  <div id="rp-print" className="rp-doc">
-    <style>{CSS}</style>
-    <div className="rp-head">
-      <img src="/teklif-logo.jpg" alt="Enyap Isı Sistemleri" />
-      <div>
-        <h1>{doc.title}</h1>
-        <p>Dönem: {doc.period}</p>
-        <p>Oluşturulma: {new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}</p>
-      </div>
-    </div>
-    {doc.summary && doc.summary.length > 0 && (
-      <div className="rp-sum">
-        {doc.summary.map(([k, v, sub]) => (
-          <div key={k} className="rp-card"><b>{k}</b><span>{v}</span>{sub && <i>{sub}</i>}</div>
-        ))}
-      </div>
-    )}
-    {doc.sections.map(s => (
-      <div key={s.heading} className="rp-sec">
-        {s.heading !== doc.title && <h2>{s.heading}</h2>}
-        {s.note && <p className="rp-note">{s.note}</p>}
-        {s.rows.length === 0 ? <div className="rp-empty">Bu dönemde kayıt yok.</div> : (
-          <table>
-            <thead>
-              <tr>{s.columns.map((c, i) => <th key={i} className={c.align === 'right' ? 'r' : ''}>{c.label}</th>)}</tr>
-            </thead>
-            <tbody>
-              {s.rows.map((r, ri) => (
-                <tr key={ri}>{r.map((cell, ci) => <td key={ci} className={s.columns[ci]?.align === 'right' ? 'r' : ''}>{cell}</td>)}</tr>
-              ))}
-            </tbody>
-            {s.foot && (
-              <tfoot>
-                <tr>{s.foot.map((cell, ci) => <td key={ci} className={s.columns[ci]?.align === 'right' ? 'r' : ''}>{cell}</td>)}</tr>
-              </tfoot>
-            )}
-          </table>
-        )}
-      </div>
-    ))}
-    {!doc.hideFooter && <div className="rp-foot">Enyap Isı Teklif &amp; Takip</div>}
-  </div>,
-  document.body,
-);
 
 /** Her raporda görünen hazırlayan bilgisi */
 export const PREPARER = { name: 'Emre KARAKAYA', title: 'Makine Mühendisi · Bölge Satış Sorumlusu' };
 
+// A4 içerik alanı 190 × 277 mm; sayfa 718 px genişlikte çizilir
+const PAGE_W = 718;
+const PAGE_H = Math.floor((PAGE_W * 277) / 190);
+const FOOT_H = 30;
+
+const CSS = `
+.rp-doc{color:#0B2343;font-family:Arial,Arimo,'Liberation Sans',Helvetica,sans-serif;font-size:11px;line-height:1.38;background:#fff;
+  -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rp-doc *{box-sizing:border-box}
+.rp-page{position:relative;width:${PAGE_W}px;height:${PAGE_H}px;overflow:hidden;background:#fff}
+.rp-blk{padding-bottom:12px}
+.rp-cover{background:linear-gradient(135deg,#0b2a4c 0%,#15457a 100%);border-radius:14px;color:#fff;padding:16px 18px 14px}
+.rp-cover-top{display:flex;align-items:center;justify-content:space-between;gap:14px}
+.rp-logo{background:#fff;border-radius:10px;padding:6px 10px;display:flex;align-items:center}
+.rp-logo img{height:44px;display:block}
+.rp-cover h1{margin:0;font-size:23px;font-weight:800;letter-spacing:-0.01em;text-align:right;color:#fff}
+.rp-cover .rp-sub{margin-top:3px;font-size:11px;color:#BFD9F2;text-align:right}
+.rp-meta{display:flex;gap:8px;margin-top:14px}
+.rp-meta>div{flex:1;background:rgba(255,255,255,0.09);border:1px solid rgba(255,255,255,0.16);border-radius:10px;padding:7px 10px}
+.rp-meta i{display:block;font-style:normal;font-size:8.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#9CC5EA}
+.rp-meta b{display:block;font-size:12.5px;font-weight:800;margin-top:2px;color:#fff}
+.rp-meta span{display:block;font-size:9.5px;color:#D3E5F6;margin-top:1px}
+.rp-run{display:flex;align-items:center;justify-content:space-between;border-bottom:2px solid #006DBB;padding:0 2px 7px}
+.rp-run img{height:24px;display:block}
+.rp-run b{font-size:12px;font-weight:800;color:#173F73}
+.rp-run span{font-size:10px;color:#5E7491;margin-left:8px;font-weight:400}
+.rp-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.rp-kpi{position:relative;border:1px solid #E2EAF3;border-radius:12px;padding:10px 11px 9px 14px;background:#fff;overflow:hidden;min-height:78px;display:flex;gap:6px;align-items:flex-end}
+.rp-kpi .tx{flex:1;min-width:0}
+.rp-kpi .sp{flex-shrink:0;width:70px;height:26px;margin-bottom:1px}
+.rp-kpi .sp img{display:block;width:70px;height:26px}
+.rp-kpi:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c)}
+.rp-kpi .k{display:flex;align-items:center;gap:6px;font-size:9px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:#5E7491}
+.rp-kpi .k i{width:8px;height:8px;border-radius:50%;background:var(--c);display:inline-block}
+.rp-kpi .v{display:block;font-size:16px;font-weight:800;margin-top:4px;color:#0B2343;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rp-kpi .s{display:block;font-size:9.5px;color:#5E7491;margin-top:2px}
+.rp-hl{border:1px solid #CDE6E0;background:#F3FBF9;border-radius:12px;padding:10px 12px 8px}
+.rp-hl h3{margin:0 0 6px;font-size:12px;font-weight:800;color:#0B2343;display:flex;align-items:center;gap:6px}
+.rp-hl h3 i{width:16px;height:16px;border-radius:5px;background:#00B49A;display:inline-block}
+.rp-hl ul{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:1fr 1fr;gap:4px 14px}
+.rp-hl li{position:relative;padding-left:13px;font-size:10.5px;color:#17365D}
+.rp-hl li:before{content:'';position:absolute;left:0;top:4px;width:7px;height:7px;border-radius:2px;background:var(--c)}
+.rp-hl li b{color:#0B2343}
+.rp-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.rp-ch{border:1px solid #E2EAF3;border-radius:12px;padding:10px 12px 10px;background:#fff}
+.rp-ch.wide{grid-column:1/-1}
+.rp-ch h3{margin:0;font-size:12.5px;font-weight:800;color:#0B2343}
+.rp-ch .st{font-size:9.5px;color:#5E7491;margin:1px 0 6px}
+.rp-leg{display:flex;flex-wrap:wrap;gap:2px 12px;font-size:9.5px;color:#334E6E;margin-bottom:4px}
+.rp-leg span{white-space:nowrap}
+.rp-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+.rp-leg b{font-weight:800;color:#0B2343}
+.rp-donut{display:flex;align-items:center;gap:12px}
+.rp-donut .lg{flex:1;min-width:0}
+.rp-li{display:flex;align-items:center;gap:6px;font-size:10px;padding:3.5px 0;border-bottom:1px solid #EEF2F7}
+.rp-li:last-child{border-bottom:none}
+.rp-li i{width:9px;height:9px;border-radius:3px;flex-shrink:0}
+.rp-li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#17365D}
+.rp-li b{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rp-li em{font-style:normal;color:#5E7491;width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.rp-bar{display:flex;align-items:center;gap:8px;padding:4px 0}
+.rp-bar .n{width:18px;height:18px;border-radius:6px;background:#EEF2F8;color:#173F73;font-size:9.5px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.rp-bar .n.top{background:var(--c);color:#fff}
+.rp-bar .b{flex:1;min-width:0}
+.rp-bar .t{display:flex;justify-content:space-between;gap:8px;font-size:10.5px}
+.rp-bar .t span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#0B2343;font-weight:700}
+.rp-bar .t em{font-style:normal;font-weight:400;color:#5E7491;font-size:9px;margin-left:5px}
+.rp-bar .t b{white-space:nowrap;font-weight:800;font-variant-numeric:tabular-nums}
+.rp-track{height:6px;background:#EEF2F7;border-radius:4px;margin-top:3px;overflow:hidden}
+.rp-track b{display:block;height:100%;border-radius:4px}
+.rp-empty{color:#5E7491;font-style:italic;padding:6px 0}
+.rp-sh{display:flex;align-items:baseline;gap:8px;margin:0 0 6px}
+.rp-sh h2{margin:0;font-size:13.5px;font-weight:800;color:#0B2343;padding-left:9px;border-left:4px solid #006DBB;line-height:1.15}
+.rp-sh p{margin:0;font-size:9.5px;color:#5E7491}
+.rp-tb{width:100%;border-collapse:separate;border-spacing:0;font-variant-numeric:tabular-nums;border:1px solid #E2EAF3;border-radius:10px;overflow:hidden}
+.rp-tb th{background:#173F73;color:#fff;font-size:9.5px;font-weight:700;padding:6px 7px;text-align:left;white-space:nowrap}
+.rp-tb td{padding:5px 7px;border-top:1px solid #EEF2F7;font-size:10.3px;vertical-align:top}
+.rp-tb tbody tr:nth-child(even) td{background:#F7FAFD}
+.rp-tb .r{text-align:right;white-space:nowrap}
+.rp-tb tfoot td{background:#EAF5FC;font-weight:800;border-top:2px solid #006DBB;color:#0B2343}
+.rp-tb .rk{width:22px;color:#5E7491;font-weight:700}
+.rp-pill{display:inline-block;min-width:44px;text-align:center;border-radius:20px;padding:1px 6px;font-weight:800;font-size:9.5px}
+.rp-foot{position:absolute;left:0;right:0;bottom:0;height:${FOOT_H}px;display:flex;align-items:flex-end;justify-content:space-between;
+  font-size:9px;color:#8197B0;border-top:1px solid #E2EAF3;padding:6px 2px 0}
+.rp-foot b{color:#173F73}
+`;
+
 const esc = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-
-const tlShort = (n: number) => n >= 1e6 ? `${(n / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} Mn ₺`
-  : n >= 1e3 ? `${Math.round(n / 1e3).toLocaleString('tr-TR')} B ₺` : `${Math.round(n).toLocaleString('tr-TR')} ₺`;
 const tlFull = (n: number) => `${trMoney(n)} ₺`;
+/** Yalnız grafik eksenlerinde kısaltma */
+const tlAxis = (n: number) => n >= 1e6 ? `${(n / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} Mn`
+  : n >= 1e3 ? `${Math.round(n / 1e3).toLocaleString('tr-TR')} B` : `${Math.round(n)}`;
+const pctTxt = (a: number, b: number) => `%${b > 0 ? Math.round((a / b) * 100) : 0}`;
 
-function chartHtml(c: PrintChart): string {
+const niceTicks = (max: number, count = 4) => {
+  if (!(max > 0)) return [0, 1];
+  const raw = max / count;
+  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
+  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
+  const out: number[] = [];
+  for (let v = 0; v <= max + step * 0.999; v += step) out.push(v);
+  return out;
+};
+
+/** Küçük eğilim çizgisi (özet kutuları) */
+function sparkSvg(values: number[], color: string): string {
+  const v = values.slice(-12);
+  if (v.length < 2 || !v.some(n => n > 0)) return '';
+  const W = 70, H = 26, max = Math.max(...v), min = Math.min(0, ...v);
+  const x = (i: number) => (i / (v.length - 1)) * W;
+  const y = (n: number) => H - 2 - ((n - min) / Math.max(1e-9, max - min)) * (H - 5);
+  const pts = v.map((n, i) => `${x(i).toFixed(1)},${y(n).toFixed(1)}`);
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}"><polygon points="0,${H} ${pts.join(' ')} ${W},${H}" fill="${color}" fill-opacity="0.12"/>
+    <polyline points="${pts.join(' ')}" fill="none" stroke="${color}" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"/>
+    <circle cx="${x(v.length - 1).toFixed(1)}" cy="${y(v[v.length - 1]).toFixed(1)}" r="2.4" fill="${color}"/></svg>`;
+}
+
+/** Aylık sütun grafiği (ızgara, eksen, isteğe bağlı yüzde çizgisi) */
+function columnsSvg(c: Extract<PrintChart, { type: 'columns' }>, W: number): string {
+  const H = c.wide ? 190 : 200, top = 8, bottom = 22, left = 40, right = c.line ? 30 : 6;
+  const n = Math.max(1, c.months.length), gw = (W - left - right) / n, k = c.series.length;
+  const ticks = niceTicks(Math.max(0, ...c.series.flatMap(s => s.values)));
+  const yMax = ticks[ticks.length - 1] || 1;
+  const ih = H - top - bottom;
+  const y = (v: number) => top + ih * (1 - v / yMax);
+  const bw = Math.max(3, Math.min(16, (gw * 0.7 - 2 * (k - 1)) / k));
+  const every = Math.max(1, Math.ceil(n / (W > 500 ? 14 : 7)));
+  let s = '';
+  ticks.forEach(t => {
+    s += `<line x1="${left}" x2="${W - right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="${t ? '#EEF2F7' : '#B8C7D9'}" stroke-width="1"/>`;
+    s += `<text x="${left - 5}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#8197B0">${tlAxis(t)}</text>`;
+  });
+  c.months.forEach((m, i) => {
+    const gx = left + gw * i + (gw - (bw * k + 2 * (k - 1))) / 2;
+    c.series.forEach((se, si) => {
+      const v = se.values[i] || 0;
+      if (v > 0) {
+        const h = Math.max(1.5, ih * (v / yMax));
+        s += `<rect x="${(gx + si * (bw + 2)).toFixed(1)}" y="${(top + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, bw / 2).toFixed(1)}" fill="${se.color}"/>`;
+      }
+    });
+    if (i % every === 0) s += `<text x="${(left + gw * i + gw / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="8.5" fill="#5E7491">${esc(m)}</text>`;
+  });
+  if (c.line) {
+    const ly = (p: number) => top + ih * (1 - Math.min(100, Math.max(0, p)) / 100);
+    [0, 50, 100].forEach(p => { s += `<text x="${W - right + 4}" y="${(ly(p) + 3).toFixed(1)}" font-size="8.5" fill="${c.line!.color}">%${p}</text>`; });
+    const pts = c.line.values.map((p, i) => (p === null ? null : [left + gw * i + gw / 2, ly(p)] as [number, number])).filter((p): p is [number, number] => !!p);
+    if (pts.length > 1) s += `<polyline points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}" fill="none" stroke="${c.line.color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="0"/>`;
+    pts.forEach(p => { s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="#fff" stroke="${c.line!.color}" stroke-width="1.8"/>`; });
+  }
+  return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,Helvetica,sans-serif">${s}</svg>`;
+}
+
+/** Halka grafik */
+function donutSvg(parts: { value: number; color: string }[], center: string, centerSub: string): string {
+  const S = 118, R = 56, r = 37, C = S / 2;
+  const total = parts.reduce((a, p) => a + p.value, 0) || 1;
+  let a0 = -Math.PI / 2, s = '';
+  const pt = (rad: number, a: number) => `${(C + rad * Math.cos(a)).toFixed(2)} ${(C + rad * Math.sin(a)).toFixed(2)}`;
+  if (parts.length === 1) {
+    s = `<circle cx="${C}" cy="${C}" r="${(R + r) / 2}" fill="none" stroke="${parts[0].color}" stroke-width="${R - r}"/>`;
+  } else parts.forEach(p => {
+    const a1 = a0 + (p.value / total) * Math.PI * 2;
+    const big = a1 - a0 > Math.PI ? 1 : 0;
+    s += `<path d="M${pt(R, a0)} A${R} ${R} 0 ${big} 1 ${pt(R, a1)} L${pt(r, a1)} A${r} ${r} 0 ${big} 0 ${pt(r, a0)} Z" fill="${p.color}" stroke="#fff" stroke-width="1.5"/>`;
+    a0 = a1;
+  });
+  return `<svg width="${S}" height="${S}" viewBox="0 0 ${S} ${S}" font-family="Arial,Helvetica,sans-serif">${s}
+    <text x="${C}" y="${C + 2}" text-anchor="middle" font-size="${center.length > 6 ? 13 : 16}" font-weight="800" fill="#0B2343">${esc(center)}</text>
+    <text x="${C}" y="${C + 15}" text-anchor="middle" font-size="8.5" fill="#5E7491">${esc(centerSub)}</text></svg>`;
+}
+
+const chartHead = (title: string, sub?: string) => `<h3>${esc(title)}</h3>${sub ? `<div class="st">${esc(sub)}</div>` : '<div class="st"></div>'}`;
+
+function chartHtml(c: PrintChart, full: boolean): string {
+  const inner = full ? PAGE_W - 26 : (PAGE_W - 10) / 2 - 26;
   if (c.type === 'columns') {
-    const max = Math.max(1, ...c.series.flatMap(s => s.values));
-    const leg = `<div class="rp-leg">${c.series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.label)}: ${tlFull(s.values.reduce((a, b) => a + b, 0))}</span>`).join('')}</div>`;
-    const cols = c.months.map((_, mi) => `<div>${c.series.map(s => `<b style="background:${s.color};height:${Math.max(s.values[mi] > 0 ? 1.5 : 0, (s.values[mi] / max) * 100)}%"></b>`).join('')}</div>`).join('');
-    return `<div class="rp-ch"><h3>${esc(c.title)}</h3>${leg}<div class="rp-max">en yüksek ${tlShort(max)}</div><div class="rp-cols">${cols}</div>
-      <div class="rp-mo">${c.months.map((m, i) => `<span>${i % Math.ceil(c.months.length / 7) ? '' : esc(m)}</span>`).join('')}</div></div>`;
+    const leg = `<div class="rp-leg">${c.series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.label)}: <b>${tlFull(s.values.reduce((a, b) => a + b, 0))}</b></span>`).join('')}${c.line ? `<span><i style="background:${c.line.color};height:3px;vertical-align:2px"></i>${esc(c.line.label)}</span>` : ''}</div>`;
+    return `<div class="rp-ch${full ? ' wide' : ''}">${chartHead(c.title, c.subtitle)}${leg}${columnsSvg(c, inner)}</div>`;
   }
   if (c.type === 'share') {
     const parts = c.parts.filter(p => p.value > 0);
     const total = parts.reduce((a, p) => a + p.value, 0);
-    if (!total) return `<div class="rp-ch"><h3>${esc(c.title)}</h3><div class="rp-empty">Bu dönemde kayıt yok.</div></div>`;
-    return `<div class="rp-ch"><h3>${esc(c.title)}</h3>${c.center ? `<div class="rp-big">${esc(c.center)}</div>` : ''}
-      <div class="rp-stack">${parts.map(p => `<b style="background:${p.color};width:${(p.value / total) * 100}%"></b>`).join('')}</div>
-      ${parts.map(p => `<div class="rp-row"><span><i style="display:inline-block;width:2.5mm;height:2.5mm;border-radius:0.6mm;margin-right:1.2mm;vertical-align:-0.3mm;background:${p.color}"></i>${esc(p.label)}</span><span>${tlFull(p.value)} · %${Math.round((p.value / total) * 100)}</span></div>`).join('')}</div>`;
+    if (!total) return `<div class="rp-ch">${chartHead(c.title, c.subtitle)}<div class="rp-empty">Bu dönemde kayıt yok.</div></div>`;
+    const top = parts.slice(0, 7);
+    const rest = parts.slice(7).reduce((a, p) => a + p.value, 0);
+    if (rest > 0) top.push({ label: 'Diğer', value: rest, color: '#B8C7D9' });
+    return `<div class="rp-ch">${chartHead(c.title, c.subtitle)}<div class="rp-donut">${donutSvg(top, c.center || pctTxt(top[0].value, total), c.centerSub || top[0].label)}
+      <div class="lg">${top.map(p => `<div class="rp-li"><i style="background:${p.color}"></i><span>${esc(p.label)}</span><b>${tlFull(p.value)}</b><em>${pctTxt(p.value, total)}</em></div>`).join('')}</div></div></div>`;
   }
   const max = Math.max(1, ...c.rows.map(r => r.value));
-  return `<div class="rp-ch${c.half ? '' : ' wide'}"><h3>${esc(c.title)}</h3>${c.rows.length ? c.rows.map(r => `<div class="rp-bar"><div><span>${esc(r.label)}${r.sub ? ` <em>${esc(r.sub)}</em>` : ''}</span><span>${tlFull(r.value)}</span></div>
-    <div class="rp-track"><b style="background:${c.color};width:${Math.max(1.5, (r.value / max) * 100)}%"></b></div></div>`).join('') : '<div class="rp-empty">Bu dönemde kayıt yok.</div>'}</div>`;
+  const body = c.rows.length ? c.rows.map((r, i) => `<div class="rp-bar" style="--c:${c.color}"><div class="n${i < 3 ? ' top' : ''}">${i + 1}</div><div class="b">
+    <div class="t"><span>${esc(r.label)}${r.sub ? `<em>${esc(r.sub)}</em>` : ''}</span><b>${tlFull(r.value)}</b></div>
+    <div class="rp-track"><b style="background:${c.color};width:${Math.max(1.5, (r.value / max) * 100).toFixed(1)}%"></b></div></div></div>`).join('')
+    : '<div class="rp-empty">Bu dönemde kayıt yok.</div>';
+  return `<div class="rp-ch${full ? ' wide' : ''}">${chartHead(c.title, c.subtitle)}${body}</div>`;
 }
 
-/** Raporu A4 sayfalarına böler (her sayfa ayrı çizilir: telefonda çok uzun resim sınırına takılmaz, satırlar ikiye bölünmez) */
-function reportPages(doc: PrintDoc): string[] {
-  const head = `<div class="rp-head"><img src="/teklif-logo.jpg" alt="Enyap" /><h1>${esc(doc.title)}</h1></div>
-    <div class="rp-meta"><div class="rp-prep"><i>Hazırlayan</i><b>${esc(PREPARER.name)}</b><span>${esc(PREPARER.title)}</span></div>
-    <div class="rp-when"><i>Dönem</i><b>${esc(doc.period)}</b><span>Oluşturulma: ${esc(new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' }))}</span></div></div>`;
-  const summary = doc.summary?.length
-    ? `<div class="rp-sum">${doc.summary.map(([k, v, sub]) => `<div class="rp-card"><b>${esc(k)}</b><span>${esc(v)}</span>${sub ? `<i>${esc(sub)}</i>` : ''}</div>`).join('')}</div>` : '';
-  const ROWS = 46; // bir sayfaya sığan satır (başlık payı hariç)
-  const pages: string[] = [];
-  let cur = head + summary, used = summary ? 17 : 7;
-  const flush = () => { pages.push(cur); cur = ''; used = 0; };
-  // Grafikler ilk sayfada özetin altına; tablolar sonraki sayfadan başlar
-  // Geniş çubuk grafikler (ör. firmalar) ilk sayfaya sığmadığından ikinci sayfanın başına alınır
-  if (doc.charts?.length) {
-    const isWide = (c: PrintChart) => c.type === 'bars' && !c.half;
-    const first = doc.charts.filter(c => !isWide(c)), wide = doc.charts.filter(isWide);
-    if (first.length) cur += `<div class="rp-charts">${first.map(chartHtml).join('')}</div>`;
-    flush();
-    if (wide.length) {
-      cur = `<div class="rp-charts">${wide.map(chartHtml).join('')}</div>`;
-      used = wide.reduce((t, c) => t + 4 + (c.type === 'bars' ? c.rows.length * 2 : 0), 0);
+const rateTone = (cell: string): Tone | null => {
+  const m = /^%([\d.,]+)/.exec(cell.trim());
+  if (!m) return null;
+  const v = Number(m[1].replace(/\./g, '').replace(',', '.'));
+  return v >= 70 ? 'teal' : v >= 50 ? 'blue' : v > 0 ? 'amber' : 'slate';
+};
+
+function kpiHtml(k: PrintKpi, i: number): string {
+  const o = Array.isArray(k) ? { label: k[0], value: k[1], sub: k[2], tone: undefined, spark: undefined } : k;
+  const t = TONE[o.tone || (['blue', 'teal', 'sky', 'navy', 'amber', 'slate'] as Tone[])[i % 6]];
+  const sp = o.spark ? sparkSvg(o.spark, t.c) : '';
+  // Küçük çizgi resim olarak eklenir (html2canvas konumlanmış SVG'yi atlayabiliyor)
+  const spImg = sp ? `<div class="sp"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(sp.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '))}" alt=""/></div>` : '';
+  return `<div class="rp-kpi" style="--c:${t.c}"><div class="tx"><span class="k"><i></i>${esc(o.label)}</span><span class="v">${esc(o.value)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</div>${spImg}</div>`;
+}
+
+type Block = { html: string; table?: { sec: PrintSection }; breakBefore?: boolean };
+
+function coverHtml(doc: PrintDoc): string {
+  const now = new Date().toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' });
+  return `<div class="rp-cover"><div class="rp-cover-top"><div class="rp-logo"><img src="/teklif-logo.jpg" alt="Enyap"/></div>
+    <div><h1>${esc(doc.title)}</h1><div class="rp-sub">${esc(doc.subtitle || 'Enyap Isı Sistemleri Pazarlama Ltd. Şti.')}</div></div></div>
+    <div class="rp-meta"><div><i>Hazırlayan</i><b>${esc(PREPARER.name)}</b><span>${esc(PREPARER.title)}</span></div>
+    <div><i>Dönem</i><b>${esc(doc.period)}</b><span>Rapor kapsamı</span></div>
+    <div><i>Oluşturulma</i><b>${esc(now)}</b><span>Enyap Isı Teklif &amp; Takip</span></div></div></div>`;
+}
+const runHtml = (doc: PrintDoc) => `<div class="rp-run"><img src="/teklif-logo.jpg" alt="Enyap"/><div><b>${esc(doc.title)}</b><span>${esc(doc.period)}</span></div></div>`;
+
+function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
+  const right = (i: number) => sec.columns[i]?.align === 'right';
+  const cell = (c: string, i: number) => {
+    const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
+    const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : esc(c);
+    return `<td${right(i) ? ' class="r"' : ''}>${v}</td>`;
+  };
+  const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
+  const th = `<thead><tr>${sec.rank ? '<th class="rk">#</th>' : ''}${sec.columns.map((c, i) => `<th${right(i) ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
+  const body = rows.map((r, ri) => `<tr>${sec.rank ? `<td class="rk">${opts.offset + ri + 1}</td>` : ''}${r.map(cell).join('')}</tr>`).join('');
+  const foot = opts.foot && sec.foot ? `<tfoot><tr>${sec.rank ? '<td></td>' : ''}${sec.foot.map((c, i) => `<td${right(i) ? ' class="r"' : ''}>${esc(c)}</td>`).join('')}</tr></tfoot>` : '';
+  return `${head}<table class="rp-tb">${th}<tbody>${body}</tbody>${foot}</table>`;
+}
+
+/** Raporun blokları: kapak, özet, öne çıkanlar, grafik satırları, tablolar */
+function reportBlocks(doc: PrintDoc): Block[] {
+  const out: Block[] = [{ html: coverHtml(doc) }];
+  if (doc.summary?.length) out.push({ html: `<div class="rp-kpis">${doc.summary.map(kpiHtml).join('')}</div>` });
+  if (doc.highlights?.length) out.push({ html: `<div class="rp-hl"><h3><i></i>Öne çıkanlar</h3><ul>${doc.highlights.map(h => `<li style="--c:${TONE[h.tone || 'blue'].c}">${h.text}</li>`).join('')}</ul></div>` });
+  // Yarım genişlikteki grafikler ikişer yan yana
+  const charts = doc.charts || [];
+  const isFull = (c: PrintChart) => (c.type === 'columns' && !!c.wide) || (c.type === 'bars' && !c.half);
+  let pair: PrintChart[] = [];
+  const flushPair = () => { if (pair.length) out.push({ html: `<div class="rp-grid">${pair.map(c => chartHtml(c, false)).join('')}</div>` }); pair = []; };
+  charts.forEach(c => {
+    if (isFull(c)) { flushPair(); out.push({ html: `<div class="rp-grid">${chartHtml(c, true)}</div>` }); }
+    else { pair.push(c); if (pair.length === 2) flushPair(); }
+  });
+  flushPair();
+  doc.sections.forEach(sec => out.push(sec.rows.length
+    ? { html: '', table: { sec }, breakBefore: sec.breakBefore }
+    : { html: `<div class="rp-sh"><h2>${esc(sec.heading)}</h2></div><div class="rp-empty">Bu dönemde kayıt yok.</div>`, breakBefore: sec.breakBefore }));
+  return out;
+}
+
+/** Blokları ölçüp A4 sayfalarına yerleştirir (tablolar satır satır bölünür) */
+function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
+  const measure = (html: string) => {
+    const d = document.createElement('div');
+    d.className = 'rp-blk';
+    d.innerHTML = html;
+    host.appendChild(d);
+    const h = d.offsetHeight;
+    d.remove();
+    return h;
+  };
+  const room = PAGE_H - FOOT_H - 6;
+  const run = `<div class="rp-blk">${runHtml(doc)}</div>`;
+  const runH = measure(runHtml(doc));
+  const pages: string[][] = [[]];
+  let used = 0;
+  const page = () => pages[pages.length - 1];
+  const newPage = () => { pages.push([run]); used = runH; };
+  const put = (html: string, h: number) => { page().push(`<div class="rp-blk">${html}</div>`); used += h; };
+
+  for (const b of reportBlocks(doc)) {
+    if (b.breakBefore && used > runH + 1) newPage();
+    if (!b.table) {
+      const h = measure(b.html);
+      if (used + h > room && page().length > 1) newPage();
+      put(b.html, h);
+      continue;
     }
-  }
-  for (const sec of doc.sections) {
-    const cell = (c: string, i: number) => `<td${sec.columns[i]?.align === 'right' ? ' class="r"' : ''}>${esc(c)}</td>`;
-    const thead = `<thead><tr>${sec.columns.map(c => `<th${c.align === 'right' ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
-    const title = `${sec.heading !== doc.title ? `<h2>${esc(sec.heading)}</h2>` : ''}${sec.note ? `<p class="rp-note">${esc(sec.note)}</p>` : ''}`;
-    if (used > ROWS - 5) flush();
-    if (!sec.rows.length) { cur += `<div class="rp-sec">${title}<div class="rp-empty">Bu dönemde kayıt yok.</div></div>`; used += 3; continue; }
+    // Tablo: satır yükseklikleri bir kez ölçülür
+    const sec = b.table.sec;
+    const probe = document.createElement('div');
+    probe.className = 'rp-blk';
+    probe.innerHTML = tableHtml(sec, sec.rows, { title: true, foot: true, offset: 0 });
+    host.appendChild(probe);
+    const trs = [...probe.querySelectorAll('tbody tr')] as HTMLElement[];
+    const rowH = trs.map(tr => tr.offsetHeight);
+    const total = probe.offsetHeight;
+    const footH = (probe.querySelector('tfoot') as HTMLElement | null)?.offsetHeight || 0;
+    probe.remove();
+    const base = total - rowH.reduce((a, x) => a + x, 0) - footH; // başlık + thead + boşluk
+    const thH = measure(tableHtml(sec, [], { title: false, foot: false, offset: 0 }));
     let i = 0, first = true;
     while (i < sec.rows.length) {
-      const room = Math.max(1, ROWS - used - (first ? 3 : 1));
-      const chunk = sec.rows.slice(i, i + room);
-      i += chunk.length;
-      const foot = i >= sec.rows.length && sec.foot ? `<tfoot><tr>${sec.foot.map(cell).join('')}</tr></tfoot>` : '';
-      cur += `<div class="rp-sec">${first ? title : ''}<table>${thead}<tbody>${chunk.map(r => `<tr>${r.map(cell).join('')}</tr>`).join('')}</tbody>${foot}</table></div>`;
-      used += chunk.length + (first ? 3 : 1) + (foot ? 1 : 0);
-      first = false;
-      if (i < sec.rows.length) flush();
+      const fixed = first ? base : thH;
+      let n = 0, h = fixed;
+      while (i + n < sec.rows.length && used + h + rowH[i + n] + (i + n + 1 === sec.rows.length ? footH : 0) <= room) { h += rowH[i + n]; n++; }
+      // Sayfa sonunda tek başına başlık ya da 2 satır kalmasın
+      if (n < Math.min(3, sec.rows.length - i) && page().length > 1) { newPage(); continue; }
+      if (n === 0) n = 1;
+      const last = i + n >= sec.rows.length;
+      put(tableHtml(sec, sec.rows.slice(i, i + n), { title: first, foot: last, offset: i }), h + (last ? footH : 0));
+      i += n; first = false;
+      if (!last) newPage();
     }
   }
-  if (cur) pages.push(cur);
-  if (!doc.hideFooter && pages.length) pages[pages.length - 1] += '<div class="rp-foot">Enyap Isı Teklif &amp; Takip</div>';
-  return pages;
+  const N = pages.length;
+  return pages.map((p, i) => `${p.join('')}<div class="rp-foot"><span>${doc.hideFooter ? '' : '<b>Enyap Isı Sistemleri</b> · '}${esc(doc.title)} · ${esc(doc.period)}</span><span>Sayfa <b>${i + 1}</b> / ${N}</span></div>`);
 }
 
 /** Hazırlanmış rapor: PDF dosyası + önizleme için sayfa resimleri */
@@ -222,32 +394,37 @@ export async function buildReportPdf(doc: PrintDoc): Promise<BuiltReport> {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
   pdf.setProperties({ title: doc.title, author: 'Enyap Isı Sistemleri', creator: 'Enyap Isı Teklif & Takip' });
-  const margin = 10, w = 210 - margin * 2;
   const previews: string[] = [];
-  // Stiller sayfaya bir kez eklenir (rapor açık değilse de çalışsın)
   const style = document.createElement('style');
   style.textContent = CSS;
   document.head.appendChild(style);
+  // Ölçüm ve çizim ekran dışında yapılır
+  const host = document.createElement('div');
+  host.className = 'rp-doc';
+  host.style.cssText = `position:fixed;left:-10000px;top:0;width:${PAGE_W}px;background:#fff`;
+  document.body.appendChild(host);
   try {
-    const pages = reportPages(doc);
+    // Logo yüklenmeden ölçülürse kapak yüksekliği yanlış çıkar
+    await new Promise<void>(res => { const img = new Image(); img.onload = img.onerror = () => res(); img.src = '/teklif-logo.jpg'; });
+    const pages = layoutPages(doc, host);
     for (let p = 0; p < pages.length; p++) {
       const box = document.createElement('div');
-      box.className = 'rp-doc';
-      box.style.cssText = 'position:fixed;left:-10000px;top:0;width:718px;background:#fff';
+      box.className = 'rp-page';
       box.innerHTML = pages[p];
-      document.body.appendChild(box);
+      host.appendChild(box);
       try {
         await Promise.all([...box.querySelectorAll('img')].map(img => (img.complete ? null : new Promise(r => { img.onload = img.onerror = r; }))));
         const canvas = await html2canvas(box, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
         const jpg = canvas.toDataURL('image/jpeg', 0.9);
         if (p > 0) pdf.addPage();
-        pdf.addImage(jpg, 'JPEG', margin, margin, w, Math.min(277, (canvas.height / canvas.width) * w));
+        pdf.addImage(jpg, 'JPEG', 10, 10, 190, 277);
         previews.push(jpg);
       } finally {
         box.remove();
       }
     }
   } finally {
+    host.remove();
     style.remove();
   }
   return { file: new File([pdf.output('blob')], `${doc.fileName}.pdf`, { type: 'application/pdf' }), pages: previews, title: doc.title };
@@ -279,7 +456,7 @@ export function useReportSender() {
   const modal = preview && createPortal(
     <div className="fixed inset-0 z-[60] bg-slate-900/70 flex items-stretch sm:items-center justify-center sm:p-4" onClick={() => setPreview(null)}>
       <div onClick={e => e.stopPropagation()} className="bg-[#F1F6FC] w-full sm:max-w-3xl sm:rounded-3xl shadow-2xl flex flex-col h-full sm:h-[92vh] overflow-hidden">
-        <div className="flex items-center gap-2 px-4 sm:px-6 py-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white pt-safe-4">
+        <div className="flex items-center gap-2 px-4 sm:px-6 py-4 bg-gradient-to-br from-[#0b2a4c] to-[#15457a] text-white pt-safe-4">
           <div className="min-w-0 flex-1">
             <h3 className="font-black text-lg tracking-tight truncate">{preview.title}</h3>
             <p className="text-xs text-sky-200/80">{preview.pages.length} sayfa · göndermeden önce kontrol edin</p>
