@@ -72,6 +72,8 @@ export const PREPARER = { name: 'Emre KARAKAYA', title: 'Makine Mühendisi · B�
 const PAGE_W = 718;
 const PAGE_H = Math.floor((PAGE_W * 277) / 190);
 const FOOT_H = 30;
+/** PDF sayfa resminin çözünürlük katı (3 → A4'te ~290 dpi) */
+const PDF_SCALE = 3;
 
 const CSS = `
 .rp-doc{color:#0B2343;font-family:Arial,Arimo,'Liberation Sans',Helvetica,sans-serif;font-size:11px;line-height:1.38;background:#fff;
@@ -160,7 +162,7 @@ const CSS = `
 .rp-tb .rk{width:22px;color:#5E7491;font-weight:700}
 .rp-pill{display:inline-block;min-width:44px;text-align:center;border-radius:20px;padding:1px 6px;font-weight:800;font-size:9.5px}
 .rp-foot{position:absolute;left:0;right:0;bottom:0;height:${FOOT_H}px;display:flex;align-items:flex-end;justify-content:space-between;
-  font-size:9px;color:#8197B0;border-top:1px solid #E2EAF3;padding:6px 2px 0}
+  font-size:9.5px;color:#5E7491;border-top:1px solid #E2EAF3;padding:6px 2px 0}
 .rp-foot b{color:#173F73}
 `;
 
@@ -207,7 +209,7 @@ function columnsSvg(c: Extract<PrintChart, { type: 'columns' }>, W: number): str
   let s = '';
   ticks.forEach(t => {
     s += `<line x1="${left}" x2="${W - right}" y1="${y(t).toFixed(1)}" y2="${y(t).toFixed(1)}" stroke="${t ? '#EEF2F7' : '#B8C7D9'}" stroke-width="1"/>`;
-    s += `<text x="${left - 5}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#8197B0">${tlAxis(t)}</text>`;
+    s += `<text x="${left - 5}" y="${(y(t) + 3).toFixed(1)}" text-anchor="end" font-size="8.5" fill="#5E7491">${tlAxis(t)}</text>`;
   });
   c.months.forEach((m, i) => {
     const gx = left + gw * i + (gw - (bw * k + 2 * (k - 1))) / 2;
@@ -432,11 +434,17 @@ export async function buildReportPdf(doc: PrintDoc): Promise<BuiltReport> {
       host.appendChild(box);
       try {
         await Promise.all([...box.querySelectorAll('img')].map(img => (img.complete ? null : new Promise(r => { img.onload = img.onerror = r; }))));
-        const canvas = await html2canvas(box, { scale: 2, backgroundColor: '#ffffff', useCORS: true });
-        const jpg = canvas.toDataURL('image/jpeg', 0.9);
+        // Yazılar net olsun: ~290 dpi, yüksek kaliteli JPEG (eskisi ~190 dpi / %90'dı, harfler bulanıktı)
+        const canvas = await html2canvas(box, { scale: PDF_SCALE, backgroundColor: '#ffffff', useCORS: true });
         if (p > 0) pdf.addPage();
-        pdf.addImage(jpg, 'JPEG', 10, 10, 190, 277);
-        previews.push(jpg);
+        pdf.addImage(canvas.toDataURL('image/jpeg', 0.94), 'JPEG', 10, 10, 190, 277);
+        // Önizleme için daha küçük resim (telefon belleğini yormasın)
+        const pv = document.createElement('canvas');
+        pv.width = PAGE_W * 2; pv.height = PAGE_H * 2;
+        const ctx = pv.getContext('2d');
+        if (ctx) { ctx.imageSmoothingQuality = 'high'; ctx.drawImage(canvas, 0, 0, pv.width, pv.height); }
+        previews.push(pv.toDataURL('image/jpeg', 0.92));
+        canvas.width = canvas.height = 0; pv.width = pv.height = 0;
       } finally {
         box.remove();
       }
