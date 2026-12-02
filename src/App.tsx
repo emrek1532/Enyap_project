@@ -47,7 +47,7 @@ import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, pa
 import { useSetting } from './lib/settings';
 import { BottomNav } from './components/BottomNav';
 import { readQuotePdf } from './lib/pdfQuote';
-import { AccessContext, Module, Profile, allowed, can, fetchMyProfile } from './lib/access';
+import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
 import { AdminPanel, PendingScreen } from './components/AdminPanel';
 import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
@@ -442,7 +442,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     };
 
     const handleVisible = () => {
-      if (document.visibilityState === 'visible') performSync();
+      if (document.visibilityState === 'visible') { performSync(); touchSeen(); }
     };
 
     window.addEventListener('online', handleOnline);
@@ -451,7 +451,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
     // Canlı bildirim kaçarsa diye 5 dakikada bir (sadece değişenleri) kontrol et
     const interval = setInterval(() => {
-      if (navigator.onLine && document.visibilityState === 'visible') performSync();
+      if (navigator.onLine && document.visibilityState === 'visible') { performSync(); touchSeen(); }
     }, 5 * 60000);
 
     return () => {

@@ -65,8 +65,17 @@ export async function fetchMyProfile(id: string): Promise<Profile | null> {
   }
   const p = fromRow(data);
   try { localStorage.setItem(cacheKey(id), JSON.stringify(p)); } catch { /* yer yok */ }
-  supabase.rpc('touch_profile').then(() => {}, () => {});
+  touchSeen();
   return p;
+}
+
+let lastTouch = 0;
+/** "Son görülme"yi yazar (en fazla 10 dakikada bir; uygulama öne gelince ve açıkken çağrılır) */
+export function touchSeen() {
+  const now = Date.now();
+  if (now - lastTouch < 10 * 60000) return;
+  lastTouch = now;
+  supabase.rpc('touch_profile').then(() => {}, () => { lastTouch = 0; });
 }
 
 export async function listProfiles(): Promise<Profile[]> {
