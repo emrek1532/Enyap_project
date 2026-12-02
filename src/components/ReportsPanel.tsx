@@ -695,6 +695,36 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
     if (knownReasons[0]) highlights.push({ tone: 'rose', text: `En sık bekleme nedeni <b>${e(knownReasons[0][0])}</b>: ${knownReasons[0][1].n} teklif, ${tl(knownReasons[0][1].amt)}.` });
     if (colByMethod[0] && colTry > 0) highlights.push({ tone: 'slate', text: `Tahsilatta en çok kullanılan ödeme şekli <b>${e(colByMethod[0].label)}</b> (payı %${share(colByMethod[0].value, colTry)}).` });
 
+    // Öneriler: veriden çıkan, yapılabilir işler (en fazla 6)
+    const suggestions: NonNullable<PrintDoc['suggestions']> = [];
+    const ageDays = (q: Quote) => Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS);
+    const names = (list: string[]) => [...new Set(list)].slice(0, 3).join(', ');
+    const oldPending = pendingList.filter(q => ageDays(q) > 30);
+    if (oldPending.length) suggestions.push({ title: 'Eski bekleyenleri sonuçlandırın',
+      text: `30 günden uzun süredir bekleyen ${oldPending.length} teklif var (${tl(oldPending.reduce((a, q) => a + qTry(q), 0))}). Öncelik: ${names(oldPending.map(q => q.customerName))}.` });
+    const priceWait = stats.waiting.filter(([k]) => k === 'Fiyat yüksek' || k === 'Rakip daha ucuz');
+    const priceN = priceWait.reduce((a, [, g]) => a + g.n, 0);
+    if (priceN) suggestions.push({ title: 'Fiyat nedeniyle bekleyenleri revize edin',
+      text: `${priceN} teklif (${tl(priceWait.reduce((a, [, g]) => a + g.amt, 0))}) fiyat yüksek / rakip ucuz nedeniyle bekliyor. İskonto, alternatif marka ya da vade ile yeniden teklif verilebilir.` });
+    const noReason = stats.waiting.find(([k]) => k === 'Neden girilmemiş');
+    if (noReason) suggestions.push({ title: 'Bekleme nedenlerini girin',
+      text: `${noReason[1].n} bekleyen teklifte neden girilmemiş (${tl(noReason[1].amt)}). Neden girilince kayıp sebepleri ve takip listesi netleşir.` });
+    const weakFirms = customerRows.filter(r => r.total >= 5 && r.totalAmt > 0 && r.approvedAmt / r.totalAmt < 0.4).sort((a, b) => b.totalAmt - a.totalAmt);
+    if (weakFirms.length) suggestions.push({ title: 'Düşük dönüşümlü firmalarla görüşün',
+      text: weakFirms.slice(0, 3).map(r => `${r.name} (${r.total} teklif, ${pct(r.approvedAmt, r.totalAmt)})`).join(', ') + ': teklif çok, onay az; nedenini konuşun.' });
+    const avgRate = stats.totalAmt > 0 ? stats.approvedAmt / stats.totalAmt : 0;
+    const weakCity = cities.filter(([, g]) => g.total >= 10 && g.totalAmt > 0).sort((a, b) => a[1].approvedAmt / a[1].totalAmt - b[1].approvedAmt / b[1].totalAmt)[0];
+    if (weakCity && weakCity[1].approvedAmt / weakCity[1].totalAmt < avgRate - 0.05) suggestions.push({ title: `${weakCity[0]} bölgesine ağırlık verin`,
+      text: `Satış oranı ${pct(weakCity[1].approvedAmt, weakCity[1].totalAmt)}, genel ortalama ${pct(stats.approvedAmt, stats.totalAmt)}. Ziyaret ve teklif takibi artırılabilir.` });
+    if (stats.approvedAmt > 0 && colTry / stats.approvedAmt < 0.7) suggestions.push({ title: 'Tahsilatı hızlandırın',
+      text: `Tahsilat / onay oranı %${share(colTry, stats.approvedAmt)}. Açık bakiyeleri ve vadesi gelen çekleri takip edin.` });
+    // Önemli müşteri sessizleşti: dönemde onay veren, son 60 günde teklif istemeyen
+    const lastQuote = new Map<string, number>();
+    quotes.forEach(q => { const k = foldName(q.customerName); lastQuote.set(k, Math.max(lastQuote.get(k) || 0, new Date(q.createdAt).getTime())); });
+    const quiet = firmsByAppr.slice(0, 15).filter(r => Date.now() - (lastQuote.get(foldName(r.name)) || 0) > 60 * DAY_MS);
+    if (quiet.length) suggestions.push({ title: 'Sessizleşen önemli müşterileri arayın',
+      text: `${names(quiet.map(r => r.name))} son 60 günde teklif istemedi; dönemde onay vermiş firmalar.` });
+
     return {
       title: 'Satış ve Tahsilat Raporu',
       subtitle: 'Teklif, onay, tahsilat ve harcama özeti',
@@ -709,11 +739,12 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         { label: 'Ortalama Teklif', value: tl(stats.total ? stats.totalAmt / stats.total : 0), sub: `onaylananlarda ${tl(stats.approved ? stats.approvedAmt / stats.approved : 0)}`, tone: 'sky', spark: monthly.map(([, v]) => (v.quoteCount ? v.quoteAmt / v.quoteCount : 0)) },
       ],
       highlights,
+      suggestions: suggestions.slice(0, 6),
       charts: [
-        { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); çizgi aylık satış oranı', months: months.map(monthLabel), series: [
+        { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); altta o ay verilen tekliflerin satış oranı', months: months.map(monthLabel), series: [
           { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
           { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
-        ], line: { label: 'Satış oranı', color: '#173F73', values: monthly.map(([, v]) => (v.quoteAmt > 0 ? (v.apprAmt / v.quoteAmt) * 100 : null)) } },
+        ], rates: { label: 'Satış oranı', values: monthly.map(([, v]) => (v.quoteAmt > 0 ? (v.apprAmt / v.quoteAmt) * 100 : null)) } },
         { type: 'share', title: 'Teklif Durumu', subtitle: 'Verilen teklif tutarının dağılımı', center: pct(stats.approvedAmt, stats.totalAmt), centerSub: 'satış oranı', parts: [
           { label: `Onaylanan (${stats.approved})`, value: stats.approvedAmt, color: C_APPROVED },
           { label: `Bekleyen (${stats.pending})`, value: stats.pendingAmt, color: '#5DA9D6' },
@@ -732,9 +763,11 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         ] },
         { type: 'bars', title: 'En Çok Onay Alan Firmalar', subtitle: 'İlk 10 firma · onay adedi · satış oranı', color: C_QUOTE,
           rows: firmsByAppr.slice(0, 10).map(r => ({ label: r.name, value: r.approvedAmt, sub: `${r.approved} onay · ${pct(r.approvedAmt, r.totalAmt)}` })) },
-        ...(productStats.products.length ? [{ type: 'bars' as const, title: 'En Çok Satan Ürünler', subtitle: 'Onaylanan tekliflerin kalemlerinden (KDV dahil)', color: C_APPROVED, rows: productStats.products }] : []),
-        ...(expByCategory.length ? [{ type: 'share' as const, title: 'Harcama · Kategori', subtitle: 'Dönemde yapılan harcamalar (TL)', center: String(pExpenses.length), centerSub: 'harcama',
-          parts: expByCategory.map((r, i) => ({ label: r.label, value: r.value, color: PALETTE[i % PALETTE.length] })) }] : []),
+        ...(productStats.products.length ? [
+          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Tutar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (KDV dahil TL)', color: C_APPROVED, rows: productStats.products },
+          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Adet bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (miktar)', color: '#173F73',
+            rows: productStats.byQty.map(p => { const [unit, ...rest] = (p.sub || '').split(' · '); return { label: p.label, value: p.value, text: `${p.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`, sub: rest.join(' · ') }; }) },
+        ] : []),
       ],
       sections: [
         {
@@ -760,10 +793,10 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           rows: cities.map(([name, g]) => [name, String(g.total), tl(g.totalAmt), String(g.approved), tl(g.approvedAmt), pct(g.approvedAmt, g.totalAmt)]),
         },
         {
-          heading: 'En Büyük Bekleyen Teklifler', note: 'Karar bekleyen ilk 15 teklif (tutara göre, KDV dahil).', rank: true,
+          heading: 'En Büyük Bekleyen Teklifler', note: 'Karar bekleyen ilk 15 teklif (tutara göre; dövizliler güncel kurla TL, KDV dahil).', rank: true,
           columns: [{ label: 'Tarih' }, { label: 'Firma' }, { label: 'Teklif No' }, { label: 'Şehir' }, { label: 'Gün', align: 'right' }, { label: 'Neden' }, amountCol],
           rows: pendingList.slice(0, 15).map(q => [trD(quoteDay(q)), q.customerName, q.quoteNumber || '-', q.city || '-',
-            String(Math.max(0, Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS))), splitReason(q.lostReason).reason || '-', formatQuoteAmount(q)]),
+            String(Math.max(0, Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS))), splitReason(q.lostReason).reason || '-', tl(qTry(q))]),
           foot: ['Toplam', `${stats.pending} bekleyen`, '', '', '', '', tl(stats.pendingAmt)],
         },
         {

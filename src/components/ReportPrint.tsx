@@ -39,10 +39,10 @@ export interface PrintSection {
 /** PDF'teki grafikler */
 export type PrintChart =
   | { type: 'columns'; title: string; subtitle?: string; wide?: boolean; months: string[]; series: { label: string; color: string; values: number[] }[];
-      /** Sağ eksende yüzde çizgisi (0-100), ör. satış oranı */
-      line?: { label: string; color: string; values: (number | null)[] } }
+      /** Ay etiketlerinin altında renkli yüzde satırı (ör. satış oranı); tutar ekseninden ayrı okunur */
+      rates?: { label: string; values: (number | null)[] } }
   | { type: 'share'; title: string; subtitle?: string; center?: string; centerSub?: string; parts: { label: string; value: number; color: string }[] }
-  | { type: 'bars'; title: string; subtitle?: string; color: string; half?: boolean; rows: { label: string; value: number; sub?: string }[] };
+  | { type: 'bars'; title: string; subtitle?: string; color: string; half?: boolean; rows: { label: string; value: number; sub?: string; /** Sağda tutar yerine yazılacak değer (ör. "120 adet") */ text?: string }[] };
 
 /** Özet kutusu: [etiket, değer, alt satır] ya da renk ve aylık küçük çizgiyle */
 export type PrintKpi = [string, string, string?] | { label: string; value: string; sub?: string; tone?: Tone; spark?: number[] };
@@ -55,6 +55,8 @@ export interface PrintDoc {
   summary?: PrintKpi[];
   /** Özetin altında "Öne çıkanlar" kutusu */
   highlights?: { text: string; tone?: Tone }[];
+  /** Öne çıkanların altında "Öneriler" kutusu (yapılacaklar) */
+  suggestions?: { title: string; text: string }[];
   /** Özetin altında, tablolardan önce çizilen grafikler */
   charts?: PrintChart[];
   sections: PrintSection[];
@@ -120,12 +122,21 @@ const CSS = `
 .rp-leg b{font-weight:800;color:#0B2343}
 .rp-donut{display:flex;align-items:center;gap:12px}
 .rp-donut .lg{flex:1;min-width:0}
-.rp-li{display:flex;align-items:center;gap:6px;font-size:10px;padding:3.5px 0;border-bottom:1px solid #EEF2F7}
+.rp-li{display:flex;align-items:flex-start;gap:6px;font-size:10px;padding:3px 0;border-bottom:1px solid #EEF2F7}
 .rp-li:last-child{border-bottom:none}
-.rp-li i{width:9px;height:9px;border-radius:3px;flex-shrink:0}
-.rp-li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#17365D}
-.rp-li b{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums}
-.rp-li em{font-style:normal;color:#5E7491;width:34px;text-align:right;font-variant-numeric:tabular-nums}
+.rp-li i{width:9px;height:9px;border-radius:3px;flex-shrink:0;margin-top:2px}
+.rp-li .x{flex:1;min-width:0}
+.rp-li .x span{display:block;color:#17365D;line-height:1.25}
+.rp-li .x b{display:block;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0B2343;line-height:1.25}
+.rp-li em{font-style:normal;font-weight:700;color:#5E7491;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
+.rp-sg{border:1px solid #F3D9A8;background:#FFFBF2;border-radius:12px;padding:10px 12px 8px}
+.rp-sg h3{margin:0 0 6px;font-size:12px;font-weight:800;color:#0B2343;display:flex;align-items:center;gap:6px}
+.rp-sg h3 i{width:16px;height:16px;border-radius:5px;background:#D97706;display:inline-block}
+.rp-sg ol{margin:0;padding:0;list-style:none}
+.rp-sg li{display:flex;gap:8px;padding:4px 0;border-top:1px solid #F6E7C8;font-size:10.5px;color:#17365D}
+.rp-sg li:first-child{border-top:none}
+.rp-sg li .n{width:18px;height:18px;border-radius:6px;background:#D97706;color:#fff;font-size:9.5px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
+.rp-sg li b{color:#0B2343}
 .rp-bar{display:flex;align-items:center;gap:8px;padding:4px 0}
 .rp-bar .n{width:18px;height:18px;border-radius:6px;background:#EEF2F8;color:#173F73;font-size:9.5px;font-weight:800;display:flex;align-items:center;justify-content:center;flex-shrink:0}
 .rp-bar .n.top{background:var(--c);color:#fff}
@@ -185,7 +196,7 @@ function sparkSvg(values: number[], color: string): string {
 
 /** Aylık sütun grafiği (ızgara, eksen, isteğe bağlı yüzde çizgisi) */
 function columnsSvg(c: Extract<PrintChart, { type: 'columns' }>, W: number): string {
-  const H = c.wide ? 190 : 200, top = 8, bottom = 22, left = 40, right = c.line ? 30 : 6;
+  const H = (c.wide ? 190 : 200) + (c.rates ? 16 : 0), top = 8, bottom = 22 + (c.rates ? 16 : 0), left = 40, right = 6;
   const n = Math.max(1, c.months.length), gw = (W - left - right) / n, k = c.series.length;
   const ticks = niceTicks(Math.max(0, ...c.series.flatMap(s => s.values)));
   const yMax = ticks[ticks.length - 1] || 1;
@@ -207,15 +218,16 @@ function columnsSvg(c: Extract<PrintChart, { type: 'columns' }>, W: number): str
         s += `<rect x="${(gx + si * (bw + 2)).toFixed(1)}" y="${(top + ih - h).toFixed(1)}" width="${bw.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, bw / 2).toFixed(1)}" fill="${se.color}"/>`;
       }
     });
-    if (i % every === 0) s += `<text x="${(left + gw * i + gw / 2).toFixed(1)}" y="${H - 7}" text-anchor="middle" font-size="8.5" fill="#5E7491">${esc(m)}</text>`;
+    const cx = (left + gw * i + gw / 2).toFixed(1);
+    if (i % every === 0) s += `<text x="${cx}" y="${top + ih + 15}" text-anchor="middle" font-size="8.5" fill="#5E7491">${esc(m)}</text>`;
+    const p = c.rates?.values[i];
+    if (c.rates && p !== null && p !== undefined) {
+      const t = TONE[p >= 70 ? 'teal' : p >= 50 ? 'blue' : 'amber'];
+      s += `<rect x="${(Number(cx) - 15).toFixed(1)}" y="${top + ih + 20}" width="30" height="13" rx="6.5" fill="${t.bg}"/>`;
+      s += `<text x="${cx}" y="${top + ih + 29.5}" text-anchor="middle" font-size="8.5" font-weight="700" fill="${t.c}">%${Math.round(p)}</text>`;
+    }
   });
-  if (c.line) {
-    const ly = (p: number) => top + ih * (1 - Math.min(100, Math.max(0, p)) / 100);
-    [0, 50, 100].forEach(p => { s += `<text x="${W - right + 4}" y="${(ly(p) + 3).toFixed(1)}" font-size="8.5" fill="${c.line!.color}">%${p}</text>`; });
-    const pts = c.line.values.map((p, i) => (p === null ? null : [left + gw * i + gw / 2, ly(p)] as [number, number])).filter((p): p is [number, number] => !!p);
-    if (pts.length > 1) s += `<polyline points="${pts.map(p => `${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ')}" fill="none" stroke="${c.line.color}" stroke-width="2" stroke-linejoin="round" stroke-dasharray="0"/>`;
-    pts.forEach(p => { s += `<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="2.8" fill="#fff" stroke="${c.line!.color}" stroke-width="1.8"/>`; });
-  }
+  if (c.rates) s += `<text x="${left - 5}" y="${top + ih + 29.5}" text-anchor="end" font-size="8" fill="#5E7491">oran</text>`;
   return `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" font-family="Arial,Helvetica,sans-serif">${s}</svg>`;
 }
 
@@ -243,7 +255,7 @@ const chartHead = (title: string, sub?: string) => `<h3>${esc(title)}</h3>${sub 
 function chartHtml(c: PrintChart, full: boolean): string {
   const inner = full ? PAGE_W - 26 : (PAGE_W - 10) / 2 - 26;
   if (c.type === 'columns') {
-    const leg = `<div class="rp-leg">${c.series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.label)}: <b>${tlFull(s.values.reduce((a, b) => a + b, 0))}</b></span>`).join('')}${c.line ? `<span><i style="background:${c.line.color};height:3px;vertical-align:2px"></i>${esc(c.line.label)}</span>` : ''}</div>`;
+    const leg = `<div class="rp-leg">${c.series.map(s => `<span><i style="background:${s.color}"></i>${esc(s.label)}: <b>${tlFull(s.values.reduce((a, b) => a + b, 0))}</b></span>`).join('')}${c.rates ? `<span><i style="background:#E6F7F4;border:1px solid #00B49A"></i>${esc(c.rates.label)} (altta, ay ay)</span>` : ''}</div>`;
     return `<div class="rp-ch${full ? ' wide' : ''}">${chartHead(c.title, c.subtitle)}${leg}${columnsSvg(c, inner)}</div>`;
   }
   if (c.type === 'share') {
@@ -254,11 +266,11 @@ function chartHtml(c: PrintChart, full: boolean): string {
     const rest = parts.slice(7).reduce((a, p) => a + p.value, 0);
     if (rest > 0) top.push({ label: 'Diğer', value: rest, color: '#B8C7D9' });
     return `<div class="rp-ch">${chartHead(c.title, c.subtitle)}<div class="rp-donut">${donutSvg(top, c.center || pctTxt(top[0].value, total), c.centerSub || top[0].label)}
-      <div class="lg">${top.map(p => `<div class="rp-li"><i style="background:${p.color}"></i><span>${esc(p.label)}</span><b>${tlFull(p.value)}</b><em>${pctTxt(p.value, total)}</em></div>`).join('')}</div></div></div>`;
+      <div class="lg">${top.map(p => `<div class="rp-li"><i style="background:${p.color}"></i><div class="x"><span>${esc(p.label)}</span><b>${tlFull(p.value)}</b></div><em>${pctTxt(p.value, total)}</em></div>`).join('')}</div></div></div>`;
   }
   const max = Math.max(1, ...c.rows.map(r => r.value));
   const body = c.rows.length ? c.rows.map((r, i) => `<div class="rp-bar" style="--c:${c.color}"><div class="n${i < 3 ? ' top' : ''}">${i + 1}</div><div class="b">
-    <div class="t"><span>${esc(r.label)}${r.sub ? `<em>${esc(r.sub)}</em>` : ''}</span><b>${tlFull(r.value)}</b></div>
+    <div class="t"><span>${esc(r.label)}${r.sub ? `<em>${esc(r.sub)}</em>` : ''}</span><b>${r.text ? esc(r.text) : tlFull(r.value)}</b></div>
     <div class="rp-track"><b style="background:${c.color};width:${Math.max(1.5, (r.value / max) * 100).toFixed(1)}%"></b></div></div></div>`).join('')
     : '<div class="rp-empty">Bu dönemde kayıt yok.</div>';
   return `<div class="rp-ch${full ? ' wide' : ''}">${chartHead(c.title, c.subtitle)}${body}</div>`;
@@ -311,6 +323,7 @@ function reportBlocks(doc: PrintDoc): Block[] {
   const out: Block[] = [{ html: coverHtml(doc) }];
   if (doc.summary?.length) out.push({ html: `<div class="rp-kpis">${doc.summary.map(kpiHtml).join('')}</div>` });
   if (doc.highlights?.length) out.push({ html: `<div class="rp-hl"><h3><i></i>Öne çıkanlar</h3><ul>${doc.highlights.map(h => `<li style="--c:${TONE[h.tone || 'blue'].c}">${h.text}</li>`).join('')}</ul></div>` });
+  if (doc.suggestions?.length) out.push({ html: `<div class="rp-sg"><h3><i></i>Öneriler</h3><ol>${doc.suggestions.map((g, i) => `<li><span class="n">${i + 1}</span><span><b>${esc(g.title)}:</b> ${esc(g.text)}</span></li>`).join('')}</ol></div>` });
   // Yarım genişlikteki grafikler ikişer yan yana
   const charts = doc.charts || [];
   const isFull = (c: PrintChart) => (c.type === 'columns' && !!c.wide) || (c.type === 'bars' && !c.half);
@@ -368,6 +381,8 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
     probe.remove();
     const base = total - rowH.reduce((a, x) => a + x, 0) - footH; // başlık + thead + boşluk
     const thH = measure(tableHtml(sec, [], { title: false, foot: false, offset: 0 }));
+    // Tablo tek sayfaya sığıyorsa bölünmez: bu sayfada yer yoksa tamamı yeni sayfaya geçer
+    if (used + total > room && runH + total <= room && page().length > 1) newPage();
     let i = 0, first = true;
     while (i < sec.rows.length) {
       const fixed = first ? base : thH;
@@ -376,6 +391,9 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
       // Sayfa sonunda tek başına başlık ya da 2 satır kalmasın
       if (n < Math.min(3, sec.rows.length - i) && page().length > 1) { newPage(); continue; }
       if (n === 0) n = 1;
+      // Bölünen tablonun sonraki sayfaya 1-2 satırı kalmasın
+      const rest = sec.rows.length - (i + n);
+      if (rest > 0 && rest < 3 && n > 3) { n -= 3 - rest; h = fixed + rowH.slice(i, i + n).reduce((a, x) => a + x, 0); }
       const last = i + n >= sec.rows.length;
       put(tableHtml(sec, sec.rows.slice(i, i + n), { title: first, foot: last, offset: i }), h + (last ? footH : 0));
       i += n; first = false;
