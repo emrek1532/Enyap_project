@@ -675,65 +675,117 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
   const [detail, setDetail] = useState<DetailKey | null>(null);
 
-  const summaryDoc = (): PrintDoc => ({
-    title: 'Satış ve Tahsilat Raporu',
-    period: periodLabel,
-    fileName: `Enyap_Rapor_${from.startsWith('0000') ? 'tum' : from}_${to.startsWith('9999') ? ymd(new Date()) : to}`,
-    summary: [
-      ['Verilen Teklif', tl(stats.totalAmt), `${stats.total} teklif · ${stats.firms} firma`],
-      ['Onaylanan', tl(stats.approvedAmt), `${stats.approved} teklif · satış oranı ${pct(stats.approvedAmt, stats.totalAmt)}`],
-      ['Bekleyen', tl(stats.pendingAmt), `${stats.pending} teklif karar bekliyor`],
-      ['Yapılan Tahsilat', multiCurrency(colTotals).join(' + '), `${pCollections.length} kayıt`],
-      ['Yapılan Harcama', multiCurrency(expTotals).join(' + '), `${pExpenses.length} kayıt`],
-      ['Ortalama Teklif', tl(stats.total ? stats.totalAmt / stats.total : 0), `onaylananlarda ort. ${tl(stats.approved ? stats.approvedAmt / stats.approved : 0)}`],
-    ],
-    charts: [
-      { type: 'columns', title: 'Aylık Teklif ve Onay (TL)', months: months.map(monthLabel), series: [
-        { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
-        { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
-      ] },
-      { type: 'bars', half: true, title: 'Şehirlere Göre Onaylanan (TL)', color: C_APPROVED, rows: cityRows },
-      { type: 'bars', title: 'En Çok Satan Ürünler (TL)', color: C_APPROVED, rows: productStats.products },
-      { type: 'share', title: 'Teklif Durumu', center: `Satış oranı ${pct(stats.approvedAmt, stats.totalAmt)}`, parts: [
-        { label: 'Onaylanan', value: stats.approvedAmt, color: C_APPROVED },
-        { label: 'Bekleyen', value: stats.pendingAmt, color: '#5DA9D6' },
-        { label: 'İptal', value: stats.cancelledAmt, color: '#e11d48' },
-      ] },
-      { type: 'share', title: 'Tahsilat · Ödeme Şekli', parts: colByMethod.map((r, i) => ({ label: `${r.label} (${r.count})`, value: r.value, color: PALETTE[i % PALETTE.length] })) },
-      { type: 'bars', title: 'En Çok Onay Alan Firmalar', color: C_QUOTE,
-        rows: [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt).filter(r => r.approvedAmt > 0).slice(0, 8)
-          .map(r => ({ label: r.name, value: r.approvedAmt, sub: `${r.approved} onay · ${pct(r.approvedAmt, r.totalAmt)}` })) },
-    ],
-    sections: [
-      {
-        heading: 'Aylık Özet',
-        note: 'Tutarlar TL. Satış oranı = onaylanan tutar ÷ verilen teklif tutarı.',
-        columns: [{ label: 'Ay' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' }, { label: 'Onay', align: 'right' },
-          { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }, { label: 'Tahsilat', align: 'right' }, { label: 'Harcama', align: 'right' }],
-        rows: monthly.map(([m, v]) => [monthLabel(m), String(v.quoteCount), tl(v.quoteAmt), String(v.apprCount), tl(v.apprAmt), pct(v.apprAmt, v.quoteAmt), tl(v.col), tl(v.exp)]),
-        foot: ['Toplam', String(monthlyTotals.quoteCount), tl(monthlyTotals.quoteAmt), String(monthlyTotals.apprCount), tl(monthlyTotals.apprAmt),
-          pct(monthlyTotals.apprAmt, monthlyTotals.quoteAmt), tl(monthlyTotals.col), tl(monthlyTotals.exp)],
-      },
-      {
-        heading: 'Müşteri Performansı (ilk 30)',
-        columns: [{ label: 'Firma' }, { label: 'Şehir' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' },
-          { label: 'Onay', align: 'right' }, { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }, { label: 'Tahsilat', align: 'right' }],
-        rows: [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt || b.totalAmt - a.totalAmt).slice(0, 30)
-          .map(r => [r.name, r.city || '-', String(r.total), tl(r.totalAmt), String(r.approved), tl(r.approvedAmt), pct(r.approvedAmt, r.totalAmt), r.collected ? tl(r.collected) : '-']),
-      },
-      {
-        heading: 'Tahsilatlar (Ödeme Şekline Göre)',
-        note: 'Seçilen dönemde yapılan tahsilatlar.',
-        columns: [{ label: 'Ödeme Şekli' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }],
-        rows: colByMethod.map(r => [r.label, String(r.count), tl(r.value)]),
-      },
-      {
-        heading: 'Harcamalar (Kategoriye Göre)',
-        columns: [{ label: 'Kategori' }, { label: 'Tutar (TL)', align: 'right' }],
-        rows: expByCategory.map(r => [r.label, tl(r.value)]),
-      },
-    ],
-  });
+  const summaryDoc = (): PrintDoc => {
+    const e = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const DAY_MS = 864e5;
+    const pendingList = pQuotes.filter(isPending).sort((a, b) => qTry(b) - qTry(a));
+    const bestMonth = [...monthly].sort((a, b) => b[1].apprAmt - a[1].apprAmt)[0];
+    const firmsByAppr = [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt).filter(r => r.approvedAmt > 0);
+    const cities = groupQuotes(q => q.city || '').filter(([, g]) => g.totalAmt > 0);
+    const knownReasons = stats.waiting.filter(([k]) => k !== 'Neden girilmemiş');
+    const colTry = colTotals.TRY || 0;
+    const share = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
+    const highlights: NonNullable<PrintDoc['highlights']> = [];
+    if (stats.total) highlights.push({ tone: 'teal', text: `Satış oranı <b>${pct(stats.approvedAmt, stats.totalAmt)}</b>: ${stats.total} teklif verildi, ${stats.approved} onay alındı (onay veren firma: ${stats.approvedFirms}).` });
+    if (bestMonth && bestMonth[1].apprAmt > 0) highlights.push({ tone: 'blue', text: `En yüksek onay <b>${monthLabel(bestMonth[0])}</b> ayında: ${tl(bestMonth[1].apprAmt)} (${bestMonth[1].apprCount} teklif).` });
+    if (firmsByAppr[0]) highlights.push({ tone: 'navy', text: `En çok onay veren firma <b>${e(firmsByAppr[0].name)}</b>: ${tl(firmsByAppr[0].approvedAmt)} (onaylardaki payı %${share(firmsByAppr[0].approvedAmt, stats.approvedAmt)}).` });
+    if (cities[0] && cities[0][1].approvedAmt > 0) highlights.push({ tone: 'sky', text: `En güçlü şehir <b>${e(cities[0][0])}</b>: ${tl(cities[0][1].approvedAmt)} onay, satış oranı ${pct(cities[0][1].approvedAmt, cities[0][1].totalAmt)}.` });
+    if (stats.approvedAmt > 0 && colTry > 0) highlights.push({ tone: 'teal', text: `Tahsilat / onay oranı <b>%${share(colTry, stats.approvedAmt)}</b>: dönemde ${tl(colTry)} tahsil edildi.` });
+    if (pendingList[0]) highlights.push({ tone: 'amber', text: `<b>${stats.pending}</b> teklif (${tl(stats.pendingAmt)}) karar bekliyor; en büyüğü ${e(pendingList[0].customerName)}: ${tl(qTry(pendingList[0]))}.` });
+    if (knownReasons[0]) highlights.push({ tone: 'rose', text: `En sık bekleme nedeni <b>${e(knownReasons[0][0])}</b>: ${knownReasons[0][1].n} teklif, ${tl(knownReasons[0][1].amt)}.` });
+    if (colByMethod[0] && colTry > 0) highlights.push({ tone: 'slate', text: `Tahsilatta en çok kullanılan ödeme şekli <b>${e(colByMethod[0].label)}</b> (payı %${share(colByMethod[0].value, colTry)}).` });
+
+    return {
+      title: 'Satış ve Tahsilat Raporu',
+      subtitle: 'Teklif, onay, tahsilat ve harcama özeti',
+      period: periodLabel,
+      fileName: `Enyap_Rapor_${from.startsWith('0000') ? 'tum' : from}_${to.startsWith('9999') ? ymd(new Date()) : to}`,
+      summary: [
+        { label: 'Verilen Teklif', value: tl(stats.totalAmt), sub: `${stats.total} teklif · ${stats.firms} firma`, tone: 'blue', spark: monthly.map(([, v]) => v.quoteAmt) },
+        { label: 'Onaylanan', value: tl(stats.approvedAmt), sub: `${stats.approved} teklif · satış oranı ${pct(stats.approvedAmt, stats.totalAmt)}`, tone: 'teal', spark: monthly.map(([, v]) => v.apprAmt) },
+        { label: 'Bekleyen', value: tl(stats.pendingAmt), sub: `${stats.pending} teklif karar bekliyor`, tone: 'amber', spark: pendingByMonth },
+        { label: 'Yapılan Tahsilat', value: multiCurrency(colTotals).join(' + '), sub: `${pCollections.length} kayıt`, tone: 'navy', spark: monthly.map(([, v]) => v.col) },
+        { label: 'Yapılan Harcama', value: multiCurrency(expTotals).join(' + '), sub: `${pExpenses.length} kayıt`, tone: 'rose', spark: monthly.map(([, v]) => v.exp) },
+        { label: 'Ortalama Teklif', value: tl(stats.total ? stats.totalAmt / stats.total : 0), sub: `onaylananlarda ${tl(stats.approved ? stats.approvedAmt / stats.approved : 0)}`, tone: 'sky', spark: monthly.map(([, v]) => (v.quoteCount ? v.quoteAmt / v.quoteCount : 0)) },
+      ],
+      highlights,
+      charts: [
+        { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); çizgi aylık satış oranı', months: months.map(monthLabel), series: [
+          { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
+          { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
+        ], line: { label: 'Satış oranı', color: '#173F73', values: monthly.map(([, v]) => (v.quoteAmt > 0 ? (v.apprAmt / v.quoteAmt) * 100 : null)) } },
+        { type: 'share', title: 'Teklif Durumu', subtitle: 'Verilen teklif tutarının dağılımı', center: pct(stats.approvedAmt, stats.totalAmt), centerSub: 'satış oranı', parts: [
+          { label: `Onaylanan (${stats.approved})`, value: stats.approvedAmt, color: C_APPROVED },
+          { label: `Bekleyen (${stats.pending})`, value: stats.pendingAmt, color: '#5DA9D6' },
+          { label: `Pasif (${stats.passive})`, value: stats.passiveAmt, color: '#90BBD8' },
+          { label: `İptal (${stats.cancelled})`, value: stats.cancelledAmt, color: '#E11D48' },
+        ] },
+        { type: 'share', title: 'Neden Bekliyor?', subtitle: 'Bekleyen ve pasif tekliflerin nedenleri', center: String(stats.pending + stats.passive), centerSub: 'teklif',
+          parts: stats.waiting.map(([k, g], i) => ({ label: `${k} (${g.n})`, value: g.amt, color: k === 'Neden girilmemiş' ? '#B8C7D9' : PALETTE[i % PALETTE.length] })) },
+        { type: 'bars', half: true, title: 'Şehirlere Göre Onaylanan', subtitle: 'Onaylanan tutar · teklif adedi · satış oranı', color: C_APPROVED,
+          rows: cities.slice(0, 7).map(([name, g]) => ({ label: name, value: g.approvedAmt, sub: `${g.total} teklif · ${pct(g.approvedAmt, g.totalAmt)}` })) },
+        { type: 'share', title: 'Tahsilat · Ödeme Şekli', subtitle: 'Dönemde yapılan tahsilatlar (TL)', center: String(pCollections.length), centerSub: 'tahsilat',
+          parts: colByMethod.map((r, i) => ({ label: `${r.label} (${r.count})`, value: r.value, color: PALETTE[i % PALETTE.length] })) },
+        { type: 'columns', wide: true, title: 'Aylık Onay ve Tahsilat', subtitle: 'Onaylanan iş ile gelen paranın karşılaştırması (TL)', months: months.map(monthLabel), series: [
+          { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
+          { label: 'Tahsilat', color: '#173F73', values: monthly.map(([, v]) => v.col) },
+        ] },
+        { type: 'bars', title: 'En Çok Onay Alan Firmalar', subtitle: 'İlk 10 firma · onay adedi · satış oranı', color: C_QUOTE,
+          rows: firmsByAppr.slice(0, 10).map(r => ({ label: r.name, value: r.approvedAmt, sub: `${r.approved} onay · ${pct(r.approvedAmt, r.totalAmt)}` })) },
+        ...(productStats.products.length ? [{ type: 'bars' as const, title: 'En Çok Satan Ürünler', subtitle: 'Onaylanan tekliflerin kalemlerinden (KDV dahil)', color: C_APPROVED, rows: productStats.products }] : []),
+        ...(expByCategory.length ? [{ type: 'share' as const, title: 'Harcama · Kategori', subtitle: 'Dönemde yapılan harcamalar (TL)', center: String(pExpenses.length), centerSub: 'harcama',
+          parts: expByCategory.map((r, i) => ({ label: r.label, value: r.value, color: PALETTE[i % PALETTE.length] })) }] : []),
+      ],
+      sections: [
+        {
+          heading: 'Aylık Özet', rateCols: [5],
+          note: 'Tutarlar TL. Satış oranı = onaylanan tutar ÷ verilen teklif tutarı.',
+          columns: [{ label: 'Ay' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' }, { label: 'Onay', align: 'right' },
+            { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }, { label: 'Tahsilat', align: 'right' }, { label: 'Harcama', align: 'right' }],
+          rows: monthly.map(([m, v]) => [monthLabel(m), String(v.quoteCount), tl(v.quoteAmt), String(v.apprCount), tl(v.apprAmt), pct(v.apprAmt, v.quoteAmt), tl(v.col), tl(v.exp)]),
+          foot: ['Toplam', String(monthlyTotals.quoteCount), tl(monthlyTotals.quoteAmt), String(monthlyTotals.apprCount), tl(monthlyTotals.apprAmt),
+            pct(monthlyTotals.apprAmt, monthlyTotals.quoteAmt), tl(monthlyTotals.col), tl(monthlyTotals.exp)],
+        },
+        {
+          heading: 'Müşteri Performansı', note: 'Onaylanan tutara göre ilk 30 firma.', rank: true, rateCols: [6],
+          columns: [{ label: 'Firma' }, { label: 'Şehir' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' },
+            { label: 'Onay', align: 'right' }, { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }, { label: 'Tahsilat', align: 'right' }],
+          rows: [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt || b.totalAmt - a.totalAmt).slice(0, 30)
+            .map(r => [r.name, r.city || '-', String(r.total), tl(r.totalAmt), String(r.approved), tl(r.approvedAmt), pct(r.approvedAmt, r.totalAmt), r.collected ? tl(r.collected) : '-']),
+        },
+        {
+          heading: 'Şehir Performansı', rank: true, rateCols: [5],
+          columns: [{ label: 'Şehir' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' }, { label: 'Onay', align: 'right' },
+            { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }],
+          rows: cities.map(([name, g]) => [name, String(g.total), tl(g.totalAmt), String(g.approved), tl(g.approvedAmt), pct(g.approvedAmt, g.totalAmt)]),
+        },
+        {
+          heading: 'En Büyük Bekleyen Teklifler', note: 'Karar bekleyen ilk 15 teklif (tutara göre, KDV dahil).', rank: true,
+          columns: [{ label: 'Tarih' }, { label: 'Firma' }, { label: 'Teklif No' }, { label: 'Şehir' }, { label: 'Gün', align: 'right' }, { label: 'Neden' }, amountCol],
+          rows: pendingList.slice(0, 15).map(q => [trD(quoteDay(q)), q.customerName, q.quoteNumber || '-', q.city || '-',
+            String(Math.max(0, Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS))), splitReason(q.lostReason).reason || '-', formatQuoteAmount(q)]),
+          foot: ['Toplam', `${stats.pending} bekleyen`, '', '', '', '', tl(stats.pendingAmt)],
+        },
+        {
+          heading: 'Bekleme Nedenleri', note: 'Bekleyen ve pasif teklifler.',
+          columns: [{ label: 'Neden' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
+          rows: stats.waiting.map(([k, g]) => [k, String(g.n), tl(g.amt), pct(g.amt, stats.pendingAmt + stats.passiveAmt)]),
+        },
+        {
+          heading: 'Tahsilatlar (Ödeme Şekline Göre)', note: 'Seçilen dönemde yapılan tahsilatlar.',
+          columns: [{ label: 'Ödeme Şekli' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
+          rows: colByMethod.map(r => [r.label, String(r.count), tl(r.value), pct(r.value, colTry)]),
+          foot: ['Toplam', String(colByMethod.reduce((a, r) => a + r.count, 0)), tl(colByMethod.reduce((a, r) => a + r.value, 0)), ''],
+        },
+        {
+          heading: 'Harcamalar (Kategoriye Göre)',
+          columns: [{ label: 'Kategori' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
+          rows: expByCategory.map(r => [r.label, tl(r.value), pct(r.value, expByCategory.reduce((a, x) => a + x.value, 0))]),
+          foot: ['Toplam', tl(expByCategory.reduce((a, x) => a + x.value, 0)), ''],
+        },
+      ],
+    };
+  };
 
   // Önce önizleme gösterilir, kullanıcı bakıp onaylayınca gönderilir (tüm raporlarda ortak)
   const report = useReportSender();
