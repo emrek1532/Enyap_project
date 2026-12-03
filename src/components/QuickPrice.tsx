@@ -6,11 +6,11 @@ import { SpeechSession, canSpeech, listen } from '../lib/speech';
 import { Chip, PastList, ToolCard, pushPast, readPast, shortName, topRecent, writePast } from './ToolCard';
 import { Customer, Quote } from '../types';
 import { CURRENCY_LABEL } from '../lib/money';
-import { Material, foldTr, searchMaterials, textMatcher } from '../lib/materials';
+import { Material, foldTr, searchMaterials, splitSizes } from '../lib/materials';
 import { SupplierItem, searchSupplierItems, supplierColor } from '../lib/suppliers';
 import { can, useAccess } from '../lib/access';
 import { dayOf } from '../lib/dates';
-import { searchTerm } from '../lib/askQuery';
+import { hasWord, searchTerm, stemsTr } from '../lib/askQuery';
 import { AskAnswer, EXAMPLES, useAsk } from './AskQuotes';
 
 /** Her firmadan en fazla `per` kalem, toplam `max` */
@@ -55,6 +55,26 @@ export const QuickPrice: React.FC<{
   const names = useMemo(() => customers.map(c => c.name), [customers]);
   const cleaned = useMemo(() => searchTerm(q, names), [q, names]);
   const term = cleaned.length >= 2 ? cleaned : q.trim();
+  // Yazılandaki firma kelimeleri ("enorpaya küresel vana" → Enorpa Enerji + "küresel vana"); ekler tolere edilir
+  const parsed = useMemo(() => {
+    const words = foldTr(term).split(/\s+/).filter(Boolean);
+    if (term.length < 2 || !words.length) return { words, firmWords: [] as string[], best: 0, product: term };
+    const hits = (c: Customer) => { const t = foldTr(`${c.name} ${c.city || ''}`); return words.filter(w => w.length >= 3 && hasWord(t, w)).length; };
+    const best = Math.max(0, ...customers.map(hits));
+    const top = best ? customers.filter(c => hits(c) === best) : [];
+    // Tek firma öne çıkıyorsa onun kelimeleri ürün aramasından çıkar
+    // Ürünlerde de geçen kelime firma sayılmaz ("sarı dübel" ≠ Sarı-Tez)
+    const inItems = (w: string) => quotes.some(x => (x.items || []).some(it => foldTr(`${it.productName} ${it.code || ''}`).includes(w)));
+    const firmWords = top.length === 1 && best < words.length
+      ? words.filter(w => hasWord(foldTr(`${top[0].name} ${top[0].city || ''}`), w) && !inItems(w)) : [];
+    const product = firmWords.length ? term.split(/\s+/).filter(w => !firmWords.includes(foldTr(w))).join(' ') : term;
+    return { words, firmWords, best, product, firm: firmWords.length ? top[0].name : undefined };
+  }, [term, customers, quotes]);
+  // Sunucudaki katalog aramasına giden ifade: firma kelimeleri atılmış, "vanayı" → "vana" gibi kaynaştırmalı ekler atılmış
+  const catalogTerm = useMemo(() => parsed.product.split(/\s+/).map(w => {
+    const st = /(y[aeiu]|n[iu]n|l[ae]r\w*)$/.test(foldTr(w)) ? stemsTr(foldTr(w))[0] : undefined;
+    return st || w;
+  }).join(' '), [parsed.product]);
   const [hist, setHist] = useState(readHist);
   const [showEx, setShowEx] = useState(false);
   const ask = useAsk(quotes, names, ai);
@@ -85,31 +105,35 @@ export const QuickPrice: React.FC<{
   };
 
   useEffect(() => {
-    if (term.length < 2) { setOwn([]); setSup([]); return; }
+    if (catalogTerm.length < 2 || /^[\d\s/-]+$/.test(catalogTerm)) { setOwn([]); setSup([]); return; }
     let live = true;
     const t = window.setTimeout(async () => {
       setBusy(true);
       const [o, s] = await Promise.all([
-        showOwn ? searchMaterials(term, { limit: 5 }).then(r => r.items, () => []) : Promise.resolve([]),
+        showOwn ? searchMaterials(catalogTerm, { limit: 5 }).then(r => r.items, () => []) : Promise.resolve([]),
         // Her firmadan en fazla 2 kalem: liste adına göre sıralı ilk 6'da hep aynı firmalar kalmasın
-        showSup ? searchSupplierItems(term, { limit: 60 }).then(r => perList(r.items, 2, 10), () => []) : Promise.resolve([]),
+        showSup ? searchSupplierItems(catalogTerm, { limit: 60 }).then(r => perList(r.items, 2, 10), () => []) : Promise.resolve([]),
       ]);
       if (!live) return;
       setOwn(o as Material[]); setSup(s as SupplierItem[]); setBusy(false);
     }, 300);
     return () => { live = false; window.clearTimeout(t); };
-  }, [term, showOwn, showSup]);
+  }, [catalogTerm, showOwn, showSup]);
 
   // Bu ürünü en son kime kaçtan verdik (teklif kalemlerinden, yeniden eskiye)
   const history = useMemo(() => {
-    if (term.length < 2) return [];
-    const match = textMatcher(term);
-    const code = term.toUpperCase();
+    if (parsed.product.length < 2) return [];
+    const { words, sizes } = splitSizes(parsed.product);
+    if (!words.length && !sizes.length) return [];
+    const match = (text: string) => { const t = foldTr(text); return words.every(w => hasWord(t, w)) && sizes.every(r => r.test(t)); };
+    const code = parsed.product.trim().toUpperCase();
+    const firmKey = parsed.firm && foldTr(parsed.firm.trim());
     const out: { q: Quote; name: string; price: number; disc: number; cur: string }[] = [];
     const sorted = [...quotes].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
     for (const qt of sorted) {
+      if (firmKey && foldTr(qt.customerName.trim()) !== firmKey) continue;
       for (const it of qt.items || []) {
-        const hit = (it.code || '').toUpperCase() === code || !!match?.(`${it.productName} ${it.code || ''}`);
+        const hit = (it.code || '').toUpperCase() === code || match(`${it.productName} ${it.code || ''}`);
         if (!hit || !(it.unitPrice > 0)) continue;
         out.push({ q: qt, name: it.productName, price: it.unitPrice, disc: it.discount || 0, cur: it.currency || qt.currency || 'TRY' });
         break;
@@ -117,14 +141,27 @@ export const QuickPrice: React.FC<{
       if (out.length >= 6) break;
     }
     return out;
-  }, [term, quotes]);
+  }, [parsed, quotes]);
+
+  // Teklif numarası: "1050" ya da "2026-1050" yazınca o teklif(ler)
+  const byNo = useMemo(() => {
+    const t = foldTr(q.trim());
+    if (!/\d{3,}/.test(t)) return [];
+    const toks = t.match(/[a-z]*\d[\d/-]*\d|\d{3,}/g) || [];
+    return quotes.filter(x => {
+      const no = foldTr(x.quoteNumber || '');
+      return !!no && toks.some(k => no === k || no.split(/[^a-z0-9]+/).includes(k) || (k.length >= 4 && !/^20\d\d$/.test(k) && no.includes(k)));
+    }).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 5);
+  }, [q, quotes]);
 
   // Firmalar: ada (ya da şehre) göre; bekleyen teklif ve son teklif tarihiyle
   const firms = useMemo(() => {
     if (term.length < 2) return [];
-    const words = foldTr(term).split(/\s+/).filter(Boolean);
+    const { words, best } = parsed;
+    if (!best) return [];
+    // En çok kelimesi tutan firmalar ("burdur termoya" da "Burdur Termo"yu bulur)
     return customers
-      .filter(c => words.every(w => foldTr(`${c.name} ${c.city || ''}`).includes(w)))
+      .filter(c => { const t = foldTr(`${c.name} ${c.city || ''}`); return words.filter(w => w.length >= 3 && hasWord(t, w)).length === best; })
       .map(c => {
         const k = foldTr(c.name.trim());
         const qs = quotes.filter(x => foldTr(x.customerName.trim()) === k);
@@ -133,9 +170,9 @@ export const QuickPrice: React.FC<{
       })
       .sort((a, b) => Number(b.starts) - Number(a.starts) || (b.last || '').localeCompare(a.last || ''))
       .slice(0, 5);
-  }, [term, customers, quotes]);
+  }, [term, parsed, customers, quotes]);
 
-  const empty = term.length >= 2 && !busy && !ask.busy && !firms.length && !own.length && !sup.length && !history.length && !answer?.found;
+  const empty = term.length >= 2 && !busy && !ask.busy && !firms.length && !own.length && !sup.length && !history.length && !byNo.length && !answer?.found;
   // Cevapta kaynak satırlar varsa "en son kime kaçtan" listesi tekrar gösterilmez
   const showHistory = history.length > 0 && !(answer && answer.lines.length);
 
@@ -210,6 +247,17 @@ export const QuickPrice: React.FC<{
       {answer && <AskAnswer ans={answer} onOpenQuote={q2 => { remember(); onOpenQuote(q2); }} />}
 
       {empty && <p className="text-xs text-slate-500 px-1">Sonuç bulunamadı.</p>}
+
+      {byNo.length > 0 && (
+        <Group title="Teklifler">
+          {byNo.map(x => (
+            <button key={x.id} onClick={() => { remember(); onOpenQuote(x); }} className="w-full text-left">
+              <Row left={<><b className="text-slate-900 tabular-nums">No {x.quoteNumber}</b><span className="block text-[11px] text-slate-500 truncate"><b className="text-slate-700">{x.customerName}</b> · {trDay(x.createdAt)}</span></>}
+                right={<>{money(x.totalAmount || 0, x.currency || 'TRY')}<ChevronRight className="inline w-4 h-4 text-slate-500 ml-1" /></>} />
+            </button>
+          ))}
+        </Group>
+      )}
 
       {firms.length > 0 && (
         <Group title="Firmalar">

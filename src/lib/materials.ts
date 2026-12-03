@@ -145,7 +145,11 @@ const byOd = (od: string) => Object.keys(SIZE_EQ).find(k => String(SIZE_EQ[k][1]
  * Eşdeğerler: 2" = DN50 = 60,3 mm = "60'lık"; "patent" = TS EN 10253 / kaynaklı.
  */
 export function splitSizes(q: string): { words: string[]; sizes: RegExp[] } {
-  let nq = foldTr(q).replace(/(\d)\s*(''|”|″|inc\b|parmak)/g, '$1"')
+  let nq = foldTr(q)
+    // Sözle söylenen ölçüler: "yarım parmak" = 1/2", "üç çeyrek" = 3/4", "bir parmak" = 1"
+    .replace(/\byarim\s*(parmak|inc|cim)\b/g, '1/2"').replace(/\buc\s*ceyrek(\s*(parmak|inc|cim))?\b/g, '3/4"')
+    .replace(/\bbir\s*(parmak|inc|cim)\b/g, '1"').replace(/\bbir\s*cey?rek\b/g, '1 1/4"').replace(/\bbir\s*bucuk\s*(parmak|inc|cim)\b/g, '1 1/2"')
+    .replace(/(\d)\s*(''|”|″|inc\b|parmak)/g, '$1"')
     // DN50 ve "60'lık" inç ölçüsüne çevrilir (eşdeğerleri birlikte aranır)
     .replace(/\bdn\s*(\d+)\b/g, (all, d) => (byDn(d) ? ` ${byDn(d)}"` : all))
     .replace(/(^|[^0-9,.])(\d{2,3})\s*'?\s*(lik|luk)\b/g, (all, pre, d) => (byOd(d) ? `${pre}${byOd(d)}"` : all));

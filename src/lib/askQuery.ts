@@ -9,7 +9,7 @@ import { dayOf } from './dates';
  * Sayı soruları cihazda hesaplanır; yalnız serbest sorular yapay zekâya gider.
  */
 
-export type AskKind = 'count' | 'total' | 'qty' | 'last' | 'min' | 'max' | null;
+export type AskKind = 'count' | 'total' | 'qty' | 'last' | 'min' | 'max' | 'top' | null;
 
 export type AskFilter = {
   from?: string;   // yyyy-aa-gg (dahil)
@@ -17,6 +17,8 @@ export type AskFilter = {
   period?: string; // ekranda gösterilen ad: "Ekim 2026", "son 3 ay"
   status?: QuoteStatus;
   kind: AskKind;
+  /** "en çok hangi ürün/firma" sorusunda neye bakılacağı */
+  top?: 'product' | 'firm';
   rest: string;    // tarih/durum kelimeleri çıkarılmış soru (ürün/firma araması için)
 };
 
@@ -25,6 +27,7 @@ export type AskLine = { quote: Quote; item: QuoteItem };
 export type AskResult = {
   filter: AskFilter;
   customer?: string;   // soruda geçen firma (en çok eşleşen)
+  byNumber?: boolean;  // soruda teklif numarası geçti (quotes = o teklifler)
   quotes: Quote[];     // süzgeçten geçen teklifler (en yeni önce)
   lines: AskLine[];    // ilgili teklif satırları (en ilgili, sonra en yeni önce)
   productSearch: boolean; // soruda ürün/ölçü araması var mı
@@ -33,6 +36,22 @@ export type AskResult = {
 const AYLAR = ['ocak', 'subat', 'mart', 'nisan', 'mayis', 'haziran', 'temmuz', 'agustos', 'eylul', 'ekim', 'kasim', 'aralik'];
 const AY_AD = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
 const SAYI: Record<string, number> = { bir: 1, iki: 2, uc: 3, dort: 4, bes: 5, alti: 6, yedi: 7, sekiz: 8, dokuz: 9, on: 10, oniki: 12 };
+
+/**
+ * Türkçe ek atılmış hâller ("enorpaya" → "enorpa", "ısıya" → "isi", "vanayı" → "vana", "tesisatın" → "tesisat").
+ * Yalnız kelimenin kendisi bulunamazsa denenir; en az 3 harf kalır. Kelime önceden foldTr'den geçmiş olmalı.
+ */
+export function stemsTr(w: string): string[] {
+  const out: string[] = [];
+  const add = (x: string) => { if (x.length >= 3 && x !== w && !out.includes(x)) out.push(x); };
+  // Kaynaştırma harfli ekler (güvenli): -ya/-yi, -nın, -ları, -dan/-tan, -sı
+  add(w.replace(/(l[ae]r(i|in|e|a|da|de|dan|den)?|[ns]?[iu]n|y[aeiu]|[dt][ae]n?|s[iu]|ki)$/, ''));
+  // Tek ünlü ek (-a, -e, -ı, -i, -u): yalnız 5+ harfli kelimede ("kazana" → "kazan"; "vana" bozulmaz)
+  if (w.length >= 5) add(w.replace(/[aeiu]$/, ''));
+  return out;
+}
+/** Kelime (ya da eki atılmış hâli) yazıda geçiyor mu */
+export const hasWord = (text: string, w: string) => text.includes(w) || stemsTr(w).some(x => text.includes(x));
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -106,14 +125,19 @@ export function parseAsk(question: string, now = new Date(), customers: string[]
   else if ((m = s.match(/\siptal\w*/))) { out.status = 'iptal'; s = s.replace(m[0], ' '); }
 
   // ---- Soru türü ----
-  if (/\skac\s+(?:tane\s+|adet\s+)?teklif|\steklif\s+sayisi|\skac\s+(?:kez|defa|kere)\s/.test(s)) out.kind = 'count';
-  else if (/\s(?:toplam|ne\s+kadarlik|tutar\w*|ciro\w*)\s/.test(s)) out.kind = 'total';
+  const topRe = /\s(?:en\s+(?:cok|fazla)\s+(?:hangi\s+)?(urun|malzeme|firma|musteri|cari)\w*|hangi\s+(urun|malzeme|firma|musteri|cari)\w*(?:\s+\w+)?\s+en\s+(?:cok|fazla)\w*|en\s+(?:cok|fazla)\s+(?:\w+\s+)?(?:satilan|satan|alan|verilen|teklif\s+edilen)\w*)/;
+  if ((m = s.match(topRe))) {
+    out.kind = 'top';
+    out.top = /firma|musteri|cari|alan|satan/.test(m[0]) ? 'firm' : 'product';
+    s = s.replace(m[0], ' ').replace(/\s(?:hangi|urun\w*|malzeme\w*|firma\w*|musteri\w*|cari\w*|en|cok|fazla)(?=\s)/g, ' ');
+  } else if (/\skac\s+(?:tane\s+|adet\s+)?teklif|\steklif\s+sayisi|\skac\s+(?:kez|defa|kere)\s/.test(s)) out.kind = 'count';
+  else if (/\s(?:toplam\w*|ne\s+kadarlik|tutar\w*|ciro\w*)\s/.test(s)) out.kind = 'total';
   else if (/\skac\s+(?:adet|tane|metre|kg|kilo|takim|paket|set)\s|\smiktar\w*/.test(s)) out.kind = 'qty';
   else if (/\sen\s+(?:ucuz|dusuk|az)\w*/.test(s)) out.kind = 'min';
   else if (/\sen\s+(?:pahali|yuksek|fazla)\w*/.test(s)) out.kind = 'max';
   else if (/\sen\s+son|\sson\s+(?:fiyat|kac|ne)|\skaca\s|\sne\s+fiyat/.test(s)) out.kind = 'last';
   // Tür sözcükleri ürün aramasına karışmasın
-  s = s.replace(/\sen\s+(?:ucuz|dusuk|az|pahali|yuksek|fazla)\w*/g, ' ').replace(/\s(?:toplam|ne\s+kadarlik|tutar\w*|ciro\w*|miktar\w*)\s/g, ' ');
+  s = s.replace(/\sen\s+(?:ucuz|dusuk|az|pahali|yuksek|fazla)\w*/g, ' ').replace(/\s(?:toplam\w*|ne\s+kadarlik|tutar\w*|ciro\w*|miktar\w*)(?=\s)/g, ' ');
   out.rest = s.replace(/\s+/g, ' ').trim();
   return out;
 }
@@ -124,7 +148,9 @@ const STOP = new Set(('ne neler kac kaca kactan hangi hangisi verdik verdim veri
   'toplam tum butun hepsi var yok nedir nasil acaba bize biz firmasina firmaya firma para paraya parayla tane adet ' +
   'bugun dun yarin sattik sattim satildi aldi aldik aldilar istedi onaylandi onaylanan iptal bekleyen bekliyor ' +
   'gonderdik gonderdim gonderilen verilen verdigimiz yaptik yaptigimiz hazirladik kesildi kestik cikti sattigimiz satilan ' +
-  'musteri musteriye musteriler cari kez defa kere metre takim paket set kilo icinde ucuz pahali dusuk yuksek son gun sene').split(' '));
+  'musteri musteriye musteriler cari kez defa kere metre takim paket set kilo icinde ucuz pahali dusuk yuksek son gun sene ' +
+  'zaman zamandir ne zaman teklifimiz teklifleri tekliflerin tekliflerimiz teklifini teklife teklifleri urun urunu urunler urunleri ' +
+  'malzeme malzemeler hangisi ettik etti ettigimiz edilen cok mi mu mı var varmi neydi oldu olan nelerdi kac').split(' '));
 
 const lineNet = (it: QuoteItem) => (it.unitPrice || 0) * (1 - (it.discount || 0) / 100);
 export const lineTotal = (it: QuoteItem) => (it.quantity || 0) * lineNet(it);
@@ -135,10 +161,24 @@ export { lineNet };
 export function findAsk(question: string, quotes: Quote[], customers: string[], now = new Date()): AskResult {
   const filter = parseAsk(question, now, customers);
   const empty: AskResult = { filter, quotes: [], lines: [], productSearch: false };
+  // Teklif numarası: "2026-1050" ya da sondaki sayı "1050" (en az 3 hane) birebir tutarsa o teklif(ler)
+  const nos = foldTr(question).match(/[a-z]*\d[\d/-]*\d|\d{3,}/g) || [];
+  if (nos.length) {
+    const hit = quotes.filter(q => {
+      const no = foldTr(q.quoteNumber || '');
+      return !!no && nos.some(t => t === no || (t.length >= 3 && no.split(/[^a-z0-9]+/).includes(t)));
+    });
+    if (hit.length && hit.length <= 20) {
+      return { filter, quotes: hit.slice().sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), lines: [], productSearch: false, byNumber: true };
+    }
+  }
   // İnç ölçüleri ayrı ve tam eşleşir (2" ≠ 1 1/2", 1/2"); 2 inç, 2'', 1 1/2 parmak da olur
   const { words: tokens, sizes } = splitSizes(filter.rest);
   // Uzun kelimelerde ek atılır (enerjiye → enerj, dirseği → dirse)
-  const words = tokens.map(w => w.replace(/\.+$/, '')).filter(w => !STOP.has(w) && /[a-z]/.test(w) && w.length >= 3)
+  // 2 harfli kelime ("PE boru") yalnız bir ürün adında ayrı kelime olarak geçiyorsa aranır
+  const short = (w: string) => w.length === 2 && /^[a-z]+$/.test(w)
+    && quotes.some(q => (q.items || []).some(it => new RegExp(`(^|[^a-z])${w}([^a-z]|$)`).test(foldTr(it.productName))));
+  const words = tokens.map(w => w.replace(/\.+$/, '')).filter(w => !STOP.has(w) && /[a-z]/.test(w) && (w.length >= 3 || short(w)))
     .map(w => (/^[a-z]{6,}$/.test(w) ? w.slice(0, 5) : w));
   const scoped = !!(filter.from || filter.status);
   if (!words.length && !sizes.length && !scoped && !filter.kind) return empty;
@@ -151,20 +191,20 @@ export function findAsk(question: string, quotes: Quote[], customers: string[], 
   });
 
   // Soruda firma adı geçiyorsa yalnızca adı en çok eşleşen firmanın teklifleri
-  const nameHits = (name: string) => words.filter(w => foldTr(name).includes(w)).length;
+  const nameHits = (name: string) => words.filter(w => hasWord(foldTr(name), w)).length;
   const best = Math.max(0, ...quotes.map(q => nameHits(q.customerName)));
   // Adı daha iyi eşleşen bir cari varsa ama teklifi yoksa başka firmanın teklifleri gönderilmez.
   // Ürünlerde de geçen kelimeler sayılmaz: "sarı dübel" → "Sarı-Tez Doğalgaz" firması sanılmasın.
   const inItems = (w: string) => quotes.some(q => (q.items || []).some(it => foldTr(`${it.productName} ${it.code || ''}`).includes(w)));
   const firmOnly = words.filter(w => !inItems(w));
-  const firmHits = (name: string) => firmOnly.filter(w => foldTr(name).includes(w)).length;
+  const firmHits = (name: string) => firmOnly.filter(w => hasWord(foldTr(name), w)).length;
   if (Math.max(0, ...customers.map(firmHits)) > Math.max(0, ...quotes.map(q => firmHits(q.customerName)))) return empty;
   let customer: string | undefined;
   if (best) {
     pool = pool.filter(q => nameHits(q.customerName) === best);
     customer = quotes.find(q => nameHits(q.customerName) === best)?.customerName;
   }
-  const custWords = best ? words.filter(w => quotes.some(q => nameHits(q.customerName) === best && foldTr(q.customerName).includes(w))) : [];
+  const custWords = best ? words.filter(w => quotes.some(q => nameHits(q.customerName) === best && hasWord(foldTr(q.customerName), w))) : [];
   const cand = words.filter(w => !custWords.includes(w));
   // Hiçbir üründe geçmeyen kelimeler (zaman, fiil) ürün aramasından çıkarılır
   const itemText = (it: QuoteItem) => foldTr(`${it.productName} ${it.code || ''}`);
@@ -238,6 +278,43 @@ export function computeAsk(r: AskResult, statusLabel: (s: QuoteStatus) => string
   const scope = [f.period, r.customer, f.status && statusLabel(f.status).toLocaleLowerCase('tr')].filter(Boolean).join(' · ');
   const head = scope ? `${scope}: ` : '';
   const recent = lines.slice().sort((a, b) => (b.quote.createdAt || '').localeCompare(a.quote.createdAt || ''));
+  const qLine = (q: Quote) => `${fmtDay(q.createdAt)} · ${q.customerName} · No ${q.quoteNumber} · ${statusLabel(q.status).toLocaleLowerCase('tr')}`;
+
+  // Teklif numarasıyla arama
+  if (r.byNumber) {
+    return { text: quotes.length === 1 ? `Teklif ${qLine(quotes[0])}, ${fmtMoney(Math.round(toTry(quotes[0])))}.` : `${quotes.length} teklif bulundu.`, lines: [], quotes };
+  }
+
+  // En çok hangi ürün / firma (tutara göre ilk 5)
+  if (f.kind === 'top') {
+    if (f.top === 'firm' || !lines.length) {
+      if (!quotes.length) return { text: `${head}kayıtlarda teklif yok.`, lines: [], quotes: [] };
+      const rows = sumBy(quotes, q => q.customerName, q => toTry(q)).sort((a, b) => b[1] - a[1]).slice(0, 5)
+        .map(([name, v], i) => `${i + 1}. ${name}: ${fmtMoney(Math.round(v))} (${quotes.filter(q => q.customerName === name).length} teklif)`);
+      return { text: `${head}en çok teklif verilen firmalar\n${rows.join('\n')}`, lines: [], quotes: [] };
+    }
+    const amount = (l: AskLine) => lineTotal(l.item) * (l.quote.totalAmount ? toTry(l.quote) / l.quote.totalAmount : 1);
+    const groups = new Map<string, AskLine[]>();
+    for (const l of lines) {
+      const k = foldTr(l.item.productName).replace(/\s+/g, ' ').trim();
+      if (!groups.has(k)) groups.set(k, []);
+      groups.get(k)!.push(l);
+    }
+    const rows = [...groups.values()].map(g => ({ g, v: g.reduce((t, l) => t + amount(l), 0) })).sort((a, b) => b.v - a.v).slice(0, 5)
+      .map(({ g, v }, i) => `${i + 1}. ${g[0].item.productName}: ${qtyText(sumBy(g, l => l.item.unit, l => l.item.quantity || 0))}, ≈ ${fmtMoney(Math.round(v))} (${new Set(g.map(l => l.quote.id)).size} teklif)`);
+    return { text: `${head}en çok teklif edilen ürünler (tutara göre)\n${rows.join('\n')}`, lines: [], quotes: [] };
+  }
+
+  // Ürün sorulmadıysa (firma, dönem, durum ya da "en son teklif"): cihazda özet + teklif listesi; yapay zekâya gitmez
+  if (!productSearch && (f.kind === null || f.kind === 'last') && (r.customer || f.from || f.status || f.kind === 'last')) {
+    if (!quotes.length) return { text: `${head}kayıtlarda teklif yok.`, lines: [], quotes: [] };
+    const byStatus = sumBy(quotes, q => q.status, () => 1).map(([st, n]) => `${n} ${statusLabel(st as QuoteStatus).toLocaleLowerCase('tr')}`);
+    const tl = quotes.reduce((t, q) => t + toTry(q), 0);
+    const text = f.kind === 'last'
+      ? `${head}en son teklif: ${qLine(quotes[0])}, ${fmtMoney(Math.round(toTry(quotes[0])))}.`
+      : `${head}${quotes.length} teklif${f.status ? '' : ` (${byStatus.join(', ')})`}, toplam ${fmtMoney(Math.round(tl))}.\nSon teklif: ${qLine(quotes[0])}.`;
+    return { text, lines: [], quotes };
+  }
 
   if (f.kind === 'count' || (f.kind === 'total' && !productSearch)) {
     if (!quotes.length) return { text: `${head}kayıtlarda teklif yok.`, lines: [], quotes: [] };
