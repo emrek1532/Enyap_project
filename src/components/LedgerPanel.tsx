@@ -102,6 +102,9 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   const [categoryFilter, setCategoryFilter] = useState('all');
   const [regionFilter, setRegionFilter] = useState('all');
   const [dueFilter, setDueFilter] = useState<'all' | 'upcoming' | 'past'>('all');
+  // Çek vade takvimi: yalnız çek/senet, vade gününe göre gruplu; tarih aralığı vadeye uygulanır
+  const [view, setView] = useState<'list' | 'due'>('list');
+  const dueView = isCollection && view === 'due';
   // Sıralama: varsayılan son eklenen en üstte (tarihi eski olsa bile); seçim cihazda hatırlanır
   // Varsayılan: tarihe göre (en yeni tarih üstte)
   const sortStore = `enyap-ledger-sort3-${kind}`;
@@ -143,6 +146,14 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     return records
       .filter(r => {
         if (q && !(searchIndex.get(r.id) ?? '').includes(q)) return false;
+        if (dueView) {
+          const due = (r as Collection).dueDate;
+          if (!due || !HAS_DUE.includes(r.method)) return false;
+          if (dateFrom || dateTo) { if ((dateFrom && due < dateFrom) || (dateTo && due > dateTo)) return false; }
+          else if (due < todayStr) return false;
+          if (currencyFilter !== 'all' && r.currency !== currencyFilter) return false;
+          return true;
+        }
         if (dateFrom && r.date < dateFrom) return false;
         if (dateTo && r.date > dateTo) return false;
         if (methodFilter === CEK_SENET ? !(r.method === 'Çek' || r.method === 'Senet') : (methodFilter !== 'all' && r.method !== methodFilter)) return false;
@@ -158,19 +169,20 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         return true;
       })
       .sort((a, b) => {
-        // Vade filtresinde en yakın vade üstte
+        // Vade filtresinde / vade takviminde en yakın vade üstte
+        if (dueView) return ((a as Collection).dueDate || '').localeCompare((b as Collection).dueDate || '') || partyOf(a).localeCompare(partyOf(b), 'tr');
         if (dueFilter === 'upcoming') return ((a as Collection).dueDate || '').localeCompare((b as Collection).dueDate || '');
         if (sortMode === 'added') return (b.createdAt || '').localeCompare(a.createdAt || '') || (b.date || '').localeCompare(a.date || '');
         return (b.date || '').localeCompare(a.date || '') || b.createdAt.localeCompare(a.createdAt);
       });
-  }, [records, searchIndex, deferredSearch, dateFrom, dateTo, methodFilter, categoryFilter, regionFilter, currencyFilter, dueFilter, todayStr, sortMode]);
+  }, [records, searchIndex, deferredSearch, dateFrom, dateTo, methodFilter, categoryFilter, regionFilter, currencyFilter, dueFilter, todayStr, sortMode, dueView]);
 
   // İade tahsilat toplamına girmez (yalnız İade süzülünce kendi toplamı görünür)
   const filteredTotals = useMemo(() => sumByCurrency(methodFilter === IADE ? filtered : notIade(filtered)), [filtered, methodFilter]);
-  const hasFilters = !!(search || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
+  const hasFilters = dueView || !!(search || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
   // Hızlı tarih aralığı (ör. seyahat dönüşü muhasebeye gönderilecek harcamalar)
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  const setRange = (from: string, to: string) => { setDateFrom(from); setDateTo(to); setLimit(LIST_PAGE); };
+  const setRange = (from: string, to: string) => { setDateFrom(from); setDateTo(to); setLimit(dueView ? 200 : LIST_PAGE); };
   const presets = useMemo((): [string, string, string][] => {
     const d = new Date();
     const mon = new Date(d); mon.setDate(d.getDate() - ((d.getDay() + 6) % 7));
@@ -182,13 +194,41 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       ['Geçen ay', iso(new Date(d.getFullYear(), d.getMonth() - 1, 1)), iso(new Date(d.getFullYear(), d.getMonth(), 0))],
     ];
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Vade takvimi kısayolları (ileriye dönük)
+  const duePresets = useMemo((): [string, string, string][] => {
+    const d = new Date();
+    const tm = new Date(d); tm.setDate(d.getDate() + 1);
+    const sun = new Date(d); sun.setDate(d.getDate() + (7 - d.getDay()) % 7);
+    return [
+      ['Bugün', iso(d), iso(d)],
+      ['Yarın', iso(tm), iso(tm)],
+      ['Bu hafta', iso(d), iso(sun)],
+      ['Bu ay', iso(d), iso(new Date(d.getFullYear(), d.getMonth() + 1, 0))],
+      ['Gelecek ay', iso(new Date(d.getFullYear(), d.getMonth() + 1, 1)), iso(new Date(d.getFullYear(), d.getMonth() + 2, 0))],
+    ];
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  // Vade günlerine göre gruplar (en yakın gün üstte)
+  const dueDays = useMemo(() => {
+    if (!dueView) return [];
+    const out: { day: string; items: Collection[]; totals: Record<Currency, number> }[] = [];
+    for (const r of filtered.slice(0, limit) as Collection[]) {
+      const last = out[out.length - 1];
+      if (last && last.day === r.dueDate) last.items.push(r);
+      else out.push({ day: r.dueDate!, items: [r], totals: { TRY: 0, USD: 0, EUR: 0 } });
+      out[out.length - 1].totals[r.currency || 'TRY'] += r.amount || 0;
+    }
+    return out;
+  }, [dueView, filtered, limit]);
+  const dayName = (s: string) => { const [y, m, dd] = s.split('-').map(Number); return new Date(y, m - 1, dd).toLocaleDateString('tr-TR', { weekday: 'long' }); };
 
   // Sayfa başlığındaki rakamlar filtreyi izlesin (tarih ön ayarının adı ya da aralık; tarihsiz filtrede "Süzülen")
   const viewCb = useRef(onViewChange);
   viewCb.current = onViewChange;
-  const viewFiltering = !!(deferredSearch.trim() || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
+  const viewFiltering = dueView || !!(deferredSearch.trim() || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
   const trDay = (v: string) => v.split('-').reverse().slice(0, 2).join('.');
-  const viewLabel = presets.find(([, f, t]) => f === dateFrom && t === dateTo)?.[0]
+  const viewLabel = dueView
+    ? `Vade ${dateFrom || dateTo ? (dateFrom === dateTo ? trDay(dateFrom) : `${dateFrom ? trDay(dateFrom) : '…'}–${dateTo ? trDay(dateTo) : '…'}`) : 'bugünden sonra'}`
+    : presets.find(([, f, t]) => f === dateFrom && t === dateTo)?.[0]
     ?? (dateFrom || dateTo ? `${dateFrom ? trDay(dateFrom) : '…'}–${dateTo ? trDay(dateTo) : '…'}` : 'Süzülen');
   useEffect(() => { viewCb.current?.(viewFiltering ? { records: filtered, label: viewLabel } : null); }, [filtered, viewFiltering, viewLabel]);
   useEffect(() => () => viewCb.current?.(null), []);
@@ -199,7 +239,20 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   // Listelenen kayıtların PDF dökümü (muhasebeye göndermek için): tarih sırasıyla, kategori/ödeme özetli
   const report = useReportSender();
   const printDoc = useMemo<PrintDoc>(() => {
-    const rows = [...filtered].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    const rows = dueView ? filtered : [...filtered].sort((a, b) => a.date.localeCompare(b.date) || a.createdAt.localeCompare(b.createdAt));
+    if (dueView) {
+      const period = dateFrom || dateTo ? `Vade ${dateFrom ? fmtDate(dateFrom) : '…'} – ${dateTo ? fmtDate(dateTo) : '…'}` : `Vade ${fmtDate(todayStr)} ve sonrası`;
+      return {
+        title: 'Çek / Senet Vade Listesi', period, hideFooter: true,
+        fileName: `Cek vadeleri ${period.replace(/[^\d.–… a-zA-ZçğıöşüÇĞİÖŞÜ]/g, '').trim()}`,
+        sections: [{
+          heading: 'Vadesine göre',
+          columns: [{ label: 'Vade' }, { label: 'Firma' }, { label: 'Ödeme' }, { label: 'Banka / No' }, { label: 'Alım' }, { label: 'Tutar', align: 'right' as const }],
+          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.dueDate), c.customerName, c.method, [c.bankName, c.checkNo].filter(Boolean).join(' · '), fmtDate(c.date), money(c.amount, c.currency)]; }),
+          foot: ['Toplam', '', '', '', `${rows.length} kayıt`, totalsText(filteredTotals)],
+        }],
+      };
+    }
     const period = dateFrom || dateTo ? `${dateFrom ? fmtDate(dateFrom) : '…'} – ${dateTo ? fmtDate(dateTo) : '…'}` : 'Tüm kayıtlar';
     const tot = totalsText(filteredTotals);
     const detail = isCollection
@@ -224,7 +277,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         detail,
       ],
     };
-  }, [filtered, filteredTotals, dateFrom, dateTo, search, isCollection, spender]);
+  }, [filtered, filteredTotals, dateFrom, dateTo, search, isCollection, spender, dueView, todayStr]);
 
   const resetFilters = () => {
     setSearch(''); setDateFrom(''); setDateTo(''); setMethodFilter('all'); setCategoryFilter('all');
@@ -417,45 +470,71 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
 
   return (
     <div className="space-y-4">
+      {isCollection && (
+        <div className="inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-sm">
+          {([['list', 'Tüm tahsilatlar'], ['due', 'Çek vade takvimi']] as const).map(([v, label]) => (
+            <button key={v} type="button" onClick={() => { setView(v); setDateFrom(''); setDateTo(''); setLimit(v === 'due' ? 200 : LIST_PAGE); }}
+              className={`h-9 px-4 rounded-xl text-sm font-bold ${view === v ? 'bg-[#0b2a4c] text-white' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
+          ))}
+        </div>
+      )}
+      {dueView && (
+        <div className={`${listCard} p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3`}>
+          <div className="flex items-center gap-1.5 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-40">
+            <span className="font-bold text-slate-700 whitespace-nowrap">Vade günü:</span>
+            <DateInput value={dateFrom} onChange={v => { changed(setDateFrom)(v); setDateTo(v); }} className={`${ctrl} w-full`} />
+            <span>-</span>
+            <DateInput value={dateTo} onChange={v => changed(setDateTo)(v)} className={`${ctrl} w-full`} />
+          </div>
+          <div className="flex flex-wrap items-center gap-1">
+            {duePresets.map(([label, f, t]) => (
+              <button key={label} type="button" onClick={() => setRange(f, t)} className={`h-8 px-3.5 rounded-full border text-xs font-bold ${dateFrom === f && dateTo === t ? 'border-brand-400 bg-brand-50 text-brand-700' : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700'}`}>{label}</button>
+            ))}
+            <button type="button" onClick={() => setRange('', '')} className={`h-8 px-3.5 rounded-full border text-xs font-bold ${!dateFrom && !dateTo ? 'border-brand-400 bg-brand-50 text-brand-700' : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700'}`}>Tüm gelecek</button>
+          </div>
+        </div>
+      )}
       {/* Filtreler */}
       <FilterBar className={`${listCard} p-3 sm:p-4 flex flex-col gap-3`}
         active={(methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
         search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 [&>select]:h-10 [&>select]:rounded-xl">
-          {isCollection && (
+          {isCollection && !dueView && (
             <select value={methodFilter} onChange={e => changed(setMethodFilter)(e.target.value)} className={ctrl}>
               <option value="all">Tüm Ödeme Şekilleri</option>
               <option value={CEK_SENET}>Çek + Senet</option>
               {methods.map(m => <option key={m} value={m}>{m}</option>)}
             </select>
           )}
-          {isCollection && (
+          {isCollection && !dueView && (
             <select value={dueFilter} onChange={e => changed(setDueFilter)(e.target.value as typeof dueFilter)} className={ctrl}>
               <option value="all">Tüm Vadeler</option>
               <option value="upcoming">Vadesi Gelmemiş</option>
               <option value="past">Vadesi Geçmiş</option>
             </select>
           )}
-          <select value={sortMode} onChange={e => setSortMode(e.target.value as 'added' | 'date')} className={`${isCollection ? '' : 'col-span-2 '}${ctrl}`} aria-label="Sıralama">
+          {!dueView && <select value={sortMode} onChange={e => setSortMode(e.target.value as 'added' | 'date')} className={`${isCollection ? '' : 'col-span-2 '}${ctrl}`} aria-label="Sıralama">
             <option value="added">Son eklenen en üstte</option>
             <option value="date">{isCollection ? 'Alım tarihi: yeni → eski' : 'Tarih: yeniden eskiye'}</option>
-          </select>
+          </select>}
           {isCollection && (
             <select value={currencyFilter} onChange={e => changed(setCurrencyFilter)(e.target.value)} className={ctrl}>
               <option value="all">Tüm Para Birimleri</option>
               {CURRENCIES.map(c => <option key={c} value={c}>{CURRENCY_LABEL[c]}</option>)}
             </select>
           )}
-          <div className="col-span-2 flex items-center gap-1 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-40">
-            <DateInput value={dateFrom} onChange={v => changed(setDateFrom)(v)} className={`${ctrl} w-full`} />
-            <span>-</span>
-            <DateInput value={dateTo} onChange={v => changed(setDateTo)(v)} className={`${ctrl} w-full`} />
-          </div>
-          <div className="col-span-2 sm:col-span-1 flex flex-wrap items-center gap-1">
-            {presets.map(([label, f, t]) => (
-              <button key={label} type="button" onClick={() => setRange(f, t)} className="h-8 px-3.5 rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-brand-300 hover:text-brand-700">{label}</button>
-            ))}
-          </div>
+          {!dueView && <>
+            <div className="col-span-2 flex items-center gap-1 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-40">
+              <DateInput value={dateFrom} onChange={v => changed(setDateFrom)(v)} className={`${ctrl} w-full`} />
+              <span>-</span>
+              <DateInput value={dateTo} onChange={v => changed(setDateTo)(v)} className={`${ctrl} w-full`} />
+            </div>
+            <div className="col-span-2 sm:col-span-1 flex flex-wrap items-center gap-1">
+              {presets.map(([label, f, t]) => (
+                <button key={label} type="button" onClick={() => setRange(f, t)} className="h-8 px-3.5 rounded-full border border-slate-200 bg-white text-xs font-bold text-slate-600 hover:border-brand-300 hover:text-brand-700">{label}</button>
+              ))}
+            </div>
+          </>}
           {!isCollection && (
             <input value={spender} onChange={e => setSpender(e.target.value)} placeholder="Harcamayı yapan (PDF'te yazar)"
               title="PDF'te 'Harcamayı Yapan' olarak yazılır" className={ctrl} />
@@ -480,7 +559,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             <span className="text-slate-500"> · {filtered.length} kayıt</span>
           </div>
         )}
-        {isCollection && (
+        {isCollection && !dueView && (
           <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
             <input type="checkbox" checked={merge} onChange={toggleMerge} />
             Aynı gün aynı firmayı birleştir
@@ -488,8 +567,43 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         )}
       </div>
 
+      {/* Çek vade takvimi: her vade günü bir başlık, altında o gün ödemesi olan firmalar */}
+      {dueView && (
+        <div className={`${listCard} overflow-hidden`}>
+          {dueDays.length === 0 && <p className="py-10 text-center text-sm text-slate-500">Bu aralıkta vadesi gelen çek/senet yok.</p>}
+          {dueDays.map(g => (
+            <div key={g.day} className="border-b border-slate-100 last:border-0">
+              <div className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${g.day === todayStr ? 'bg-amber-50' : 'bg-slate-50'}`}>
+                <div className="font-black text-[#173F73]">
+                  {fmtDate(g.day)} <span className="font-semibold text-slate-500 capitalize">· {dayName(g.day)}</span>
+                  {g.day === todayStr && <span className="ml-2 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900">Bugün</span>}
+                </div>
+                <div className="text-sm text-slate-600"><b className="text-slate-900 tabular-nums">{totalsText(g.totals)}</b> · {g.items.length} kayıt</div>
+              </div>
+              <div className="divide-y divide-slate-100">
+                {g.items.map(c => (
+                  <button key={c.id} type="button" onClick={() => setEditing(c)} className="w-full text-left px-4 py-2.5 flex items-start justify-between gap-3 hover:bg-slate-50">
+                    <div className="min-w-0">
+                      <div className="font-bold text-slate-900 text-sm leading-snug">{c.customerName || '-'}</div>
+                      <div className="text-xs text-slate-500">{[c.method, c.bankName, c.checkNo ? `No ${c.checkNo}` : '', `alındı ${fmtDate(c.date)}`].filter(Boolean).join(' · ')}</div>
+                    </div>
+                    <div className="font-black text-slate-900 text-sm tabular-nums whitespace-nowrap">{money(c.amount, c.currency)}</div>
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
+          {filtered.length > limit && (
+            <div className="p-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+              <span>{limit} / {filtered.length} kayıt gösteriliyor</span>
+              <button onClick={() => setLimit(n => n + 200)} className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 font-bold text-slate-700">Daha fazla göster</button>
+            </div>
+          )}
+        </div>
+      )}
+
       {/* Liste */}
-      <div className={`${listCard} overflow-hidden`}>
+      {!dueView && <div className={`${listCard} overflow-hidden`}>
         {/* Telefon: kart görünümü */}
         <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-slate-100">
           {filtered.length === 0 && (
@@ -532,7 +646,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             </button>
           </div>
         )}
-      </div>
+      </div>}
 
       {report.modal}
       {editing && isCollection && !records.some(r => r.id === editing.id) && (
