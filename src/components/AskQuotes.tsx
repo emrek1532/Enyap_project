@@ -18,6 +18,7 @@ export const EXAMPLES = [
   'Son 3 ayda kaç adet küresel vana sattık?',
   '2" küresel vanayı en ucuz kaça verdik?',
   'Bu yıl en çok hangi ürünleri teklif ettik?',
+  'Bu yıl en çok hangi firmaya teklif verdik?',
 ];
 
 export type Answer = {
@@ -165,7 +166,7 @@ export const AskAnswer: React.FC<{ ans: Answer; onOpenQuote?: (q: Quote) => void
       <div className="whitespace-pre-wrap">{ans.text}</div>
       {(ans.lines.length > 0 || ans.quotes.length > 0) && (
         <div>
-          <div className="text-[11px] font-bold text-slate-500 mt-1">Kime kaça verdik{onOpenQuote ? ' (açmak için dokunun)' : ''}</div>
+          <div className="text-[11px] font-bold text-slate-500 mt-1">{ans.lines.length ? 'Kime kaça verdik' : 'Teklifler'}{onOpenQuote ? ' (açmak için dokunun)' : ''}</div>
           <ul className="divide-y divide-violet-100">
             {ans.lines.map(l => (
               <Row key={`${l.quote.id}-${l.item.id}`} quote={l.quote}>
