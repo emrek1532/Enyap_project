@@ -10,6 +10,7 @@ import { parseDecimal } from './DecimalInput';
 import { Material, MATERIAL_UNITS, MaterialFilters, MaterialSortKey, deleteMaterial, formatPrice, listMaterials, saveMaterial } from '../lib/materials';
 import { MobileSortSelect, SortHeader, SortState, nextSort } from './SortHeader';
 import { SupplierListsPanel } from './SupplierListsPanel';
+import { TopSellers } from './TopSellers';
 import { supabase } from '../lib/supabase';
 import { fetchSupplierLists } from '../lib/suppliers';
 import { allowed, can, useAccess } from '../lib/access';
@@ -470,12 +471,15 @@ export const MaterialsPanel: React.FC<{
   const me = useAccess();
   const showOwn = can(me, 'materials'), showSup = can(me, 'suppliers');
   const canImport = can(me, 'materials', 'edit') || allowed(me, 'matImport');
-  const [tab, setTab] = useState<'own' | 'suppliers'>(() => {
+  type MTab = 'own' | 'top' | 'suppliers';
+  const [tab, setTab] = useState<MTab>(() => {
     if (!showOwn) return 'suppliers';
-    if (!showSup) return 'own';
-    try { return localStorage.getItem('enyap-materials-tab') === 'suppliers' ? 'suppliers' : 'own'; } catch { return 'own'; }
+    try {
+      const t = localStorage.getItem('enyap-materials-tab');
+      return t === 'top' ? 'top' : t === 'suppliers' && showSup ? 'suppliers' : 'own';
+    } catch { return 'own'; }
   });
-  const choose = (t: 'own' | 'suppliers') => { setTab(t); try { localStorage.setItem('enyap-materials-tab', t); } catch { /* */ } };
+  const choose = (t: MTab) => { setTab(t); try { localStorage.setItem('enyap-materials-tab', t); } catch { /* */ } };
   // Başlıktaki düğmeler: yeni malzeme / Excel'den aktar (dışarıdan gelen istek de yeni malzeme açar)
   const [newLocal, setNewLocal] = useState(0);
   const [importReq, setImportReq] = useState(0);
@@ -504,19 +508,25 @@ export const MaterialsPanel: React.FC<{
         hero={{ lg: '/hero-malzeme-sabit.webp', sm: '/hero-malzeme-sabit.webp', materials: true }}
       />
       <div className="space-y-3 lg:space-y-4">
-        {showOwn && showSup && <div className="flex gap-1 rounded-2xl border border-[#E2EAF3] bg-[#E7F3FC] p-1 lg:p-1.5" role="tablist">
+        {showOwn && <div className="flex gap-1 rounded-2xl border border-[#E2EAF3] bg-[#E7F3FC] p-1 lg:p-1.5" role="tablist">
           <button role="tab" aria-selected={tab === 'own'} onClick={() => choose('own')} className={tabCls(tab === 'own')}>
-            <span className="text-sm sm:text-base font-extrabold">Bizim Malzemelerimiz</span>
+            <span className="text-sm sm:text-base font-extrabold"><span className="sm:hidden">Malzemelerimiz</span><span className="hidden sm:inline">Bizim Malzemelerimiz</span></span>
             <span className="text-xs sm:text-sm font-semibold text-[#5E7491]">{counts ? `${tr(counts.total)} malzeme` : '– malzeme'}</span>
             {tab === 'own' && bar}
           </button>
-          <button role="tab" aria-selected={tab === 'suppliers'} onClick={() => choose('suppliers')} className={tabCls(tab === 'suppliers')}>
-            <span className="text-sm sm:text-base font-extrabold">Firma Fiyat Listeleri</span>
+          <button role="tab" aria-selected={tab === 'top'} onClick={() => choose('top')} className={tabCls(tab === 'top')}>
+            <span className="text-sm sm:text-base font-extrabold"><span className="sm:hidden">Çok Satılanlar</span><span className="hidden sm:inline">En Çok Satılanlar</span></span>
+            <span className="text-xs sm:text-sm font-semibold text-[#5E7491]"><span className="sm:hidden">Tutar · adet</span><span className="hidden sm:inline">Tutar · adet · firma</span></span>
+            {tab === 'top' && bar}
+          </button>
+          {showSup && <button role="tab" aria-selected={tab === 'suppliers'} onClick={() => choose('suppliers')} className={tabCls(tab === 'suppliers')}>
+            <span className="text-sm sm:text-base font-extrabold"><span className="sm:hidden">Fiyat Listeleri</span><span className="hidden sm:inline">Firma Fiyat Listeleri</span></span>
             <span className="text-xs sm:text-sm font-semibold text-[#5E7491]">{supInfo ? `${supInfo.lists} firma · ${tr(supInfo.items)} kalem` : '– firma · – kalem'}</span>
             {tab === 'suppliers' && bar}
-          </button>
+          </button>}
         </div>}
-        {tab === 'own'
+        {tab === 'top' ? <TopSellers quotes={quotes} onOpenQuote={onOpenQuote} /> : null}
+        {tab === 'top' ? null : tab === 'own'
           ? <OwnMaterials quotes={quotes} onOpenQuote={onOpenQuote} newRequest={newLocal} importRequest={importReq}
               actions={<>
                 {canImport && <button type="button" onClick={() => setImportReq(n => n + 1)} title="Excel'den Malzeme Aktar" className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C9DDF1] bg-white px-2.5 text-sm font-bold text-[#173F73] hover:bg-[#F1F6FC]"><FileSpreadsheet className="h-4 w-4 text-[#008F79]" /><span className="sm:hidden">Excel</span><span className="hidden sm:inline">Excel'den Malzeme Aktar</span></button>}
