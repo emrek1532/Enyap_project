@@ -113,7 +113,7 @@ export const CustomerAccount: React.FC<{
     && (!nq || fold(`${x.quoteNumber} ${quoteNo(x)} ${x.notes || ''} ${x.preparedBy || ''} ${(x.items || []).map(i => `${i.productName} ${i.code || ''}`).join(' ')}`).includes(nq)));
   const shownLines = lines.filter(l => (!onlyBought || isApproved(l.quote))
     && (!lineMatch || lineMatch(`${l.it.productName} ${l.it.code || ''} ${l.quote.quoteNumber}`)));
-  // En çok satılanlar: aynı malzeme (kod, yoksa ad) ve birim tek satırda toplanır; tutar kalem toplamının TL karşılığı (KDV hariç)
+  // En çok satılanlar: aynı malzeme (kod, yoksa ad) ve birim tek satırda toplanır; tutar kalem toplamının TL karşılığı (KDV dahil)
   const topItems = useMemo(() => {
     const m = new Map<string, { key: string; name: string; code?: string; unit: string; qty: number; amount: number; quotes: Set<string>; last: string; months: Map<string, { qty: number; amount: number }> }>();
     for (const l of shownLines) {
