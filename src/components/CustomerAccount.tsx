@@ -67,6 +67,7 @@ export const CustomerAccount: React.FC<{
   // Malzemeler: kalem kalem liste ya da en çok satılanlar sıralaması (tutar / adet)
   const [itemView, setItemView] = useState<'list' | 'top'>('list');
   const [topBy, setTopBy] = useState<'amount' | 'qty'>('amount');
+  const [openTop, setOpenTop] = useState<string | null>(null);
   const [limit, setLimit] = useState(60);
 
   // Tarih filtresi: teklifler (teklif tarihi) ve tahsilatlar (tahsilat tarihi) birlikte süzülür
@@ -114,14 +115,16 @@ export const CustomerAccount: React.FC<{
     && (!lineMatch || lineMatch(`${l.it.productName} ${l.it.code || ''} ${l.quote.quoteNumber}`)));
   // En çok satılanlar: aynı malzeme (kod, yoksa ad) ve birim tek satırda toplanır; tutar kalem toplamının TL karşılığı (KDV hariç)
   const topItems = useMemo(() => {
-    const m = new Map<string, { name: string; code?: string; unit: string; qty: number; amount: number; quotes: Set<string>; last: string }>();
+    const m = new Map<string, { key: string; name: string; code?: string; unit: string; qty: number; amount: number; quotes: Set<string>; last: string; months: Map<string, { qty: number; amount: number }> }>();
     for (const l of shownLines) {
       const name = (l.it.productName || '').trim(); if (!name) continue;
       const key = `${fold(l.it.code?.trim() || name)}|${l.it.unit || ''}`;
       const cur = l.cur || 'TRY';
       const v = (l.it.totalPrice || (l.it.quantity || 0) * l.net) * (cur === 'USD' ? rates.USD : cur === 'EUR' ? rates.EUR : 1);
-      const e = m.get(key) || { name, code: l.it.code, unit: l.it.unit, qty: 0, amount: 0, quotes: new Set<string>(), last: '' };
+      const e = m.get(key) || { key, name, code: l.it.code, unit: l.it.unit, qty: 0, amount: 0, quotes: new Set<string>(), last: '', months: new Map() };
       e.qty += l.it.quantity || 0; e.amount += v; e.quotes.add(l.quote.id);
+      const ym = dayOf(l.quote.createdAt).slice(0, 7);
+      if (ym) { const mm = e.months.get(ym) || { qty: 0, amount: 0 }; mm.qty += l.it.quantity || 0; mm.amount += v; e.months.set(ym, mm); }
       if ((l.quote.createdAt || '') > e.last) e.last = l.quote.createdAt || '';
       m.set(key, e);
     }
@@ -466,12 +469,13 @@ export const CustomerAccount: React.FC<{
                   {topItems.slice(0, limit).map((x, i) => {
                     const val = topBy === 'amount' ? x.amount : x.qty;
                     return (
-                      <div key={`${x.name}|${x.unit}`} className="flex items-start gap-3 px-3 py-2.5">
+                      <div key={x.key} className={openTop === x.key ? 'bg-slate-50/70' : ''}>
+                      <button type="button" onClick={() => setOpenTop(k => (k === x.key ? null : x.key))} className="w-full text-left flex items-start gap-3 px-3 py-2.5 hover:bg-slate-50">
                         <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black tabular-nums ${i < 3 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{i + 1}</span>
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-bold text-slate-900 leading-snug break-words">{x.name}</div>
-                          <div className="text-[11px] text-slate-500 truncate">
-                            {x.code ? `${x.code} · ` : ''}{x.quotes.size} teklifte · son {day(x.last)}
+                          <div className="text-[11px] text-slate-500">
+                            {x.code ? `${x.code} · ` : ''}{x.quotes.size} teklifte · son {day(x.last)} · <span className="text-brand-700 font-bold whitespace-nowrap">{openTop === x.key ? 'grafiği kapat ▲' : 'aylık dağılım ▼'}</span>
                           </div>
                           <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden">
                             <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.max(3, (val / topMax) * 100)}%` }} />
@@ -481,6 +485,8 @@ export const CustomerAccount: React.FC<{
                           <div className={`text-sm tabular-nums whitespace-nowrap ${topBy === 'amount' ? 'font-black text-slate-900' : 'font-bold text-slate-500'}`}>{tl(x.amount)}</div>
                           <div className={`text-sm tabular-nums whitespace-nowrap ${topBy === 'qty' ? 'font-black text-slate-900' : 'text-[11px] text-slate-500'}`}>{trNum(x.qty)} {x.unit}</div>
                         </div>
+                      </button>
+                      {openTop === x.key && <MonthlyChart months={x.months} by={topBy} unit={x.unit} />}
                       </div>
                     );
                   })}
@@ -568,6 +574,56 @@ export const CustomerAccount: React.FC<{
 
             </div>
           </section>
+        </div>
+      </div>
+    </div>
+  );
+};
+
+const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
+const ymLabel = (ym: string) => `${MONTHS[+ym.slice(5, 7) - 1]} ${ym.slice(2, 4)}`;
+
+/** En çok satılan malzemenin aylık dağılımı: ilk satıştan son satışa kadar her ay bir çubuk (en fazla son 24 ay; boş aylar 0) */
+const MonthlyChart: React.FC<{ months: Map<string, { qty: number; amount: number }>; by: 'amount' | 'qty'; unit: string }> = ({ months, by, unit }) => {
+  const [hover, setHover] = useState<number | null>(null);
+  const keys = [...months.keys()].sort();
+  if (!keys.length) return null;
+  const all: string[] = [];
+  let [y, m] = keys[0].split('-').map(Number);
+  const [ly, lm] = keys[keys.length - 1].split('-').map(Number);
+  while (y < ly || (y === ly && m <= lm)) { all.push(`${y}-${String(m).padStart(2, '0')}`); if (++m > 12) { m = 1; y++; } }
+  const span = all.slice(-24);
+  const rows = span.map(k => ({ k, ...(months.get(k) || { qty: 0, amount: 0 }) }));
+  const val = (r: { qty: number; amount: number }) => (by === 'amount' ? r.amount : r.qty);
+  const max = Math.max(...rows.map(val)) || 1;
+  const peak = rows.reduce((a, b) => (val(b) > val(a) ? b : a), rows[0]);
+  const fmt = (v: number) => (by === 'amount' ? `${trMoney(v)} TL` : `${trNum(v)} ${unit}`);
+  const total = rows.reduce((t, r) => t + val(r), 0);
+  const step = rows.length > 12 ? 3 : rows.length > 6 ? 2 : 1;
+  const h = hover != null ? rows[hover] : null;
+  return (
+    <div className="px-3 pb-3 pl-[3.25rem]">
+      <div className="rounded-xl border border-slate-200 bg-white p-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-[11px] text-slate-500 mb-2 min-h-[1rem]">
+          <span className="font-black uppercase tracking-wide">Aylık {by === 'amount' ? 'tutar (TL)' : `adet (${unit})`}</span>
+          {h ? <span className="text-slate-800"><b>{ymLabel(h.k)}</b> · <b className="tabular-nums">{trMoney(h.amount)} TL</b> · <span className="tabular-nums">{trNum(h.qty)} {unit}</span></span>
+            : <span>Ort. <b className="text-slate-700 tabular-nums">{fmt(total / rows.length)}</b>/ay · en yüksek <b className="text-slate-700">{ymLabel(peak.k)}</b></span>}
+        </div>
+        <div className="relative h-32 flex items-end gap-[2px] border-b border-slate-200" onMouseLeave={() => setHover(null)}>
+          {[0.5, 1].map(f => <div key={f} className="absolute inset-x-0 border-t border-dashed border-slate-100 pointer-events-none" style={{ bottom: `${f * 100}%` }} />)}
+          {rows.map((r, i) => (
+            <div key={r.k} className="relative flex-1 h-full flex items-end cursor-pointer" onMouseEnter={() => setHover(i)} onClick={() => setHover(i)}
+              title={`${ymLabel(r.k)}: ${trMoney(r.amount)} TL · ${trNum(r.qty)} ${unit}`}>
+              <div className={`w-full rounded-t-[4px] ${hover === i ? 'bg-brand-700' : 'bg-brand-500'}`} style={{ height: val(r) > 0 ? `${Math.max(2, (val(r) / max) * 100)}%` : 0 }} />
+            </div>
+          ))}
+        </div>
+        <div className="flex gap-[2px] mt-1">
+          {rows.map((r, i) => (
+            <div key={r.k} className="flex-1 min-w-0 text-center text-[10px] text-slate-500 tabular-nums whitespace-nowrap overflow-visible">
+              {(i % step === 0 || i === rows.length - 1) && (rows.length - 1 - i >= step || i === rows.length - 1) ? ymLabel(r.k) : ''}
+            </div>
+          ))}
         </div>
       </div>
     </div>
