@@ -19,6 +19,8 @@ export type AskFilter = {
   kind: AskKind;
   /** "en çok hangi ürün/firma" sorusunda neye bakılacağı */
   top?: 'product' | 'firm';
+  /** "en çok" sıralaması neye göre: adet ya da tutar (varsayılan) */
+  by?: 'qty' | 'amount';
   rest: string;    // tarih/durum kelimeleri çıkarılmış soru (ürün/firma araması için)
 };
 
@@ -124,12 +126,20 @@ export function parseAsk(question: string, now = new Date(), customers: string[]
   else if ((m = s.match(/\sbekle\w*/))) { out.status = 'gonderildi'; s = s.replace(m[0], ' '); }
   else if ((m = s.match(/\siptal\w*/))) { out.status = 'iptal'; s = s.replace(m[0], ' '); }
 
+  // "sattık / sattığımız / aldı" (yalnız "en çok" sorusunda) = onaylanan teklifler
+  const sold = /\s(?:satt|satil|satis|aldi|aldik|aldilar|aldig)\w*/.test(s);
+  // "adet bazında / miktara göre" → sıralama adede göre; "tutar bazında" → tutara göre
+  if ((m = s.match(/\s(?:adet|miktar|tane)\w*\s+(?:bazinda|olarak|gore)(?=\s)/))) { out.by = 'qty'; s = s.replace(m[0], ' '); }
+  if ((m = s.match(/\s(?:tutar|para|ciro)\w*\s+(?:bazinda|olarak|gore)(?=\s)/))) { out.by = 'amount'; s = s.replace(m[0], ' '); }
+
   // ---- Soru türü ----
-  const topRe = /\s(?:en\s+(?:cok|fazla)\s+(?:hangi\s+)?(urun|malzeme|firma|musteri|cari)\w*|hangi\s+(urun|malzeme|firma|musteri|cari)\w*(?:\s+\w+)?\s+en\s+(?:cok|fazla)\w*|en\s+(?:cok|fazla)\s+(?:\w+\s+)?(?:satilan|satan|alan|verilen|teklif\s+edilen)\w*)/;
+  const topRe = /\s(?:en\s+(?:cok|fazla)\s+(?:hangi\s+)?(urun|malzeme|firma|musteri|cari)\w*|hangi\s+(urun|malzeme|firma|musteri|cari)\w*(?:\s+\w+)?\s+en\s+(?:cok|fazla)\w*|en\s+(?:cok|fazla)\s+(?:\w+\s+)?(?:satilan|satan|alan|verilen|teklif\s+edilen)\w*|en\s+(?:cok|fazla)\s+(?:ne|neyi|neler\w*)(?:\s+(?:satt|sat|ald|ist|ver|teklif)\w*)?|en\s+(?:cok|fazla)\s+(?:satt|sattig|ald|aldig|istedi|istedig)\w*)/;
   if ((m = s.match(topRe))) {
     out.kind = 'top';
-    out.top = /firma|musteri|cari|alan|satan/.test(m[0]) ? 'firm' : 'product';
-    s = s.replace(m[0], ' ').replace(/\s(?:hangi|urun\w*|malzeme\w*|firma\w*|musteri\w*|cari\w*|en|cok|fazla)(?=\s)/g, ' ');
+    out.top = /firma|musteri|cari|\salan|satan/.test(m[0]) ? 'firm' : 'product';
+    if (sold && !out.status) out.status = 'onaylandi';
+    if (/\s(?:adet|tane|miktar)\w*(?=\s)/.test(s)) { out.by = 'qty'; s = s.replace(/\s(?:adet|tane|miktar)\w*(?=\s)/g, ' '); }
+    s = s.replace(m[0], ' ').replace(/\s(?:hangi|urun\w*|malzeme\w*|firma\w*|musteri\w*|cari\w*|en|cok|fazla|ne|neyi|neler\w*|satt\w*|ald\w*)(?=\s)/g, ' ');
   } else if (/\skac\s+(?:tane\s+|adet\s+)?teklif|\steklif\s+sayisi|\skac\s+(?:kez|defa|kere)\s/.test(s)) out.kind = 'count';
   else if (/\s(?:toplam\w*|ne\s+kadarlik|tutar\w*|ciro\w*)\s/.test(s)) out.kind = 'total';
   else if (/\skac\s+(?:adet|tane|metre|kg|kilo|takim|paket|set)\s|\smiktar\w*/.test(s)) out.kind = 'qty';
@@ -267,7 +277,11 @@ const joinMoney = (pairs: [string, number][]) => pairs.map(([c, v]) => fmtMoney(
 const qtyText = (pairs: [string, number][]) => pairs.map(([u, v]) => `${v.toLocaleString('tr-TR')} ${u}`).join(' + ');
 
 /** price: fiyat sorusunda etiket (En son/En düşük/En yüksek); picked: baştaki seçilen satır sayısı (kart olarak gösterilir) */
-export type Computed = { text: string; lines: AskLine[]; quotes: Quote[]; price?: string; picked?: number };
+/** "En çok" sıralaması: ekranda çubuklu liste olarak gösterilir */
+export type Rank = { title: string; unit: string; rows: { name: string; main: string; sub: string; v: number }[] };
+/** Özet kutuları (firma/dönem özeti) */
+export type Stat = { label: string; value: string; tone?: 'ok' | 'wait' | 'off' | 'total' };
+export type Computed = { text: string; lines: AskLine[]; quotes: Quote[]; price?: string; picked?: number; rank?: Rank; stats?: Stat[] };
 
 /**
  * Sayı sorularını cihazda hesaplar. Hesaplanamayan (serbest) sorularda null döner, soru yapay zekâya gider.
@@ -285,13 +299,15 @@ export function computeAsk(r: AskResult, statusLabel: (s: QuoteStatus) => string
     return { text: quotes.length === 1 ? `Teklif ${qLine(quotes[0])}, ${fmtMoney(Math.round(toTry(quotes[0])))}.` : `${quotes.length} teklif bulundu.`, lines: [], quotes };
   }
 
-  // En çok hangi ürün / firma (tutara göre ilk 5)
+  // En çok hangi ürün / firma (tutara ya da adede göre ilk 10)
   if (f.kind === 'top') {
     if (f.top === 'firm' || !lines.length) {
       if (!quotes.length) return { text: `${head}kayıtlarda teklif yok.`, lines: [], quotes: [] };
-      const rows = sumBy(quotes, q => q.customerName, q => toTry(q)).sort((a, b) => b[1] - a[1]).slice(0, 5)
-        .map(([name, v], i) => `${i + 1}. ${name}: ${fmtMoney(Math.round(v))} (${quotes.filter(q => q.customerName === name).length} teklif)`);
-      return { text: `${head}en çok teklif verilen firmalar\n${rows.join('\n')}`, lines: [], quotes: [] };
+      const all = sumBy(quotes, q => q.customerName, q => toTry(q)).sort((a, b) => b[1] - a[1]);
+      const rows = all.slice(0, 10).map(([name, v]) => ({ name, v, main: fmtMoney(Math.round(v)), sub: `${quotes.filter(q => q.customerName === name).length} teklif` }));
+      const title = `En çok ${f.status === 'onaylandi' ? 'satış yapılan' : 'teklif verilen'} firmalar`;
+      return { text: `${head}${title.toLocaleLowerCase('tr')}\n${rows.map((r, i) => `${i + 1}. ${r.name}: ${r.main} (${r.sub})`).join('\n')}`,
+        lines: [], quotes: [], rank: { title, unit: 'tutara göre', rows } };
     }
     const amount = (l: AskLine) => lineTotal(l.item) * (l.quote.totalAmount ? toTry(l.quote) / l.quote.totalAmount : 1);
     const groups = new Map<string, AskLine[]>();
@@ -300,9 +316,21 @@ export function computeAsk(r: AskResult, statusLabel: (s: QuoteStatus) => string
       if (!groups.has(k)) groups.set(k, []);
       groups.get(k)!.push(l);
     }
-    const rows = [...groups.values()].map(g => ({ g, v: g.reduce((t, l) => t + amount(l), 0) })).sort((a, b) => b.v - a.v).slice(0, 5)
-      .map(({ g, v }, i) => `${i + 1}. ${g[0].item.productName}: ${qtyText(sumBy(g, l => l.item.unit, l => l.item.quantity || 0))}, ≈ ${fmtMoney(Math.round(v))} (${new Set(g.map(l => l.quote.id)).size} teklif)`);
-    return { text: `${head}en çok teklif edilen ürünler (tutara göre)\n${rows.join('\n')}`, lines: [], quotes: [] };
+    const byQty = f.by === 'qty';
+    const rows = [...groups.values()]
+      .map(g => ({ g, amt: g.reduce((t, l) => t + amount(l), 0), qty: g.reduce((t, l) => t + (l.item.quantity || 0), 0) }))
+      .sort((a, b) => (byQty ? b.qty - a.qty || b.amt - a.amt : b.amt - a.amt))
+      .slice(0, 10)
+      .map(({ g, amt, qty }) => {
+        const q = qtyText(sumBy(g, l => l.item.unit, l => l.item.quantity || 0));
+        const n = new Set(g.map(l => l.quote.id)).size;
+        const money = `≈ ${fmtMoney(Math.round(amt))}`;
+        return { name: g[0].item.productName, v: byQty ? qty : amt, main: byQty ? q : money, sub: `${byQty ? money : q} · ${n} teklif` };
+      });
+    const title = `En çok ${f.status === 'onaylandi' ? 'satılan' : 'teklif edilen'} ürünler`;
+    const unit = byQty ? 'adede göre' : 'tutara göre';
+    return { text: `${head}${title.toLocaleLowerCase('tr')} (${unit})\n${rows.map((r, i) => `${i + 1}. ${r.name}: ${r.main} (${r.sub})`).join('\n')}`,
+      lines: [], quotes: [], rank: { title, unit, rows } };
   }
 
   // Ürün sorulmadıysa (firma, dönem, durum ya da "en son teklif"): cihazda özet + teklif listesi; yapay zekâya gitmez
@@ -313,7 +341,17 @@ export function computeAsk(r: AskResult, statusLabel: (s: QuoteStatus) => string
     const text = f.kind === 'last'
       ? `${head}en son teklif: ${qLine(quotes[0])}, ${fmtMoney(Math.round(toTry(quotes[0])))}.`
       : `${head}${quotes.length} teklif${f.status ? '' : ` (${byStatus.join(', ')})`}, toplam ${fmtMoney(Math.round(tl))}.\nSon teklif: ${qLine(quotes[0])}.`;
-    return { text, lines: [], quotes };
+    const cnt = (st: QuoteStatus) => quotes.filter(q => q.status === st).length;
+    const stats: Stat[] | undefined = f.kind === 'last' ? undefined : [
+      { label: 'Teklif', value: quotes.length.toLocaleString('tr-TR'), tone: 'total' },
+      ...(f.status ? [] : [
+        { label: 'Onaylandı', value: cnt('onaylandi').toLocaleString('tr-TR'), tone: 'ok' as const },
+        { label: 'Beklemede', value: cnt('gonderildi').toLocaleString('tr-TR'), tone: 'wait' as const },
+        ...(cnt('iptal') ? [{ label: 'İptal', value: cnt('iptal').toLocaleString('tr-TR'), tone: 'off' as const }] : []),
+      ]),
+      { label: 'Toplam tutar', value: fmtMoney(Math.round(tl)), tone: 'total' },
+    ];
+    return { text, lines: [], quotes, stats };
   }
 
   if (f.kind === 'count' || (f.kind === 'total' && !productSearch)) {
