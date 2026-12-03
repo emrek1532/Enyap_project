@@ -107,3 +107,5 @@ Yalnız görünüm; hesaplar, PDF raporu, filtreler aynı (`ReportsPanel.tsx`, `
 - Satış performansı 4 kart (2xl 4, md 2 sütun), ilk 5 + "Tümünü gör" (10 ürün / 8 şehir / 8 firma).
 - Müşteri performansı: firma/şehir araması, 25'erli sayfa (`Pager`), firma adına dokununca Müşteriler'de cari kartı (`onOpenCustomer`).
 - Renkler: mavi `#006DBB`, turkuaz `#00B49A`, lacivert; nedenler ve hedef çizgisi artık sarı değil (mavi / lacivert kesikli).
+
+- Malzemeler sayfası sekmeleri: Bizim Malzemelerimiz · En Çok Satılanlar (`TopSellers.tsx`: onaylanan teklif kalemleri, kod/ad+birimle toplanır, dönem Son 3 ay/12 ay/Bu yıl/Tümü, Tutara/Adede göre; satıra dokununca satıldığı firmalar (adet, tutar, pay); cihazdaki tekliflerden, ek istek yok) · Firma Fiyat Listeleri. Deneme: `/preview3/app.html?p=materials`.
