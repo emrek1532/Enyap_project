@@ -64,6 +64,9 @@ export const CustomerAccount: React.FC<{
   const [qFilter, setQFilter] = useState<QFilter>('all');
   const [q, setQ] = useState('');
   const [onlyBought, setOnlyBought] = useState(true);
+  // Malzemeler: kalem kalem liste ya da en çok satılanlar sıralaması (tutar / adet)
+  const [itemView, setItemView] = useState<'list' | 'top'>('list');
+  const [topBy, setTopBy] = useState<'amount' | 'qty'>('amount');
   const [limit, setLimit] = useState(60);
 
   // Tarih filtresi: teklifler (teklif tarihi) ve tahsilatlar (tahsilat tarihi) birlikte süzülür
@@ -109,6 +112,24 @@ export const CustomerAccount: React.FC<{
     && (!nq || fold(`${x.quoteNumber} ${quoteNo(x)} ${x.notes || ''} ${x.preparedBy || ''} ${(x.items || []).map(i => `${i.productName} ${i.code || ''}`).join(' ')}`).includes(nq)));
   const shownLines = lines.filter(l => (!onlyBought || isApproved(l.quote))
     && (!lineMatch || lineMatch(`${l.it.productName} ${l.it.code || ''} ${l.quote.quoteNumber}`)));
+  // En çok satılanlar: aynı malzeme (kod, yoksa ad) ve birim tek satırda toplanır; tutar kalem toplamının TL karşılığı (KDV hariç)
+  const topItems = useMemo(() => {
+    const m = new Map<string, { name: string; code?: string; unit: string; qty: number; amount: number; quotes: Set<string>; last: string }>();
+    for (const l of shownLines) {
+      const name = (l.it.productName || '').trim(); if (!name) continue;
+      const key = `${fold(l.it.code?.trim() || name)}|${l.it.unit || ''}`;
+      const cur = l.cur || 'TRY';
+      const v = (l.it.totalPrice || (l.it.quantity || 0) * l.net) * (cur === 'USD' ? rates.USD : cur === 'EUR' ? rates.EUR : 1);
+      const e = m.get(key) || { name, code: l.it.code, unit: l.it.unit, qty: 0, amount: 0, quotes: new Set<string>(), last: '' };
+      e.qty += l.it.quantity || 0; e.amount += v; e.quotes.add(l.quote.id);
+      if ((l.quote.createdAt || '') > e.last) e.last = l.quote.createdAt || '';
+      m.set(key, e);
+    }
+    return [...m.values()].sort((a, b) => (topBy === 'amount' ? b.amount - a.amount : b.qty - a.qty) || b.amount - a.amount);
+  }, [shownLines, rates, topBy]);
+  const topMax = topItems.length ? (topBy === 'amount' ? topItems[0].amount : topItems[0].qty) || 1 : 1;
+  const topTotal = topItems.reduce((t, x) => t + x.amount, 0);
+
   const shownCols = collections.filter(c => !nq || fold(`${c.method} ${c.description || ''} ${c.checkNo || ''} ${c.bankName || ''}`).includes(nq));
 
   // Aynı gün alınan tahsilatlar (ör. aynı gün verilen çekler) tek satırda toplanır; dokununca parçalar açılır
@@ -415,14 +436,56 @@ export const CustomerAccount: React.FC<{
 
           {tab === 'items' && (
             <>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="inline-flex p-0.5 rounded-xl bg-slate-100 border border-slate-200">
+                  {([['list', 'Kalemler'], ['top', 'En çok satılan']] as const).map(([k, label]) => (
+                    <button key={k} onClick={() => { setItemView(k); setLimit(60); }}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-bold ${itemView === k ? 'bg-white text-brand-700 shadow-sm' : 'text-slate-500 hover:text-slate-800'}`}>{label}</button>
+                  ))}
+                </div>
+                {itemView === 'top' && (
+                  <div className="inline-flex items-center gap-1 text-xs">
+                    <span className="text-slate-500 font-semibold">Sırala:</span>
+                    {([['amount', 'Tutara göre'], ['qty', 'Adede göre']] as const).map(([k, label]) => (
+                      <button key={k} onClick={() => setTopBy(k)}
+                        className={`px-3 py-1.5 rounded-full border font-bold ${topBy === k ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>{label}</button>
+                    ))}
+                  </div>
+                )}
+              </div>
               <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
                 <label className="inline-flex items-center gap-2 font-semibold text-slate-700">
                   <input type="checkbox" checked={onlyBought} onChange={e => setOnlyBought(e.target.checked)} />
                   Sadece onaylananlar (satın aldıkları)
                 </label>
-                <span>{shownLines.length} kalem</span>
+                <span>{itemView === 'top' ? <>{topItems.length} malzeme · <b className="text-slate-800 tabular-nums">{tl(topTotal)}</b></> : `${shownLines.length} kalem`}</span>
               </div>
-              {lines.length === 0 ? (
+              {lines.length > 0 && itemView === 'top' ? (
+                <div className="bg-white rounded-xl border border-slate-200 divide-y divide-slate-100 overflow-hidden">
+                  {topItems.length === 0 && <p className="py-8 text-center text-sm text-slate-500">Eşleşen malzeme yok.</p>}
+                  {topItems.slice(0, limit).map((x, i) => {
+                    const val = topBy === 'amount' ? x.amount : x.qty;
+                    return (
+                      <div key={`${x.name}|${x.unit}`} className="flex items-start gap-3 px-3 py-2.5">
+                        <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black tabular-nums ${i < 3 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{i + 1}</span>
+                        <div className="min-w-0 flex-1">
+                          <div className="text-sm font-bold text-slate-900 leading-snug break-words">{x.name}</div>
+                          <div className="text-[11px] text-slate-500 truncate">
+                            {x.code ? `${x.code} · ` : ''}{x.quotes.size} teklifte · son {day(x.last)}
+                          </div>
+                          <div className="mt-1.5 h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                            <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.max(3, (val / topMax) * 100)}%` }} />
+                          </div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className={`text-sm tabular-nums whitespace-nowrap ${topBy === 'amount' ? 'font-black text-slate-900' : 'font-bold text-slate-500'}`}>{tl(x.amount)}</div>
+                          <div className={`text-sm tabular-nums whitespace-nowrap ${topBy === 'qty' ? 'font-black text-slate-900' : 'text-[11px] text-slate-500'}`}>{trNum(x.qty)} {x.unit}</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : lines.length === 0 ? (
                 <p className="bg-white rounded-xl border border-slate-200 py-8 px-4 text-center text-sm text-slate-500">
                   Bu firmanın tekliflerinde kalem bilgisi yok. Excel'den aktarılan eski tekliflerde sadece toplam tutar var;
                   yeni girilen ya da Mikro PDF'inden okunan tekliflerin kalemleri burada listelenir.
@@ -499,7 +562,7 @@ export const CustomerAccount: React.FC<{
             </div>
           )}
 
-          {((tab === 'timeline' && events.length > limit) || (tab === 'quotes' && shownQuotes.length > limit) || (tab === 'items' && shownLines.length > limit) || (tab === 'collections' && colGroups.length > limit)) && (
+          {((tab === 'timeline' && events.length > limit) || (tab === 'quotes' && shownQuotes.length > limit) || (tab === 'items' && (itemView === 'top' ? topItems.length : shownLines.length) > limit) || (tab === 'collections' && colGroups.length > limit)) && (
             <button onClick={() => setLimit(l => l + 60)} className="w-full py-2.5 rounded-xl bg-white border border-slate-200 text-sm font-bold text-brand-700">Daha fazla göster</button>
           )}
 

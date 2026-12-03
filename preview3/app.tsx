@@ -55,6 +55,11 @@ const demo: any = pend[0];
 if (demo) {
   const it = (id: string, productName: string, quantity: number, unitPrice: number) => ({ id, productName, quantity, unit: 'Adet', unitPrice, discount: 0, vatRate: 20, totalPrice: quantity * unitPrice });
   demo.items = [it('a', 'Yoğuşmalı kazan 150 kW', 2, 342000), it('b', 'Sirkülasyon pompası', 4, 53000), it('c', 'Kollektör ve vana grubu', 1, 139400), { ...it('d', 'AVASOFT-V301 OTO. SİNGLE YUMUŞATMA CİHAZI SİSTEMİ', 1, 2940), currency: 'USD' }, { ...it('e', 'HF22 WF TMG 10-41 PLAKALI EŞANJÖR DN100 SESİNOKS', 1, 1620), currency: 'EUR' }];
+  // Cari kart "En çok satılan" denemesi: aynı firmanın onaylı tekliflerine örnek kalemler
+  const P: [string, string, number, number][] = [['ECA-PK24', 'Proteus Premix 24 kW kombi', 1, 38500], ['GRF-UPS25', 'Sirkülasyon pompası 25-60', 2, 9800], ['VN-KV1', 'Küresel vana 1"', 12, 640], ['PPR-32', 'PPR boru 32 mm', 40, 95], ['PNL-600', 'Panel radyatör 600x1200', 6, 4150], ['GEN-50', 'Genleşme tankı 50 lt', 1, 3900]];
+  quotes.filter((x: any) => x.customerName === demo.customerName && x.status === 'onaylandi').forEach((x: any, i: number) => {
+    x.items = P.filter((_, j) => (i + j) % 3 !== 0).map(([code, n, qn, up], j) => ({ ...it('p' + j, n, qn * (1 + (i % 3)), up), code }));
+  });
   demo.totalAmount = demo.items.reduce((t: number, x: any) => t + x.totalPrice, 0); demo.currency = 'TRY';
   (globalThis as any).__enyapDemoRevisions = { [demo.id]: [
     { rev: 1, items: [it('a', 'Yoğuşmalı kazan 150 kW', 2, 368000), it('b', 'Sirkülasyon pompası', 4, 51000)], totalAmount: 940000, currency: 'TRY', at: dd(-19) },
