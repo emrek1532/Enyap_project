@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Building2, ChevronDown, TrendingUp } from 'lucide-react';
 import { Quote } from '../types';
 import { trMoney, trNum } from '../lib/num';
-import { useRates } from '../lib/rates';
+import { quoteTry, useRates } from '../lib/rates';
 import { dayOf, localDay } from '../lib/dates';
 import { foldTr } from '../lib/materials';
 import { listCard, SearchBox } from './ListUI';
@@ -27,7 +27,7 @@ function since(p: Period): string {
 
 /**
  * En çok satılan malzemeler: onaylanan tekliflerin kalemleri, aynı malzeme (kod, yoksa ad) + birim tek satırda.
- * Tutar = kalem toplamının TL karşılığı (KDV hariç). Satıra dokununca hangi firmalara ne kadar satıldığı açılır.
+ * Tutar = kalem toplamının TL karşılığı (KDV dahil, teklif toplamlarıyla aynı). Kalemsiz teklifler (Excel'den yalnız toplamı gelen) sayılamaz; adedi ve tutarı ayrıca yazılır. Satıra dokununca hangi firmalara ne kadar satıldığı açılır.
  * Cihazdaki tekliflerden hesaplanır; sunucuya ek istek yok.
  */
 export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) => void }> = ({ quotes, onOpenQuote }) => {
@@ -38,8 +38,9 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
   const [open, setOpen] = useState<string | null>(null);
   const [limit, setLimit] = useState(30);
 
-  const rows = useMemo(() => {
+  const { rows, missing } = useMemo(() => {
     const from = since(period);
+    const missing = { n: 0, amount: 0 };
     const m = new Map<string, Row & { firmMap: Map<string, Firm>; quoteIds: Set<string> }>();
     for (const quote of quotes) {
       if (quote.status !== 'onaylandi') continue;
@@ -47,6 +48,7 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
       if (from && day < from) continue;
       const firmName = (quote.customerName || '').trim() || '—';
       const fk = foldTr(firmName);
+      if (!(quote.items || []).some(it => (it.productName || '').trim())) { missing.n++; missing.amount += quoteTry(quote, rates); continue; }
       for (const it of quote.items || []) {
         const name = (it.productName || '').trim();
         if (!name) continue;
@@ -66,10 +68,11 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
         if (day > f.last) f.last = day;
       }
     }
-    return [...m.entries()].map(([key, r]) => ({
+    const rows = [...m.entries()].map(([key, r]) => ({
       key, name: r.name, code: r.code, unit: r.unit, qty: r.qty, amount: r.amount, last: r.last,
       quoteCount: r.quoteIds.size, firms: [...r.firmMap.values()],
     }));
+    return { rows, missing };
   }, [quotes, rates, period]);
 
   const nq = foldTr(q.trim());
@@ -102,8 +105,14 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
               ))}
             </div>
           </div>
-          <div className="text-xs text-[#5E7491]">
-            Onaylanan tekliflerden · {shown.length} malzeme · toplam <b className="text-[#17365D] tabular-nums">{tl(total)}</b> <span className="text-slate-500">(KDV hariç, döviz TL'ye çevrili)</span>
+          <div className="text-xs text-[#5E7491] space-y-1">
+            <div>Onaylanan tekliflerin kalemlerinden · {shown.length} malzeme · toplam <b className="text-[#17365D] tabular-nums">{tl(total)}</b> <span className="text-slate-500">(KDV dahil, döviz TL'ye çevrili)</span></div>
+            {missing.n > 0 && !nq && (
+              <div className="rounded-lg bg-[#F1F6FC] border border-[#E2EAF3] px-2.5 py-1.5 text-[#204D84]">
+                Kalemi olmayan <b>{trNum(missing.n)} onaylı teklif</b> (<b className="tabular-nums">{tl(missing.amount)}</b>) bu listede yok: Excel'den yalnız toplam tutarıyla aktarıldıkları için hangi malzeme olduğu bilinmiyor.
+                {' '}Dönemin tüm satışı: <b className="tabular-nums">{tl(rows.reduce((t, r) => t + r.amount, 0) + missing.amount)}</b>
+              </div>
+            )}
           </div>
         </div>
       </div>
