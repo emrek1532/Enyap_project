@@ -9,6 +9,9 @@ export type PoStatus = 'acik' | 'kismi' | 'geldi' | 'iptal';
 export type PoCurrency = 'TRY' | 'USD' | 'EUR';
 
 export interface PoItem { id: string; name: string; code?: string; qty: number; unit: string; received: number }
+/** Maliyet kalemi (ürün bedeli, nakliye, gümrük …); her kalemin kendi para birimi */
+export interface PoCost { id: string; label: string; amount: number; currency: PoCurrency }
+export const COST_LABELS = ['Ürün bedeli', 'Nakliye', 'Gümrük', 'Montaj', 'Diğer'];
 export interface DueChange { from: string | null; to: string | null; reason?: string; at: string; by?: string }
 
 export interface PurchaseOrder {
@@ -20,6 +23,9 @@ export interface PurchaseOrder {
   items: PoItem[];
   amount?: number | null;
   currency: PoCurrency;
+  /** Fabrikadan müşteriye direkt sevk (depoya gelmez) */
+  shipDirect: boolean;
+  costs: PoCost[];
   orderDate: string;
   dueDate?: string | null;
   dueHistory: DueChange[];
@@ -37,7 +43,7 @@ type Row = Record<string, any>;
 const fromRow = (r: Row): PurchaseOrder => ({
   id: r.id, supplierName: r.supplier_name, customerName: r.customer_name ?? undefined, quoteId: r.quote_id,
   orderNo: r.order_no ?? undefined, items: r.items || [], amount: r.amount == null ? null : Number(r.amount),
-  currency: r.currency || 'TRY', orderDate: r.order_date, dueDate: r.due_date, dueHistory: r.due_history || [],
+  currency: r.currency || 'TRY', shipDirect: !!r.ship_direct, costs: r.costs || [], orderDate: r.order_date, dueDate: r.due_date, dueHistory: r.due_history || [],
   status: r.status, note: r.note ?? undefined, assignedTo: r.assigned_to, createdBy: r.created_by,
   deliveredAt: r.delivered_at, deletedAt: r.deleted_at ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
 });
@@ -63,7 +69,7 @@ export async function fetchPurchaseAssignees(): Promise<PoPerson[]> {
   return ((data || []) as Row[]).map(r => ({ id: r.id, fullName: r.full_name }));
 }
 
-export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo'>;
+export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'shipDirect' | 'costs' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo'>;
 
 const toRow = (p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>>): Row => {
   const r: Row = {};
@@ -74,6 +80,8 @@ const toRow = (p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>
   if (p.items !== undefined) r.items = p.items;
   if (p.amount !== undefined) r.amount = p.amount || null;
   if (p.currency !== undefined) r.currency = p.currency;
+  if (p.shipDirect !== undefined) r.ship_direct = p.shipDirect;
+  if (p.costs !== undefined) r.costs = p.costs.filter(c => c.amount > 0);
   if (p.orderDate !== undefined) r.order_date = p.orderDate;
   if (p.dueDate !== undefined) r.due_date = p.dueDate || null;
   if (p.note !== undefined) r.note = p.note?.trim() || null;
@@ -143,4 +151,12 @@ export const isUrgentFor = (p: PurchaseOrder, meId: string, today = todayIso()) 
   if (!isOpenPo(p) || (p.assignedTo || p.createdBy) !== meId) return false;
   const d = daysLeft(p.dueDate, today);
   return d != null && d <= 0;
+};
+
+/** Maliyet toplamı para birimine göre (eski kayıtta yalnız "amount" varsa o) */
+export const costTotals = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency'>): Partial<Record<PoCurrency, number>> => {
+  const t: Partial<Record<PoCurrency, number>> = {};
+  if (p.costs.length) p.costs.forEach(c => { t[c.currency] = (t[c.currency] || 0) + (c.amount || 0); });
+  else if (p.amount) t[p.currency] = p.amount;
+  return t;
 };
