@@ -1,13 +1,14 @@
 import { VersionButton } from './UpdateBanner';
 import React from 'react';
-import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Hourglass, AlarmClock, CheckCircle2, Coins } from 'lucide-react';
+import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Hourglass, AlarmClock, CheckCircle2, Coins } from 'lucide-react';
 
 /** Uygulamanın bölümleri */
-export type ActiveTab = 'home' | 'quotes' | 'requests' | 'customers' | 'notes' | 'collections' | 'expenses' | 'reports' | 'materials' | 'admin';
+export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'customers' | 'notes' | 'collections' | 'expenses' | 'reports' | 'materials' | 'admin';
 
 export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; icon: React.ElementType; tone: string }> = {
   quotes: { title: 'Teklifler', icon: FileText, tone: 'bg-brand-50 text-brand-600' },
   requests: { title: 'Talepler', icon: Inbox, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
+  purchases: { title: 'Satın Alma', icon: Truck, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   customers: { title: 'Müşteriler', icon: Users, tone: 'bg-sky-50 text-sky-600' },
   collections: { title: 'Tahsilatlar', icon: Wallet, tone: 'bg-[#E6F7F4] text-[#008F79]' },
   expenses: { title: 'Harcamalar', icon: Receipt, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
@@ -20,6 +21,7 @@ export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; i
 export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
   quotes: 'Tüm tekliflerinizi buradan görüntüleyin ve yönetin.',
   requests: 'Müşteri talepleri: girin, atayın, teklife dönüştürün.',
+  purchases: 'Tedarikçiye verilen siparişler, terminler ve teslim alma.',
   customers: 'Müşteri ilişkilerinizi ve cari hesaplarınızı tek yerden yönetin.',
   collections: '',
   expenses: '',

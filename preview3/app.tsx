@@ -27,6 +27,18 @@ const { useRates } = await import('../src/lib/rates');
 const noop = () => {};
 // Talepler denemesi (&p=requests, &req=form|1|2): örnek talepler
 const { RequestsPanel } = await import('../src/components/RequestsPanel');
+// Satın Alma denemesi (&p=purchases, &po=form|p1)
+const { PurchasesPanel } = await import('../src/components/PurchasesPanel');
+const dIso = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
+const pos: any[] = [
+  { id: 'p1', supplierName: 'Baymak', customerName: 'AFYON MEKANİK', orderNo: 'SP-2231', items: [{ id: 'a', name: '24 kW yoğuşmalı kombi', qty: 6, unit: 'Adet', received: 2 }, { id: 'b', name: 'Baca seti', qty: 6, unit: 'Adet', received: 0 }], amount: 148500, currency: 'TRY', orderDate: dIso(-12), dueDate: dIso(-3), dueHistory: [{ from: dIso(-6), to: dIso(-3), reason: 'Fabrikada stok yok', at: new Date().toISOString(), by: 'Sıla' }], status: 'kismi', assignedTo: 'x', createdBy: 'x', createdAt: dIso(-12), updatedAt: dIso(-1) },
+  { id: 'p2', supplierName: 'Vaillant', customerName: 'Gemfa Kazan', orderNo: '45821', items: [{ id: 'a', name: 'Genleşme tankı 500 lt', qty: 2, unit: 'Adet', received: 0 }], amount: 2100, currency: 'EUR', orderDate: dIso(-5), dueDate: dIso(0), dueHistory: [], status: 'acik', assignedTo: 's', createdBy: 'x', createdAt: dIso(-5), updatedAt: dIso(-5) },
+  { id: 'p3', supplierName: 'Wilo', customerName: 'Isparta Tesisat', items: [{ id: 'a', name: 'Sirkülasyon pompası', qty: 4, unit: 'Adet', received: 0 }], orderDate: dIso(-2), dueDate: dIso(4), dueHistory: [], status: 'acik', assignedTo: 'x', createdBy: 'x', createdAt: dIso(-2), updatedAt: dIso(-2), currency: 'TRY' },
+  { id: 'p4', supplierName: 'Pimtaş', customerName: '', items: [], orderDate: dIso(-1), dueDate: dIso(18), dueHistory: [], status: 'acik', createdBy: 'x', createdAt: dIso(-1), updatedAt: dIso(-1), currency: 'TRY' },
+  { id: 'p5', supplierName: 'Baymak', customerName: 'Burdur Yapı', items: [], orderDate: dIso(-1), dueDate: null, dueHistory: [], status: 'acik', createdBy: 'x', createdAt: dIso(-1), updatedAt: dIso(-1), currency: 'TRY' },
+  { id: 'p6', supplierName: 'Wilo', customerName: 'AFYON MEKANİK', items: [], orderDate: dIso(-20), dueDate: dIso(-10), dueHistory: [], status: 'geldi', deliveredAt: dIso(-11), createdBy: 'x', createdAt: dIso(-20), updatedAt: dIso(-11), currency: 'TRY' },
+  { id: 'p7', supplierName: 'Baymak', customerName: 'Gemfa Kazan', items: [], orderDate: dIso(-30), dueDate: dIso(-20), dueHistory: [], status: 'geldi', deliveredAt: dIso(-16), createdBy: 'x', createdAt: dIso(-30), updatedAt: dIso(-16), currency: 'TRY' },
+];
 const ME = 'x', SILA = 's';
 const mt = (code: string, name: string, price: number, currency = 'TRY') => ({ code, name, price, currency, unit: 'Adet', vatRate: 20 });
 const ago = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
@@ -87,7 +99,7 @@ quotes.forEach((x: any) => { const l = sup.get(x.id); if (l) olderVersions.set(l
 const liveQ = quotes.filter((x: any) => !sup.has(x.id));
 if (q.get('view')) localStorage.setItem('enyap-quote-view', JSON.stringify(q.get('view')));
 const TITLE: any = { collections: 'Tahsilat', expenses: 'Harcama' };
-const secs = (['quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'notes', 'reports', 'admin'] as const).map(id => ({ id, ...SECTION_META[id], title: TITLE[id] || SECTION_META[id].title, badge: id === 'requests' ? 2 : id === 'quotes' ? 1 : 0 }));
+const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'collections', 'expenses', 'notes', 'reports', 'admin'] as const).map(id => ({ id, ...SECTION_META[id], title: TITLE[id] || SECTION_META[id].title, badge: id === 'requests' ? 2 : id === 'quotes' ? 1 : 0 }));
 const App = () => {
   const [qs, setQs] = React.useState<any[]>(liveQ);
   const patch = (id: string, p: any) => setQs(l => l.map(x => (x.id === id ? { ...x, ...p, updatedAt: new Date().toISOString() } : x)));
@@ -108,6 +120,7 @@ const App = () => {
       p !== 'home' && p !== 'materials' && h(PageHeader, { title: SECTION_META[p as 'quotes'].title, subtitle: SECTION_SUB[p as 'quotes'], icon: SECTION_META[p as 'quotes'].icon, onBack: () => setP('home'), action: action ? { label: action, icon: Plus, onClick: noop } : undefined, hero: HERO_IMG[p as 'quotes'], statsLine: true, statsRow: p === 'collections' || p === 'expenses' || p === 'quotes', stats: pageStats(p, { quotes, customers, collections, expenses, notes, activities } as any, rates, undefined, p === 'quotes' ? qv : null, lv) }),
       p === 'home' && h(SimpleHome, { showBalances: true, quotes: qs, customers, collections, expenses, sections: ['quotes', 'materials', 'customers', 'collections', 'expenses', 'reports'], onOpen: setP, onOpenQuotes: () => setP('quotes'), onOpenQuote: noop,
         canAdd: allow, onNewQuote: noop, onNewCollection: noop, onNewExpense: noop, ...user, tools, onOpenTool: setTool, reviewQuotes: qs.filter((x: any) => x.reviewPending), myRequests: q.get('me') === 'sila' ? reqs.filter(r => r.assignedTo === SILA && r.status !== 'yuklendi') : [], onSetStatus: (id: string, status: any) => patch(id, { status }), onPatchQuote: patch, syncStatus: sync, onSync: noop, onSignOut: noop }),
+      p === 'purchases' && h(PurchasesPanel, { orders: pos, customers, quotes, meId: ME, people: [{ id: ME, fullName: 'Emre' }, { id: SILA, fullName: 'Sıla' }], canEdit: true, canDelete: true, onSaved: noop, openId: q.get('po') && q.get('po') !== 'form' ? q.get('po') : null, newRequest: q.get('po') === 'form' ? 1 : 0 } as any),
       p === 'requests' && h(RequestsPanel, { requests: reqs, customers, quotes, meId: q.get('me') === 'sila' ? SILA : ME, assignees: people, canEdit: true, reading: new Set(q.get('reading') ? ['r2'] : []), onSaved: noop, onRead: noop, onDraft: (d: any) => { (window as any).__draft = d; setRd(d); }, onOpenQuote: noop, onExcelQuote: async () => undefined, openId: q.get('req') && q.get('req') !== 'form' ? 'r' + q.get('req') : null, newRequest: q.get('req') === 'form' ? 1 : 0, shared: q.get('shared') ? { text: 'Merhaba\n5 adet 1" pislik tutucu\n2 adet 24 kw kombi' } : null } as any),
       p === 'quotes' && h(QuoteManager, { requests: q.get('files') ? [{ ...reqs[0], quoteId: demo?.id, files: [{ path: 'x/teklif.xlsx', name: 'AFYON MEKANIK teklif.xlsx', type: 'application/vnd.ms-excel', size: 9000 }] }] : [], quotes: qs, onMarkReviewed: (x: any) => patch(x.id, { reviewPending: false }), focusQuote: q.get('open') ? { id: q.get('open') === 'review' ? rv[0]?.id : q.get('open') === '2' ? base?.id + '-r1' : demo?.id, n: 1 } : null, onPatchQuote: patch, olderVersions, currentRole: 'isparta' as any, onOpenNewQuote: noop, onUpdateQuoteStatus: (id: string, status: any) => patch(id, { status }), onDeleteQuote: noop, onPrintQuote: noop, onEditQuote: noop, statusFilter: f, onStatusFilterChange: setF, onViewChange: setQv }),
       p === 'customers' && h(CustomersPanel, { customers, quotes, collections, showCollections: true, onSaveCollection: noop, onSaveCustomer: noop, onDeleteCustomer: noop, onCreateQuoteForCustomer: noop, currentRole: 'isparta' } as any),

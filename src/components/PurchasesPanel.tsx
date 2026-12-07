@@ -1,0 +1,664 @@
+import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { AlarmClock, CalendarClock, CheckCircle2, ChevronRight, History, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
+import type { Customer, Quote } from '../types';
+import { foldTr } from '../lib/materials';
+import { findCustomer } from '../lib/customers';
+import { trMoney } from '../lib/num';
+import { quoteNo } from '../lib/quoteRules';
+import { SuggestInput } from './SuggestInput';
+import { DateInput } from './DateInput';
+import {
+  DueChange, LANES, Lane, PoCurrency, PoInput, PoItem, PoPerson, PoStatus, PurchaseOrder,
+  createPurchase, daysLeft, fetchPurchaseAssignees, isOpenPo, laneOf, patchPurchase, progressOf, removePurchase, todayIso,
+} from '../lib/purchases';
+
+/* ---------- küçük yardımcılar ---------- */
+
+const fmt = (iso?: string | null) => (iso ? iso.slice(0, 10).split('-').reverse().join('.') : '—');
+const addDays = (iso: string, n: number) => { const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() + n); return todayIso(d); };
+const CUR: Record<PoCurrency, string> = { TRY: 'TL', USD: 'USD', EUR: 'EUR' };
+const uid = () => crypto.randomUUID().slice(0, 8);
+
+/** Şerit renkleri: gecikti kırmızı, bugün turuncu, bu hafta mavi, sonra turkuaz, termin yok gri */
+const LANE_TONE: Record<Lane, { bar: string; chip: string; soft: string; text: string }> = {
+  late: { bar: 'bg-rose-500', chip: 'bg-rose-600 text-white', soft: 'bg-rose-50 border-rose-200', text: 'text-rose-700' },
+  today: { bar: 'bg-amber-500', chip: 'bg-amber-500 text-white', soft: 'bg-amber-50 border-amber-200', text: 'text-amber-700' },
+  week: { bar: 'bg-[#006DBB]', chip: 'bg-[#006DBB] text-white', soft: 'bg-[#EAF5FC] border-[#006DBB]/20', text: 'text-[#006DBB]' },
+  later: { bar: 'bg-[#00B49A]', chip: 'bg-[#00B49A] text-white', soft: 'bg-[#E6F7F4] border-[#00B49A]/25', text: 'text-[#008F79]' },
+  nodue: { bar: 'bg-slate-400', chip: 'bg-slate-500 text-white', soft: 'bg-slate-50 border-slate-200', text: 'text-slate-600' },
+};
+
+/** Kalan gün yazısı */
+const leftText = (d: number | null) => (d == null ? 'Termin yok' : d < 0 ? `${-d} gün gecikti` : d === 0 ? 'Bugün' : d === 1 ? 'Yarın' : `${d} gün kaldı`);
+
+/** Teslim alınan: termine göre zamanında mı */
+const deliveredLate = (p: PurchaseOrder): number | null => {
+  if (!p.dueDate || !p.deliveredAt) return null;
+  return daysLeft(p.dueDate, todayIso(new Date(p.deliveredAt))) ?? null;
+};
+
+const STATUS_LABEL: Record<PoStatus, string> = { acik: 'Bekleniyor', kismi: 'Kısmen geldi', geldi: 'Teslim alındı', iptal: 'İptal' };
+
+type View = 'open' | 'done' | 'cancel';
+
+/* ---------- ana ekran ---------- */
+
+export const PurchasesPanel: React.FC<{
+  orders: PurchaseOrder[];
+  customers: Customer[];
+  quotes: Quote[];
+  meId: string;
+  people: PoPerson[];
+  canEdit: boolean;
+  canDelete: boolean;
+  onSaved: (p: PurchaseOrder) => void;
+  onOpenQuote?: (quoteId: string) => void;
+  openId?: string | null;
+  onOpenedId?: () => void;
+  /** Sayfa başlığındaki "Yeni …" sayacı */
+  newRequest?: number;
+}> = ({ orders, customers, quotes, meId, people: given, canEdit, canDelete, onSaved, onOpenQuote, openId, onOpenedId, newRequest }) => {
+  const [view, setView] = useState<View>('open');
+  const [lane, setLane] = useState<Lane | null>(null);
+  const [mine, setMine] = useState(false);
+  const [q, setQ] = useState('');
+  const dq = useDeferredValue(q);
+  const [formOpen, setFormOpen] = useState(false);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [fetched, setFetched] = useState<PoPerson[] | null>(null);
+  const people = fetched && fetched.length > given.length ? fetched : given;
+  useEffect(() => { if ((formOpen || detailId) && people.length < 2) fetchPurchaseAssignees().then(setFetched, () => undefined); }, [formOpen, detailId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = useMemo(() => new Map(people.map(p => [p.id, p.fullName])), [people]);
+
+  useEffect(() => { if (newRequest) setFormOpen(true); }, [newRequest]);
+  useEffect(() => {
+    if (openId && orders.some(o => o.id === openId)) { setDetailId(openId); onOpenedId?.(); }
+  }, [openId, orders]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const today = todayIso();
+  const open = useMemo(() => orders.filter(isOpenPo), [orders]);
+  const scoped = mine ? open.filter(o => (o.assignedTo || o.createdBy) === meId) : open;
+  const laneCount = useMemo(() => {
+    const c: Record<Lane, number> = { late: 0, today: 0, week: 0, later: 0, nodue: 0 };
+    scoped.forEach(o => { c[laneOf(o, today)]++; });
+    return c;
+  }, [scoped, today]);
+
+  const match = (o: PurchaseOrder) => !dq.trim() || foldTr(`${o.supplierName} ${o.customerName || ''} ${o.orderNo || ''} ${o.note || ''} ${o.items.map(i => i.name).join(' ')}`).includes(foldTr(dq));
+  const done = orders.filter(o => o.status === 'geldi').filter(match).sort((a, b) => (b.deliveredAt || '').localeCompare(a.deliveredAt || ''));
+  const cancelled = orders.filter(o => o.status === 'iptal').filter(match);
+  const grouped = LANES.map(l => ({
+    ...l,
+    items: scoped.filter(o => laneOf(o, today) === l.key && (!lane || lane === l.key) && match(o))
+      .sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')),
+  })).filter(g => g.items.length);
+
+  // Tedarikçi karnesi: teslim alınanlarda zamanında gelme oranı (son 90 gün, cihazdaki veriden)
+  const scorecard = useMemo(() => {
+    const m = new Map<string, { n: number; onTime: number; lateDays: number }>();
+    orders.filter(o => o.status === 'geldi').forEach(o => {
+      const d = deliveredLate(o);
+      if (d == null) return;
+      const k = o.supplierName.trim();
+      const s = m.get(k) || { n: 0, onTime: 0, lateDays: 0 };
+      s.n++; if (d >= 0) s.onTime++; else s.lateDays += -d;
+      m.set(k, s);
+    });
+    return [...m.entries()].map(([name, s]) => ({ name, ...s, rate: s.onTime / s.n })).sort((a, b) => b.n - a.n).slice(0, 8);
+  }, [orders]);
+
+  const detail = detailId ? orders.find(o => o.id === detailId) || null : null;
+  const quickPatch = (o: PurchaseOrder, p: Parameters<typeof patchPurchase>[1]) => patchPurchase(o.id, p).then(onSaved).catch(e => alert((e as Error)?.message || 'Kaydedilemedi'));
+
+  return (
+    <div className="space-y-4">
+      {/* Termin şeridi: dokununca o gruba süzer */}
+      <div className="grid grid-cols-5 gap-1.5 sm:gap-3">
+        {LANES.map(l => {
+          const on = lane === l.key, t = LANE_TONE[l.key], n = laneCount[l.key];
+          return (
+            <button key={l.key} type="button" onClick={() => { setView('open'); setLane(on ? null : l.key); }} aria-pressed={on} title={l.hint}
+              className={`relative overflow-hidden text-left rounded-2xl border px-2.5 sm:px-4 py-2.5 sm:py-3.5 transition-all ${on ? `${t.soft} ring-2 ring-offset-1 ring-[#006DBB]/40` : 'bg-white border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] hover:-translate-y-0.5'}`}>
+              <span className={`absolute left-0 top-0 bottom-0 w-1 ${t.bar}`} />
+              <span className={`block text-[22px] sm:text-[30px] leading-none font-black tabular-nums ${n ? t.text : 'text-slate-300'}`}>{n}</span>
+              <span className="block mt-1 text-[10.5px] sm:text-[13px] font-bold text-[#173F73] truncate">{l.label}</span>
+              <span className="hidden sm:block text-[11px] text-slate-500 truncate">{l.hint}</span>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* Araç çubuğu */}
+      <div className="bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] p-2 sm:p-2.5 flex flex-col sm:flex-row gap-2 sm:items-center">
+        <div className="inline-flex p-1 rounded-2xl bg-[#F1F6FC] shrink-0">
+          {([['open', `Yolda (${open.length})`], ['done', `Teslim alınan (${orders.filter(o => o.status === 'geldi').length})`], ['cancel', 'İptal']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => { setView(k); if (k !== 'open') setLane(null); }}
+              className={`h-9 px-3 sm:px-4 rounded-xl text-[13px] font-bold whitespace-nowrap ${view === k ? 'bg-[#0B2343] text-white shadow' : 'text-[#173F73] hover:text-[#0B2343]'}`}>{l}</button>
+          ))}
+        </div>
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Tedarikçi, müşteri, sipariş no, ürün…"
+            className="w-full h-10 pl-9 pr-3 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#006DBB]/20" />
+        </div>
+        <div className="flex gap-2">
+          {view === 'open' && (
+            <button type="button" onClick={() => setMine(m => !m)} aria-pressed={mine}
+              className={`h-10 px-3.5 rounded-xl border text-[13px] font-bold whitespace-nowrap ${mine ? 'bg-[#EAF5FC] border-[#006DBB]/40 text-[#006DBB]' : 'bg-white border-slate-200 text-slate-600'}`}>Benim takibim</button>
+          )}
+          {canEdit && (
+            <button type="button" onClick={() => setFormOpen(true)}
+              className="flex-1 sm:flex-none h-10 px-4 rounded-xl bg-[#006DBB] hover:bg-[#173F73] text-white text-sm font-bold inline-flex items-center justify-center gap-1.5 shadow-[0_10px_22px_-14px_rgba(0,114,206,0.95)]">
+              <Plus className="w-5 h-5" /> Sipariş gir
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Yoldaki siparişler: termin gruplarında kartlar */}
+      {view === 'open' && (
+        grouped.length === 0 ? (
+          <Empty icon={Truck} text={open.length ? 'Bu süzgece uyan sipariş yok.' : 'Yolda sipariş yok. Tedarikçiye sipariş verdiğinizde "Sipariş gir" ile ekleyin; terminine göre hatırlatırız.'} />
+        ) : grouped.map(g => (
+          <section key={g.key}>
+            <div className="flex items-center gap-2 px-1 mb-2">
+              <span className={`w-2.5 h-2.5 rounded-full ${LANE_TONE[g.key].bar}`} />
+              <h3 className="text-sm font-black text-[#0B2343]">{g.label}</h3>
+              <span className="text-xs font-bold text-slate-500">{g.items.length}</span>
+              <span aria-hidden className="h-px flex-1 bg-[#E2EAF3]" />
+            </div>
+            <div className="grid gap-2.5 sm:gap-3 md:grid-cols-2 2xl:grid-cols-3">
+              {g.items.map(o => (
+                <OrderCard key={o.id} o={o} today={today} who={names.get(o.assignedTo || o.createdBy || '')} canEdit={canEdit}
+                  onOpen={() => setDetailId(o.id)}
+                  onArrived={() => quickPatch(o, { status: 'geldi', items: o.items.map(i => ({ ...i, received: i.qty })) })} />
+              ))}
+            </div>
+          </section>
+        ))
+      )}
+
+      {view === 'done' && (
+        <>
+          {scorecard.length > 0 && (
+            <div className="bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] p-3 sm:p-4">
+              <div className="text-xs font-black text-[#173F73] uppercase tracking-wider mb-2">Tedarikçi karnesi · termine uyma</div>
+              <div className="flex gap-2 overflow-x-auto no-scrollbar">
+                {scorecard.map(s => (
+                  <div key={s.name} className="shrink-0 min-w-[150px] rounded-2xl border border-[#E2EAF3] px-3 py-2">
+                    <div className="text-[13px] font-bold text-[#0B2343] truncate max-w-[180px]">{s.name}</div>
+                    <div className="flex items-baseline gap-1.5">
+                      <span className={`text-lg font-black tabular-nums ${s.rate >= 0.8 ? 'text-[#008F79]' : s.rate >= 0.5 ? 'text-amber-600' : 'text-rose-600'}`}>%{Math.round(s.rate * 100)}</span>
+                      <span className="text-[11px] text-slate-500">{s.onTime}/{s.n} zamanında</span>
+                    </div>
+                    {s.lateDays > 0 && <div className="text-[11px] text-slate-500">ort. {Math.round(s.lateDays / Math.max(1, s.n - s.onTime))} gün geç</div>}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+          <SimpleList items={done} empty="Teslim alınan sipariş yok." onOpen={setDetailId}
+            right={o => { const d = deliveredLate(o); return d == null ? null : d >= 0 ? <Tag cls="bg-[#E6F7F4] text-[#008F79]">Zamanında</Tag> : <Tag cls="bg-rose-50 text-rose-700">{-d} gün geç</Tag>; }}
+            sub={o => `Geldi ${fmt(o.deliveredAt)} · termin ${fmt(o.dueDate)}`} />
+        </>
+      )}
+      {view === 'cancel' && <SimpleList items={cancelled} empty="İptal edilen sipariş yok." onOpen={setDetailId} sub={o => `Sipariş ${fmt(o.orderDate)}`} />}
+
+      {formOpen && (
+        <OrderForm customers={customers} quotes={quotes} orders={orders} people={people} meId={meId}
+          onClose={() => setFormOpen(false)}
+          onSaved={o => { setFormOpen(false); onSaved(o); setDetailId(o.id); }} />
+      )}
+      {detail && (
+        <OrderDetail o={detail} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
+          onSaved={onSaved} onOpenQuote={onOpenQuote} onClose={() => setDetailId(null)} />
+      )}
+    </div>
+  );
+};
+
+/* ---------- sipariş kartı ---------- */
+
+const OrderCard: React.FC<{ o: PurchaseOrder; today: string; who?: string; canEdit: boolean; onOpen: () => void; onArrived: () => void }> = ({ o, today, who, canEdit, onOpen, onArrived }) => {
+  const d = daysLeft(o.dueDate, today);
+  const t = LANE_TONE[laneOf(o, today)];
+  const pr = progressOf(o);
+  const moved = o.dueHistory.length;
+  return (
+    <div className="group bg-white rounded-2xl border border-[#E2EAF3] shadow-[0_10px_26px_-22px_rgba(15,60,120,0.6)] hover:border-[#006DBB]/40 transition-colors overflow-hidden">
+      <button type="button" onClick={onOpen} className="w-full text-left p-3 sm:p-3.5 flex gap-3">
+        {/* Geri sayım */}
+        <span className={`shrink-0 w-[68px] rounded-xl ${t.chip} flex flex-col items-center justify-center py-2`}>
+          {d == null ? <CalendarClock className="w-5 h-5" /> : <span className="text-[22px] leading-none font-black tabular-nums">{Math.abs(d)}</span>}
+          <span className="text-[10px] font-bold mt-1 leading-tight text-center px-1">{d == null ? 'termin yok' : d < 0 ? 'gün gecikti' : d === 0 ? 'bugün' : 'gün kaldı'}</span>
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="flex items-center gap-1.5">
+            <Truck className="w-3.5 h-3.5 text-[#006DBB] shrink-0" />
+            <span className="font-black text-[#0B2343] truncate">{o.supplierName}</span>
+          </span>
+          <span className="block text-[13px] text-slate-700 truncate">
+            {o.customerName ? <>→ <b className="font-semibold">{o.customerName}</b></> : <span className="text-slate-500">Stok / müşterisiz</span>}
+          </span>
+          <span className="block text-[11.5px] text-slate-500 truncate mt-0.5">
+            {[o.orderNo && `No ${o.orderNo}`, o.items.length ? `${o.items.length} kalem` : '', o.amount ? `${trMoney(o.amount)} ${CUR[o.currency]}` : ''].filter(Boolean).join(' · ') || 'Kalem girilmedi'}
+          </span>
+          <span className="flex items-center gap-2 mt-2">
+            <span className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><span className={`block h-full ${pr >= 1 ? 'bg-[#00B49A]' : 'bg-[#006DBB]'}`} style={{ width: `${Math.round(pr * 100)}%` }} /></span>
+            <span className="text-[11px] font-bold text-slate-600 tabular-nums">%{Math.round(pr * 100)}</span>
+          </span>
+        </span>
+        <ChevronRight className="w-4 h-4 text-slate-400 self-center shrink-0" />
+      </button>
+      <div className="px-3 sm:px-3.5 py-2 border-t border-[#EEF3F9] bg-[#FAFCFE] flex items-center gap-2 text-[11.5px]">
+        <span className="text-slate-600">Termin <b className="text-[#173F73]">{fmt(o.dueDate)}</b></span>
+        {moved > 0 && <span className="inline-flex items-center gap-0.5 text-amber-700 font-bold" title="Termin değişti"><History className="w-3 h-3" />{moved}×</span>}
+        {o.status === 'kismi' && <Tag cls="bg-amber-50 text-amber-800">Kısmen geldi</Tag>}
+        <span className="flex-1 truncate text-right text-slate-500">{who || ''}</span>
+        {canEdit && (
+          <button type="button" onClick={onArrived} title="Hepsi geldi"
+            className="shrink-0 h-7 px-2.5 rounded-lg bg-[#E6F7F4] text-[#008F79] font-bold inline-flex items-center gap-1 hover:bg-[#d3f1eb]">
+            <PackageCheck className="w-3.5 h-3.5" /> Geldi
+          </button>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const Tag: React.FC<{ cls: string; children: React.ReactNode }> = ({ cls, children }) => <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold whitespace-nowrap ${cls}`}>{children}</span>;
+
+const Empty: React.FC<{ icon: React.ElementType; text: string }> = ({ icon: Icon, text }) => (
+  <div className="bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] py-12 px-6 text-center">
+    <span className="mx-auto mb-3 w-14 h-14 rounded-2xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center"><Icon className="w-7 h-7" /></span>
+    <p className="text-sm text-slate-600 max-w-sm mx-auto">{text}</p>
+  </div>
+);
+
+const SimpleList: React.FC<{ items: PurchaseOrder[]; empty: string; onOpen: (id: string) => void; sub: (o: PurchaseOrder) => string; right?: (o: PurchaseOrder) => React.ReactNode }> = ({ items, empty, onOpen, sub, right }) => {
+  const [n, setN] = useState(40);
+  if (!items.length) return <Empty icon={PackageCheck} text={empty} />;
+  return (
+    <div className="bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] divide-y divide-slate-100 overflow-hidden">
+      {items.slice(0, n).map(o => (
+        <button key={o.id} type="button" onClick={() => onOpen(o.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-[#F5F9FD]">
+          <span className="flex-1 min-w-0">
+            <span className="block font-bold text-[#0B2343] truncate">{o.supplierName}{o.customerName ? <span className="font-medium text-slate-600"> → {o.customerName}</span> : null}</span>
+            <span className="block text-xs text-slate-500 truncate">{sub(o)}{o.orderNo ? ` · No ${o.orderNo}` : ''}</span>
+          </span>
+          {right?.(o)}
+        </button>
+      ))}
+      {items.length > n && <button type="button" onClick={() => setN(n + 40)} className="w-full py-2.5 text-xs font-bold text-[#006DBB]">Daha fazla göster ({items.length - n})</button>}
+    </div>
+  );
+};
+
+/* ---------- pencere kabuğu ---------- */
+
+const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }> = ({ title, sub, onClose, children, footer }) => (
+  <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
+    <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="bg-gradient-to-br from-[#0b2a4c] to-[#15457a] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0">
+        <span className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
+        <div className="min-w-0 flex-1">
+          <h3 className="font-black text-lg truncate">{title}</h3>
+          {sub && <p className="text-xs text-sky-200/80 truncate">{sub}</p>}
+        </div>
+        <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 shrink-0"><X className="w-4 h-4" /></button>
+      </div>
+      <div className="p-4 sm:p-5 space-y-4 text-sm overflow-y-auto flex-1">{children}</div>
+      {footer && <div className="px-4 sm:px-5 py-3 border-t border-slate-100 bg-white pb-safe shrink-0">{footer}</div>}
+    </div>
+  </div>
+);
+
+const lbl = 'block text-[11px] font-bold text-[#173F73] uppercase tracking-wider mb-1.5';
+const inp = 'w-full h-10 px-3 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#006DBB]/20 focus:border-[#006DBB]/50';
+
+const parseNum = (s: string) => {
+  const t = s.trim().replace(/\s|tl|₺/gi, '');
+  if (!t) return 0;
+  const n = Number(t.includes(',') ? t.replace(/\./g, '').replace(',', '.') : /^\d{1,3}(\.\d{3})+$/.test(t) ? t.replace(/\./g, '') : t);
+  return Number.isFinite(n) && n > 0 ? n : 0;
+};
+
+/** Termin kısayolları */
+const DueChips: React.FC<{ base: string; value: string; onPick: (v: string) => void }> = ({ base, value, onPick }) => (
+  <div className="flex flex-wrap gap-1.5 mt-1.5">
+    {[3, 7, 10, 15, 30].map(n => {
+      const v = addDays(base, n);
+      return <button key={n} type="button" onClick={() => onPick(v)}
+        className={`h-7 px-2.5 rounded-full border text-[11.5px] font-bold ${value === v ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-[#E2EAF3] text-[#173F73] hover:bg-[#EAF5FC]'}`}>+{n} gün</button>;
+    })}
+  </div>
+);
+
+/** Kalem tablosu (form ve detay ortak) */
+const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; receive?: boolean; readOnly?: boolean }> = ({ items, onChange, receive, readOnly }) => {
+  const set = (id: string, p: Partial<PoItem>) => onChange(items.map(i => (i.id === id ? { ...i, ...p } : i)));
+  return (
+    <div className="rounded-2xl border border-[#E2EAF3] overflow-hidden">
+      <div className="grid grid-cols-[1fr_64px_64px_28px] sm:grid-cols-[1fr_80px_72px_28px] gap-1.5 px-2.5 py-2 bg-[#f2f6fc] text-[11px] font-bold text-[#173F73]">
+        <span>Ürün</span><span className="text-right">{receive ? 'Gelen' : 'Adet'}</span><span>{receive ? '/ Sipariş' : 'Birim'}</span><span />
+      </div>
+      {items.length === 0 && <p className="px-3 py-3 text-xs text-slate-500">Kalem yok.</p>}
+      {items.map(i => (
+        <div key={i.id} className="grid grid-cols-[1fr_64px_64px_28px] sm:grid-cols-[1fr_80px_72px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#EEF3F9] items-center">
+          {receive || readOnly
+            ? <span className="text-[13px] text-slate-800 truncate" title={i.name}>{i.code ? <span className="text-slate-500">{i.code} · </span> : null}{i.name}</span>
+            : <input value={i.name} onChange={e => set(i.id, { name: e.target.value })} placeholder="Ürün adı" className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] min-w-0" />}
+          {receive
+            ? <input inputMode="decimal" value={String(i.received || 0)} disabled={readOnly} onChange={e => set(i.id, { received: Math.min(i.qty, parseNum(e.target.value)) })}
+                className={`h-8 px-2 rounded-lg border text-[13px] text-right tabular-nums min-w-0 ${i.received >= i.qty ? 'border-[#00B49A]/40 bg-[#E6F7F4] text-[#008F79] font-bold' : 'border-slate-200'}`} />
+            : readOnly ? <span className="text-right tabular-nums">{i.qty}</span>
+              : <input inputMode="decimal" value={i.qty ? String(i.qty) : ''} onChange={e => set(i.id, { qty: parseNum(e.target.value) })} className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] text-right tabular-nums min-w-0" />}
+          {receive
+            ? <span className="text-[12px] text-slate-600 tabular-nums truncate">/ {i.qty} {i.unit}</span>
+            : readOnly ? <span className="text-[12px] text-slate-600">{i.unit}</span>
+              : <input value={i.unit} onChange={e => set(i.id, { unit: e.target.value })} className="h-8 px-2 rounded-lg border border-slate-200 text-[12px] min-w-0" />}
+          {receive
+            ? (!readOnly && <button type="button" title="Hepsi geldi" onClick={() => set(i.id, { received: i.qty })} className={`w-7 h-7 rounded-lg flex items-center justify-center ${i.received >= i.qty ? 'text-[#00B49A]' : 'text-slate-400 hover:text-[#00B49A]'}`}><CheckCircle2 className="w-4 h-4" /></button>)
+            : !readOnly ? <button type="button" title="Kaldır" onClick={() => onChange(items.filter(x => x.id !== i.id))} className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center"><X className="w-4 h-4" /></button> : <span />}
+        </div>
+      ))}
+      {!receive && !readOnly && (
+        <button type="button" onClick={() => onChange([...items, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0 }])}
+          className="w-full px-3 py-2 border-t border-[#EEF3F9] text-xs font-bold text-[#006DBB] text-left hover:bg-[#F5F9FD] inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Kalem ekle</button>
+      )}
+    </div>
+  );
+};
+
+/** Kişi seçimi (takip eden) */
+const PeoplePick: React.FC<{ people: PoPerson[]; meId: string; value: string; onChange: (v: string) => void }> = ({ people, meId, value, onChange }) => {
+  const list = [...people.filter(p => p.id === meId).map(p => ({ ...p, fullName: 'Ben' })), ...people.filter(p => p.id !== meId)];
+  if (!list.some(p => p.id === meId)) list.unshift({ id: meId, fullName: 'Ben' });
+  return (
+    <div className="flex flex-wrap gap-1.5">
+      {list.map(p => (
+        <button key={p.id} type="button" onClick={() => onChange(p.id)}
+          className={`h-9 px-3 rounded-xl border text-[13px] font-bold ${value === p.id ? 'bg-[#0B2343] border-[#0B2343] text-white' : 'bg-white border-slate-200 text-slate-700'}`}>{p.fullName}</button>
+      ))}
+    </div>
+  );
+};
+
+/* ---------- yeni sipariş ---------- */
+
+const OrderForm: React.FC<{
+  customers: Customer[]; quotes: Quote[]; orders: PurchaseOrder[]; people: PoPerson[]; meId: string;
+  onClose: () => void; onSaved: (o: PurchaseOrder) => void;
+}> = ({ customers, quotes, orders, people, meId, onClose, onSaved }) => {
+  const today = todayIso();
+  const [supplier, setSupplier] = useState('');
+  const [customer, setCustomer] = useState('');
+  const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [orderNo, setOrderNo] = useState('');
+  const [orderDate, setOrderDate] = useState(today);
+  const [due, setDue] = useState('');
+  const [items, setItems] = useState<PoItem[]>([]);
+  const [amount, setAmount] = useState('');
+  const [cur, setCur] = useState<PoCurrency>('TRY');
+  const [note, setNote] = useState('');
+  const [to, setTo] = useState(meId);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+
+  // Tedarikçi önerisi: daha önce sipariş verilen firmalar (sıklığa göre)
+  const suppliers = useMemo(() => {
+    const m = new Map<string, number>();
+    orders.forEach(o => m.set(o.supplierName, (m.get(o.supplierName) || 0) + 1));
+    return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
+  }, [orders]);
+  const supSuggest = useMemo(() => {
+    const f = foldTr(supplier.trim());
+    if (!f) return suppliers.slice(0, 6);
+    return suppliers.filter(s => foldTr(s).includes(f) && foldTr(s) !== f).slice(0, 8);
+  }, [suppliers, supplier]);
+  const custSuggest = useMemo(() => {
+    const f = foldTr(customer.trim());
+    if (!f || customers.some(c => foldTr(c.name) === f)) return [];
+    const toks = f.split(/\s+/);
+    return customers.filter(c => toks.every(t => foldTr(c.name).includes(t))).slice(0, 8);
+  }, [customers, customer]);
+  const cMatch = findCustomer(customers, customer);
+  // Müşterinin onaylı teklifleri (yeniden eskiye): seçilince kalemler tekliften gelir
+  const custQuotes = useMemo(() => (cMatch
+    ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || '')).slice(0, 6)
+    : []), [quotes, cMatch]);
+  const pickQuote = (x: Quote) => {
+    if (quoteId === x.id) { setQuoteId(null); return; }
+    setQuoteId(x.id);
+    if (!items.some(i => i.name.trim())) setItems(x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0 })));
+  };
+
+  const save = async () => {
+    if (!supplier.trim()) { setErr('Tedarikçiyi yazın.'); return; }
+    setErr(''); setBusy(true);
+    try {
+      const input: PoInput = {
+        supplierName: supplier, customerName: cMatch?.name || customer, quoteId, orderNo, orderDate, dueDate: due || null,
+        items: items.filter(i => i.name.trim()), amount: parseNum(amount) || null, currency: cur, note, assignedTo: to,
+      };
+      onSaved(await createPurchase(input));
+    } catch (e) { setErr((e as Error)?.message || 'Kaydedilemedi'); setBusy(false); }
+  };
+
+  return (
+    <Shell title="Sipariş gir" sub="Tedarikçiye verilen sipariş ve terminini kaydedin." onClose={onClose}
+      footer={<>
+        {err && <div className="mb-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+        <button type="button" onClick={save} disabled={busy} className="w-full h-11 rounded-xl bg-[#006DBB] hover:bg-[#173F73] text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />} {busy ? 'Kaydediliyor…' : 'Siparişi kaydet'}
+        </button>
+      </>}>
+      <div className="grid sm:grid-cols-2 gap-3">
+        <div>
+          <label className={lbl}>Tedarikçi *</label>
+          <SuggestInput<string> value={supplier} onChange={setSupplier} onPick={setSupplier} suggestions={supSuggest} getKey={s => s}
+            placeholder="Firma adı" inputClassName={inp} autoFocus renderItem={s => <span className="text-sm font-semibold text-slate-800">{s}</span>} />
+        </div>
+        <div>
+          <label className={lbl}>Müşteri (kimin için)</label>
+          <SuggestInput<Customer> value={customer} onChange={v => { setCustomer(v); setQuoteId(null); }} onPick={c => setCustomer(c.name)} suggestions={custSuggest} getKey={c => c.id}
+            placeholder="Boş = stok" inputClassName={inp}
+            renderItem={c => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{c.name}</span><span className="text-xs text-slate-500">{c.city}</span></span>} />
+        </div>
+      </div>
+
+      {custQuotes.length > 0 && (
+        <div>
+          <label className={lbl}>Onaylı teklifine bağla</label>
+          <div className="flex flex-wrap gap-1.5">
+            {custQuotes.map(x => (
+              <button key={x.id} type="button" onClick={() => pickQuote(x)}
+                className={`h-8 px-3 rounded-full border text-[12px] font-bold ${quoteId === x.id ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-[#E2EAF3] text-[#173F73] hover:bg-[#EAF5FC]'}`}>
+                {quoteNo(x)} · {x.items.length} kalem
+              </button>
+            ))}
+          </div>
+          <p className="text-[11px] text-slate-500 mt-1">Seçince teklifin kalemleri aşağıya gelir; tedarikçiden alınmayanları silin.</p>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-3">
+        <div>
+          <label className={lbl}>Sipariş tarihi</label>
+          <DateInput value={orderDate} onChange={setOrderDate} className={inp} />
+        </div>
+        <div>
+          <label className={lbl}>Termin</label>
+          <DateInput value={due} onChange={setDue} className={inp} />
+        </div>
+      </div>
+      <DueChips base={orderDate || today} value={due} onPick={setDue} />
+
+      <div>
+        <label className={lbl}>Kalemler</label>
+        <ItemsEditor items={items} onChange={setItems} />
+      </div>
+
+      <div className="grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_1fr_auto] gap-3">
+        <div className="col-span-2 sm:col-span-1">
+          <label className={lbl}>Tedarikçi sipariş no</label>
+          <input value={orderNo} onChange={e => setOrderNo(e.target.value)} placeholder="Proforma / sipariş no" className={inp} />
+        </div>
+        <div>
+          <label className={lbl}>Tutar (isteğe bağlı)</label>
+          <input inputMode="decimal" value={amount} onChange={e => setAmount(e.target.value)} placeholder="0,00" className={`${inp} text-right tabular-nums`} />
+        </div>
+        <div>
+          <label className={lbl}>&nbsp;</label>
+          <select value={cur} onChange={e => setCur(e.target.value as PoCurrency)} className={inp}>
+            {(['TRY', 'USD', 'EUR'] as const).map(c => <option key={c} value={c}>{CUR[c]}</option>)}
+          </select>
+        </div>
+      </div>
+
+      <div>
+        <label className={lbl}>Not</label>
+        <input value={note} onChange={e => setNote(e.target.value)} placeholder="Ör. sevkiyat Isparta depoya, nakliye bizde" className={inp} />
+      </div>
+      <div>
+        <label className={lbl}>Takibi kim yapsın?</label>
+        <PeoplePick people={people} meId={meId} value={to} onChange={setTo} />
+        <p className="text-[11px] text-slate-500 mt-1">Termin günü ve geciktiğinde her sabah ona hatırlatma gider.</p>
+      </div>
+    </Shell>
+  );
+};
+
+/* ---------- sipariş detayı ---------- */
+
+const OrderDetail: React.FC<{
+  o: PurchaseOrder; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
+  onSaved: (o: PurchaseOrder) => void; onOpenQuote?: (id: string) => void; onClose: () => void;
+}> = ({ o, quotes, people, names, meId, canEdit, canDelete, onSaved, onOpenQuote, onClose }) => {
+  const [items, setItems] = useState<PoItem[]>(o.items);
+  useEffect(() => setItems(o.items), [o.updatedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [newDue, setNewDue] = useState(o.dueDate || '');
+  const [reason, setReason] = useState('');
+  const [editNote, setEditNote] = useState<string | null>(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const today = todayIso();
+  const d = daysLeft(o.dueDate, today);
+  const open = isOpenPo(o);
+  const tone = LANE_TONE[open ? laneOf(o, today) : 'later'];
+  const quote = o.quoteId ? quotes.find(x => x.id === o.quoteId) : undefined;
+  const changed = JSON.stringify(items) !== JSON.stringify(o.items);
+
+  const run = async (msg: string, p: Parameters<typeof patchPurchase>[1]) => {
+    setErr(''); setBusy(msg);
+    try { onSaved(await patchPurchase(o.id, p)); } catch (e) { setErr((e as Error)?.message || 'Olmadı'); } finally { setBusy(''); }
+  };
+  const saveReceipt = () => {
+    const all = items.length > 0 && items.every(i => (i.received || 0) >= i.qty);
+    const any = items.some(i => (i.received || 0) > 0);
+    run('Kaydediliyor…', { items, status: all ? 'geldi' : any ? 'kismi' : 'acik' });
+  };
+  const moveDue = () => {
+    if (!newDue || newDue === o.dueDate) { setMoveOpen(false); return; }
+    const h: DueChange = { from: o.dueDate || null, to: newDue, reason: reason.trim() || undefined, at: new Date().toISOString(), by: names.get(meId) || undefined };
+    run('Termin değişiyor…', { dueDate: newDue, dueHistory: [...o.dueHistory, h] }).then(() => { setMoveOpen(false); setReason(''); });
+  };
+
+  return (
+    <Shell title={o.supplierName} sub={[o.customerName ? `→ ${o.customerName}` : 'Stok', o.orderNo && `No ${o.orderNo}`].filter(Boolean).join(' · ')} onClose={onClose}>
+      {/* Termin kutusu */}
+      <div className={`rounded-2xl border p-3.5 flex items-center gap-3 ${open ? tone.soft : o.status === 'geldi' ? 'bg-[#E6F7F4] border-[#00B49A]/25' : 'bg-slate-50 border-slate-200'}`}>
+        <span className={`w-12 h-12 rounded-xl flex items-center justify-center shrink-0 ${open ? tone.chip : o.status === 'geldi' ? 'bg-[#00B49A] text-white' : 'bg-slate-400 text-white'}`}>
+          {o.status === 'geldi' ? <PackageCheck className="w-6 h-6" /> : <AlarmClock className="w-6 h-6" />}
+        </span>
+        <div className="flex-1 min-w-0">
+          <div className={`text-lg font-black ${open ? tone.text : 'text-[#0B2343]'}`}>{open ? leftText(d) : STATUS_LABEL[o.status]}</div>
+          <div className="text-xs text-slate-600">
+            Sipariş {fmt(o.orderDate)} · Termin <b>{fmt(o.dueDate)}</b>{o.deliveredAt ? ` · Geldi ${fmt(o.deliveredAt)}` : ''}
+          </div>
+        </div>
+        {canEdit && open && <button type="button" onClick={() => setMoveOpen(v => !v)} className="h-9 px-3 rounded-xl bg-white border border-slate-200 text-[13px] font-bold text-[#173F73] shrink-0">Termin değişti</button>}
+      </div>
+
+      {moveOpen && (
+        <div className="rounded-2xl border border-[#E2EAF3] p-3 space-y-2">
+          <div className="grid grid-cols-2 gap-2">
+            <div><label className={lbl}>Yeni termin</label><DateInput value={newDue} onChange={setNewDue} className={inp} /></div>
+            <div><label className={lbl}>Neden</label><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Ör. fabrikada stok yok" className={inp} /></div>
+          </div>
+          <DueChips base={today} value={newDue} onPick={setNewDue} />
+          <button type="button" onClick={moveDue} disabled={!!busy} className="w-full h-10 rounded-xl bg-[#0B2343] text-white text-sm font-bold disabled:opacity-50">Termini kaydet</button>
+        </div>
+      )}
+
+      {/* Kalemler: gelen adet */}
+      <div>
+        <div className="flex items-center justify-between mb-1.5">
+          <span className={lbl + ' mb-0'}>Kalemler · gelen</span>
+          {canEdit && open && items.length > 0 && <button type="button" onClick={() => setItems(items.map(i => ({ ...i, received: i.qty })))} className="text-xs font-bold text-[#008F79]">Hepsi geldi</button>}
+        </div>
+        <ItemsEditor items={items} onChange={setItems} receive readOnly={!canEdit || !open} />
+        {canEdit && open && changed && (
+          <button type="button" onClick={saveReceipt} disabled={!!busy} className="mt-2 w-full h-10 rounded-xl bg-[#00B49A] hover:bg-[#008F79] text-white text-sm font-bold disabled:opacity-50">Teslim alınanları kaydet</button>
+        )}
+      </div>
+
+      {/* Bilgiler */}
+      <div className="grid grid-cols-2 gap-2 text-[13px]">
+        <Info k="Tutar" v={o.amount ? `${trMoney(o.amount)} ${CUR[o.currency]}` : '—'} />
+        <Info k="Takip eden" v={names.get(o.assignedTo || '') || '—'} />
+        <Info k="Giren" v={names.get(o.createdBy || '') || '—'} />
+        <Info k="Teklif" v={quote ? <button type="button" onClick={() => { onClose(); onOpenQuote?.(quote.id); }} className="font-bold text-[#006DBB] underline">{quoteNo(quote)}</button> : '—'} />
+      </div>
+
+      {canEdit && open && (
+        <div>
+          <label className={lbl}>Takip eden</label>
+          <PeoplePick people={people} meId={meId} value={o.assignedTo || ''} onChange={v => run('Kaydediliyor…', { assignedTo: v })} />
+        </div>
+      )}
+
+      <div>
+        <label className={lbl}>Not</label>
+        {editNote == null
+          ? <button type="button" disabled={!canEdit} onClick={() => setEditNote(o.note || '')} className="w-full text-left min-h-10 px-3 py-2 rounded-xl border border-dashed border-slate-200 text-[13px] text-slate-700">{o.note || <span className="text-slate-400">Not ekle…</span>}</button>
+          : <div className="flex gap-2"><input autoFocus value={editNote} onChange={e => setEditNote(e.target.value)} className={inp} />
+              <button type="button" onClick={() => run('Kaydediliyor…', { note: editNote }).then(() => setEditNote(null))} className="h-10 px-4 rounded-xl bg-[#006DBB] text-white text-sm font-bold">Kaydet</button></div>}
+      </div>
+
+      {o.dueHistory.length > 0 && (
+        <div>
+          <label className={lbl}>Termin geçmişi</label>
+          <ol className="relative border-l-2 border-[#E2EAF3] ml-2 space-y-2.5">
+            {o.dueHistory.slice().reverse().map((h, i) => (
+              <li key={i} className="pl-4 relative">
+                <span className="absolute -left-[7px] top-1 w-3 h-3 rounded-full bg-amber-400 border-2 border-white" />
+                <div className="text-[13px] text-slate-800"><span className="line-through text-slate-500">{fmt(h.from)}</span> → <b>{fmt(h.to)}</b>{h.reason ? ` · ${h.reason}` : ''}</div>
+                <div className="text-[11px] text-slate-500">{fmt(h.at)}{h.by ? ` · ${h.by}` : ''}</div>
+              </li>
+            ))}
+          </ol>
+        </div>
+      )}
+
+      {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+      {busy && <div className="text-xs text-slate-500 inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {busy}</div>}
+
+      {canEdit && (
+        <div className="flex flex-wrap items-center gap-2 pt-1">
+          {open && <button type="button" onClick={() => run('Kaydediliyor…', { status: 'geldi', items: o.items.map(i => ({ ...i, received: i.qty })) })} disabled={!!busy}
+            className="flex-1 h-11 rounded-xl bg-[#00B49A] hover:bg-[#008F79] text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50"><PackageCheck className="w-5 h-5" /> Hepsi geldi, kapat</button>}
+          {open && <button type="button" onClick={() => { if (confirm('Sipariş iptal edilsin mi?')) run('Kaydediliyor…', { status: 'iptal' }); }} className="h-11 px-4 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">İptal et</button>}
+          {!open && <button type="button" onClick={() => run('Kaydediliyor…', { status: items.some(i => i.received > 0) && o.status === 'geldi' ? 'kismi' : 'acik' })} className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-bold text-[#006DBB]">Yeniden aç</button>}
+          {canDelete && <button type="button" onClick={() => { if (confirm(`${o.supplierName} siparişi silinsin mi?`)) { setBusy('Siliniyor…'); removePurchase(o.id).then(r => { onSaved(r); onClose(); }, e => { setErr((e as Error)?.message || 'Silinemedi'); setBusy(''); }); } }}
+            className="ml-auto h-10 px-3 text-xs font-bold text-rose-700 inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Sil</button>}
+        </div>
+      )}
+    </Shell>
+  );
+};
+
+const Info: React.FC<{ k: string; v: React.ReactNode }> = ({ k, v }) => (
+  <div className="rounded-xl bg-[#F5F9FD] px-3 py-2"><div className="text-[11px] text-slate-500">{k}</div><div className="font-bold text-[#0B2343] truncate">{v}</div></div>
+);
