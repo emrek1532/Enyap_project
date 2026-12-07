@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { AlarmClock, CalendarClock, CheckCircle2, ChevronRight, History, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
+import { AlarmClock, CheckCircle2, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
@@ -7,6 +7,7 @@ import { trMoney } from '../lib/num';
 import { quoteNo } from '../lib/quoteRules';
 import { SuggestInput } from './SuggestInput';
 import { DateInput } from './DateInput';
+import { listCard, rowCls, theadCls, useWide } from './ListUI';
 import {
   DueChange, LANES, Lane, PoCurrency, PoInput, PoItem, PoPerson, PoStatus, PurchaseOrder,
   createPurchase, daysLeft, fetchPurchaseAssignees, isOpenPo, laneOf, patchPurchase, progressOf, removePurchase, todayIso,
@@ -155,27 +156,14 @@ export const PurchasesPanel: React.FC<{
         </div>
       </div>
 
-      {/* Yoldaki siparişler: termin gruplarında kartlar */}
+      {/* Yoldaki siparişler: termin gruplarına ayrılmış liste (bilgisayarda tablo, telefonda satır) */}
       {view === 'open' && (
         grouped.length === 0 ? (
           <Empty icon={Truck} text={open.length ? 'Bu süzgece uyan sipariş yok.' : 'Yolda sipariş yok. Tedarikçiye sipariş verdiğinizde "Sipariş gir" ile ekleyin; terminine göre hatırlatırız.'} />
-        ) : grouped.map(g => (
-          <section key={g.key}>
-            <div className="flex items-center gap-2 px-1 mb-2">
-              <span className={`w-2.5 h-2.5 rounded-full ${LANE_TONE[g.key].bar}`} />
-              <h3 className="text-sm font-black text-[#0B2343]">{g.label}</h3>
-              <span className="text-xs font-bold text-slate-500">{g.items.length}</span>
-              <span aria-hidden className="h-px flex-1 bg-[#E2EAF3]" />
-            </div>
-            <div className="grid gap-2.5 sm:gap-3 md:grid-cols-2 2xl:grid-cols-3">
-              {g.items.map(o => (
-                <OrderCard key={o.id} o={o} today={today} who={names.get(o.assignedTo || o.createdBy || '')} canEdit={canEdit}
-                  onOpen={() => setDetailId(o.id)}
-                  onArrived={() => quickPatch(o, { status: 'geldi', items: o.items.map(i => ({ ...i, received: i.qty })) })} />
-              ))}
-            </div>
-          </section>
-        ))
+        ) : (
+          <OrderList groups={grouped} today={today} names={names} canEdit={canEdit} onOpen={setDetailId}
+            onArrived={o => quickPatch(o, { status: 'geldi', items: o.items.map(i => ({ ...i, received: i.qty })) })} />
+        )
       )}
 
       {view === 'done' && (
@@ -217,51 +205,106 @@ export const PurchasesPanel: React.FC<{
   );
 };
 
-/* ---------- sipariş kartı ---------- */
+/* ---------- sipariş listesi ---------- */
 
-const OrderCard: React.FC<{ o: PurchaseOrder; today: string; who?: string; canEdit: boolean; onOpen: () => void; onArrived: () => void }> = ({ o, today, who, canEdit, onOpen, onArrived }) => {
+type Group = { key: Lane; label: string; items: PurchaseOrder[] };
+
+/** Kalan gün rozeti */
+const DuePill: React.FC<{ o: PurchaseOrder; today: string }> = ({ o, today }) => {
   const d = daysLeft(o.dueDate, today);
-  const t = LANE_TONE[laneOf(o, today)];
+  return <span className={`inline-flex items-center justify-center min-w-[92px] h-6 px-2 rounded-full text-[11.5px] font-bold whitespace-nowrap ${LANE_TONE[laneOf(o, today)].chip}`}>{leftText(d)}</span>;
+};
+
+/** Gelen / sipariş adedi + ince çubuk */
+const Progress: React.FC<{ o: PurchaseOrder }> = ({ o }) => {
   const pr = progressOf(o);
-  const moved = o.dueHistory.length;
+  const qty = o.items.reduce((s, i) => s + (i.qty || 0), 0);
+  const got = o.items.reduce((s, i) => s + Math.min(i.received || 0, i.qty || 0), 0);
+  if (!o.items.length) return <span className="text-xs text-slate-400">Kalem yok</span>;
   return (
-    <div className="group bg-white rounded-2xl border border-[#E2EAF3] shadow-[0_10px_26px_-22px_rgba(15,60,120,0.6)] hover:border-[#006DBB]/40 transition-colors overflow-hidden">
-      <button type="button" onClick={onOpen} className="w-full text-left p-3 sm:p-3.5 flex gap-3">
-        {/* Geri sayım */}
-        <span className={`shrink-0 w-[68px] rounded-xl ${t.chip} flex flex-col items-center justify-center py-2`}>
-          {d == null ? <CalendarClock className="w-5 h-5" /> : <span className="text-[22px] leading-none font-black tabular-nums">{Math.abs(d)}</span>}
-          <span className="text-[10px] font-bold mt-1 leading-tight text-center px-1">{d == null ? 'termin yok' : d < 0 ? 'gün gecikti' : d === 0 ? 'bugün' : 'gün kaldı'}</span>
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className="flex items-center gap-1.5">
-            <Truck className="w-3.5 h-3.5 text-[#006DBB] shrink-0" />
-            <span className="font-black text-[#0B2343] truncate">{o.supplierName}</span>
-          </span>
-          <span className="block text-[13px] text-slate-700 truncate">
-            {o.customerName ? <>→ <b className="font-semibold">{o.customerName}</b></> : <span className="text-slate-500">Stok / müşterisiz</span>}
-          </span>
-          <span className="block text-[11.5px] text-slate-500 truncate mt-0.5">
-            {[o.orderNo && `No ${o.orderNo}`, o.items.length ? `${o.items.length} kalem` : '', o.amount ? `${trMoney(o.amount)} ${CUR[o.currency]}` : ''].filter(Boolean).join(' · ') || 'Kalem girilmedi'}
-          </span>
-          <span className="flex items-center gap-2 mt-2">
-            <span className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><span className={`block h-full ${pr >= 1 ? 'bg-[#00B49A]' : 'bg-[#006DBB]'}`} style={{ width: `${Math.round(pr * 100)}%` }} /></span>
-            <span className="text-[11px] font-bold text-slate-600 tabular-nums">%{Math.round(pr * 100)}</span>
-          </span>
-        </span>
-        <ChevronRight className="w-4 h-4 text-slate-400 self-center shrink-0" />
-      </button>
-      <div className="px-3 sm:px-3.5 py-2 border-t border-[#EEF3F9] bg-[#FAFCFE] flex items-center gap-2 text-[11.5px]">
-        <span className="text-slate-600">Termin <b className="text-[#173F73]">{fmt(o.dueDate)}</b></span>
-        {moved > 0 && <span className="inline-flex items-center gap-0.5 text-amber-700 font-bold" title="Termin değişti"><History className="w-3 h-3" />{moved}×</span>}
-        {o.status === 'kismi' && <Tag cls="bg-amber-50 text-amber-800">Kısmen geldi</Tag>}
-        <span className="flex-1 truncate text-right text-slate-500">{who || ''}</span>
-        {canEdit && (
-          <button type="button" onClick={onArrived} title="Hepsi geldi"
-            className="shrink-0 h-7 px-2.5 rounded-lg bg-[#E6F7F4] text-[#008F79] font-bold inline-flex items-center gap-1 hover:bg-[#d3f1eb]">
-            <PackageCheck className="w-3.5 h-3.5" /> Geldi
-          </button>
-        )}
-      </div>
+    <span className="flex items-center gap-2 min-w-[110px]">
+      <span className="flex-1 h-1.5 rounded-full bg-slate-100 overflow-hidden"><span className={`block h-full ${pr >= 1 ? 'bg-[#00B49A]' : 'bg-[#006DBB]'}`} style={{ width: `${Math.round(pr * 100)}%` }} /></span>
+      <span className="text-[11.5px] font-bold text-slate-600 tabular-nums whitespace-nowrap">{got}/{qty}</span>
+    </span>
+  );
+};
+
+const ArrivedBtn: React.FC<{ onClick: () => void }> = ({ onClick }) => (
+  <button type="button" onClick={e => { e.stopPropagation(); onClick(); }} title="Hepsi geldi"
+    className="h-8 px-2.5 rounded-lg bg-[#E6F7F4] text-[#008F79] text-xs font-bold inline-flex items-center gap-1 hover:bg-[#d3f1eb] whitespace-nowrap">
+    <PackageCheck className="w-3.5 h-3.5" /> Geldi
+  </button>
+);
+
+const OrderList: React.FC<{ groups: Group[]; today: string; names: Map<string, string>; canEdit: boolean; onOpen: (id: string) => void; onArrived: (o: PurchaseOrder) => void }> = ({ groups, today, names, canEdit, onOpen, onArrived }) => {
+  const wide = useWide('lg');
+  const who = (o: PurchaseOrder) => names.get(o.assignedTo || o.createdBy || '') || '—';
+  const head = (g: Group, span?: number) => {
+    const inner = (
+      <span className="flex items-center gap-2">
+        <span className={`w-2.5 h-2.5 rounded-full ${LANE_TONE[g.key].bar}`} />
+        <span className={`text-[13px] font-black ${LANE_TONE[g.key].text}`}>{g.label}</span>
+        <span className="text-xs font-bold text-slate-500">{g.items.length}</span>
+      </span>
+    );
+    return span ? <tr key={`h-${g.key}`} className="bg-[#FAFCFE]"><td colSpan={span} className="px-5 py-2 border-y border-[#EEF3F9]">{inner}</td></tr>
+      : <div key={`h-${g.key}`} className="px-4 py-2 bg-[#FAFCFE] border-y border-[#EEF3F9] first:border-t-0">{inner}</div>;
+  };
+  return (
+    <div className={`${listCard} overflow-hidden`}>
+      {wide ? (
+        <table className="w-full text-left text-sm">
+          <thead className={`${theadCls} text-[12px] font-bold`}>
+            <tr>
+              <th className="py-3 px-3 pl-5">Termin</th>
+              <th className="py-3 px-3">Tedarikçi → Müşteri</th>
+              <th className="py-3 px-3 hidden xl:table-cell">Sipariş No</th>
+              <th className="py-3 px-3">Gelen</th>
+              <th className="py-3 px-3 text-right hidden xl:table-cell">Tutar</th>
+              <th className="py-3 px-3">Takip</th>
+              <th className="py-3 px-3 pr-5 text-right">İşlem</th>
+            </tr>
+          </thead>
+          <tbody>
+            {groups.map(g => [head(g, 7), ...g.items.map(o => (
+              <tr key={o.id} onClick={() => onOpen(o.id)} className={`${rowCls} cursor-pointer border-b border-slate-100 last:border-0`}>
+                <td className="py-2.5 px-3 pl-5 whitespace-nowrap">
+                  <DuePill o={o} today={today} />
+                  <div className="text-[11px] text-slate-500 mt-0.5 pl-1">{fmt(o.dueDate)}{o.dueHistory.length ? <span className="ml-1 text-amber-700 font-bold" title="Termin değişti">· {o.dueHistory.length}× ertelendi</span> : null}</div>
+                </td>
+                <td className="py-2.5 px-3 max-w-[340px]">
+                  <div className="font-bold text-[#0B2343] truncate">{o.supplierName}</div>
+                  <div className="text-xs text-slate-600 truncate">{o.customerName ? `→ ${o.customerName}` : 'Stok'}{o.status === 'kismi' ? ' · ' : ''}{o.status === 'kismi' && <b className="text-amber-700">Kısmen geldi</b>}</div>
+                </td>
+                <td className="py-2.5 px-3 hidden xl:table-cell text-slate-700 whitespace-nowrap">{o.orderNo || '—'}</td>
+                <td className="py-2.5 px-3"><Progress o={o} /></td>
+                <td className="py-2.5 px-3 text-right hidden xl:table-cell tabular-nums whitespace-nowrap font-semibold text-[#17365D]">{o.amount ? `${trMoney(o.amount)} ${CUR[o.currency]}` : '—'}</td>
+                <td className="py-2.5 px-3 text-slate-700 whitespace-nowrap">{who(o)}</td>
+                <td className="py-2.5 px-3 pr-5 text-right">{canEdit && <ArrivedBtn onClick={() => onArrived(o)} />}</td>
+              </tr>
+            ))])}
+          </tbody>
+        </table>
+      ) : (
+        <div>
+          {groups.map(g => [head(g), ...g.items.map(o => (
+            <div key={o.id} role="button" tabIndex={0} onClick={() => onOpen(o.id)} className="px-4 py-2.5 flex items-center gap-3 border-b border-slate-100 last:border-0 active:bg-[#F5F9FD]">
+              <span className="flex-1 min-w-0">
+                <span className="flex items-center gap-2">
+                  <span className="font-bold text-[#0B2343] truncate">{o.supplierName}</span>
+                  {o.status === 'kismi' && <Tag cls="bg-amber-50 text-amber-800">Kısmen</Tag>}
+                </span>
+                <span className="block text-xs text-slate-600 truncate">{o.customerName ? `→ ${o.customerName}` : 'Stok'}{o.orderNo ? ` · No ${o.orderNo}` : ''}</span>
+                <span className="flex items-center gap-2 mt-1">
+                  <span className={`text-[11.5px] font-bold ${LANE_TONE[laneOf(o, today)].text}`}>{leftText(daysLeft(o.dueDate, today))}</span>
+                  <span className="text-[11px] text-slate-500">{fmt(o.dueDate)} · {who(o)}</span>
+                </span>
+              </span>
+              {canEdit && <ArrivedBtn onClick={() => onArrived(o)} />}
+            </div>
+          ))])}
+        </div>
+      )}
     </div>
   );
 };
