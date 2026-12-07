@@ -32,6 +32,8 @@ export interface PurchaseOrder {
   status: PoStatus;
   note?: string;
   assignedTo?: string | null;
+  /** Siparişi tedarikçiye veren kişi */
+  orderedBy?: string | null;
   createdBy?: string | null;
   deliveredAt?: string | null;
   deletedAt?: string | null;
@@ -44,7 +46,7 @@ const fromRow = (r: Row): PurchaseOrder => ({
   id: r.id, supplierName: r.supplier_name, customerName: r.customer_name ?? undefined, quoteId: r.quote_id,
   orderNo: r.order_no ?? undefined, items: r.items || [], amount: r.amount == null ? null : Number(r.amount),
   currency: r.currency || 'TRY', shipDirect: !!r.ship_direct, costs: r.costs || [], orderDate: r.order_date, dueDate: r.due_date, dueHistory: r.due_history || [],
-  status: r.status, note: r.note ?? undefined, assignedTo: r.assigned_to, createdBy: r.created_by,
+  status: r.status, note: r.note ?? undefined, assignedTo: r.assigned_to, orderedBy: r.ordered_by, createdBy: r.created_by,
   deliveredAt: r.delivered_at, deletedAt: r.deleted_at ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
@@ -69,7 +71,7 @@ export async function fetchPurchaseAssignees(): Promise<PoPerson[]> {
   return ((data || []) as Row[]).map(r => ({ id: r.id, fullName: r.full_name }));
 }
 
-export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'shipDirect' | 'costs' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo'>;
+export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'shipDirect' | 'costs' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo' | 'orderedBy'>;
 
 const toRow = (p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>>): Row => {
   const r: Row = {};
@@ -86,6 +88,7 @@ const toRow = (p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>
   if (p.dueDate !== undefined) r.due_date = p.dueDate || null;
   if (p.note !== undefined) r.note = p.note?.trim() || null;
   if (p.assignedTo !== undefined) r.assigned_to = p.assignedTo || null;
+  if (p.orderedBy !== undefined) r.ordered_by = p.orderedBy || null;
   if (p.status !== undefined) r.status = p.status;
   if (p.dueHistory !== undefined) r.due_history = p.dueHistory;
   return r;
