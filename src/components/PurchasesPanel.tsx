@@ -207,10 +207,10 @@ export const PurchasesPanel: React.FC<{
       {formOpen && (
         <OrderForm customers={customers} quotes={quotes} orders={orders} people={people} meId={meId}
           onClose={() => setFormOpen(false)}
-          onSaved={o => { setFormOpen(false); onSaved(o); setDetailId(o.id); }} />
+          onSaved={list => { setFormOpen(false); list.forEach(onSaved); if (list.length === 1) setDetailId(list[0].id); }} />
       )}
       {detail && (
-        <OrderDetail o={detail} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
+        <OrderDetail o={detail} orders={orders} onOpenOrder={setDetailId} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
           onSaved={onSaved} onOpenQuote={onOpenQuote} onClose={() => setDetailId(null)} />
       )}
     </div>
@@ -493,24 +493,42 @@ const CostsEditor: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; 
 
 /* ---------- yeni sipariş ---------- */
 
+/** Formda kalem: hangi tedarikçiden alınacağı (kayıtta her tedarikçi ayrı sipariş olur) */
+type FormItem = PoItem & { supplier: string; pick: boolean };
+/** Tedarikçi bazında sipariş bilgisi */
+type SupGroup = { direct: boolean; due: string; orderNo: string; costs: PoCost[] };
+const emptyGroup = (): SupGroup => ({ direct: false, due: '', orderNo: '', costs: [] });
+const supKey = (s: string) => foldTr(s.trim());
+
+/** Kısa sevk seçimi (tedarikçi kutusunda) */
+const ShipToggle: React.FC<{ value: boolean; onChange: (v: boolean) => void }> = ({ value, onChange }) => (
+  <div className="inline-flex p-0.5 rounded-xl bg-[#F1F6FC] border border-[#E2EAF3]">
+    {([[false, Warehouse, 'Depomuza'], [true, Factory, 'Fabrikadan direkt']] as const).map(([v, Icon, t]) => (
+      <button key={String(v)} type="button" onClick={() => onChange(v)} aria-pressed={value === v}
+        className={`h-8 px-2.5 rounded-lg text-[12px] font-bold inline-flex items-center gap-1 ${value === v ? (v ? 'bg-violet-600 text-white' : 'bg-[#006DBB] text-white') : 'text-[#173F73]'}`}>
+        <Icon className="w-3.5 h-3.5" />{t}
+      </button>
+    ))}
+  </div>
+);
+
 const OrderForm: React.FC<{
   customers: Customer[]; quotes: Quote[]; orders: PurchaseOrder[]; people: PoPerson[]; meId: string;
-  onClose: () => void; onSaved: (o: PurchaseOrder) => void;
+  onClose: () => void; onSaved: (o: PurchaseOrder[]) => void;
 }> = ({ customers, quotes, orders, people, meId, onClose, onSaved }) => {
   const today = todayIso();
-  const [supplier, setSupplier] = useState('');
   const [customer, setCustomer] = useState('');
-  const [quoteId, setQuoteId] = useState<string | null>(null);
-  const [orderNo, setOrderNo] = useState('');
-  const [orderDate, setOrderDate] = useState(today);
-  const [due, setDue] = useState('');
-  const [items, setItems] = useState<PoItem[]>([]);
-  const [costs, setCosts] = useState<PoCost[]>([]);
-  const [direct, setDirect] = useState(false);
   const [stock, setStock] = useState(false);
-  const [note, setNote] = useState('');
+  const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [items, setItems] = useState<FormItem[]>([]);
+  const [skipped, setSkipped] = useState<FormItem[]>([]);
+  const [bulk, setBulk] = useState('');
+  const [groups, setGroups] = useState<Record<string, SupGroup>>({});
+  const [orderDate, setOrderDate] = useState(today);
+  const [by, setBy] = useState(meId);
   const [to, setTo] = useState(meId);
-  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
 
   // Tedarikçi önerisi: daha önce sipariş verilen firmalar (sıklığa göre)
@@ -519,11 +537,6 @@ const OrderForm: React.FC<{
     orders.forEach(o => m.set(o.supplierName, (m.get(o.supplierName) || 0) + 1));
     return [...m.entries()].sort((a, b) => b[1] - a[1]).map(([n]) => n);
   }, [orders]);
-  const supSuggest = useMemo(() => {
-    const f = foldTr(supplier.trim());
-    if (!f) return suppliers.slice(0, 6);
-    return suppliers.filter(s => foldTr(s).includes(f) && foldTr(s) !== f).slice(0, 8);
-  }, [suppliers, supplier]);
   const custSuggest = useMemo(() => {
     const f = foldTr(customer.trim());
     if (!f || customers.some(c => foldTr(c.name) === f)) return [];
@@ -531,125 +544,238 @@ const OrderForm: React.FC<{
     return customers.filter(c => toks.every(t => foldTr(c.name).includes(t))).slice(0, 8);
   }, [customers, customer]);
   const cMatch = findCustomer(customers, customer);
-  // Müşterinin onaylı teklifleri (yeniden eskiye): seçilince kalemler tekliften gelir
-  const custQuotes = useMemo(() => (cMatch
-    ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || '')).slice(0, 6)
-    : []), [quotes, cMatch]);
+  const custQuotes = useMemo(() => (cMatch && !stock
+    ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || '')).slice(0, 8)
+    : []), [quotes, cMatch, stock]);
+
+  // Teklif seçilince kalemler gelir; bu tekliften daha önce siparişi verilmiş kalemler ayrı tutulur (çift sipariş olmasın)
   const pickQuote = (x: Quote) => {
-    if (quoteId === x.id) { setQuoteId(null); return; }
+    if (quoteId === x.id) { setQuoteId(null); setItems([]); setSkipped([]); return; }
     setQuoteId(x.id);
-    if (!items.some(i => i.name.trim())) setItems(x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0 })));
+    const done = new Map<string, string>();
+    orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').forEach(o => o.items.forEach(i => done.set(foldTr(i.name), o.supplierName)));
+    const all: FormItem[] = x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0, supplier: done.get(foldTr(i.productName)) || '', pick: false }));
+    setItems(all.filter(i => !done.has(foldTr(i.name))));
+    setSkipped(all.filter(i => done.has(foldTr(i.name))));
   };
+  const setItem = (id: string, p: Partial<FormItem>) => setItems(list => list.map(i => (i.id === id ? { ...i, ...p } : i)));
+  const picked = items.filter(i => i.pick);
+  // Toplu atama: seçili kalemlere, seçili yoksa tedarikçisi boş olanlara
+  const applyBulk = () => {
+    if (!bulk.trim()) return;
+    setItems(list => list.map(i => ((picked.length ? i.pick : !i.supplier.trim()) ? { ...i, supplier: bulk.trim(), pick: false } : i)));
+    setBulk('');
+  };
+
+  // Tedarikçi grupları (kalemlerin sırasıyla); kalem yoksa tek tedarikçi (toplu kutudaki ad)
+  const supList = useMemo(() => {
+    const out: { key: string; name: string; items: FormItem[] }[] = [];
+    items.forEach(i => {
+      const k = supKey(i.supplier);
+      if (!k) return;
+      const g = out.find(x => x.key === k);
+      if (g) g.items.push(i); else out.push({ key: k, name: i.supplier.trim(), items: [i] });
+    });
+    if (!items.length && bulk.trim()) out.push({ key: supKey(bulk), name: bulk.trim(), items: [] });
+    return out;
+  }, [items, bulk]);
+  const grp = (k: string) => groups[k] || emptyGroup();
+  const setGrp = (k: string, p: Partial<SupGroup>) => setGroups(g => ({ ...g, [k]: { ...(g[k] || emptyGroup()), ...p } }));
+  const unassigned = items.filter(i => !i.supplier.trim()).length;
 
   const save = async () => {
-    if (!supplier.trim()) { setErr('Tedarikçiyi yazın.'); return; }
-    if ((direct || !stock) && !customer.trim()) { setErr(direct ? 'Fabrikadan direkt sevkte müşteriyi seçin.' : 'Siparişin hangi müşteri için olduğunu seçin (ya da "Stok için" işaretleyin).'); return; }
-    if (customer.trim() && !cMatch && !confirm(`"${customer}" carilerde yok. Yine de kaydedilsin mi?`)) return;
-    setErr(''); setBusy(true);
+    if (!stock && !customer.trim()) { setErr('Siparişin hangi müşteri için olduğunu seçin (ya da "Stok için" işaretleyin).'); return; }
+    if (!supList.length) { setErr(items.length ? 'Kalemlere tedarikçi atayın.' : 'Tedarikçiyi yazın.'); return; }
+    if (unassigned) { setErr(`${unassigned} kalemin tedarikçisi seçilmedi. Atayın ya da kalemi silin.`); return; }
+    if (!stock && customer.trim() && !cMatch && !confirm(`"${customer}" carilerde yok. Yine de kaydedilsin mi?`)) return;
+    setErr('');
+    const saved: PurchaseOrder[] = [];
     try {
-      const input: PoInput = {
-        supplierName: supplier, customerName: stock && !direct ? '' : cMatch?.name || customer, quoteId: stock && !direct ? null : quoteId, orderNo, orderDate, dueDate: due || null,
-        items: items.filter(i => i.name.trim()), amount: null, currency: costs[0]?.currency || 'TRY', shipDirect: direct, costs, note, assignedTo: to,
-      };
-      onSaved(await createPurchase(input));
-    } catch (e) { setErr((e as Error)?.message || 'Kaydedilemedi'); setBusy(false); }
+      for (const [n, g] of supList.entries()) {
+        setBusy(supList.length > 1 ? `Kaydediliyor ${n + 1}/${supList.length}…` : 'Kaydediliyor…');
+        const d = grp(g.key);
+        const input: PoInput = {
+          supplierName: g.name, customerName: stock ? '' : cMatch?.name || customer, quoteId: stock ? null : quoteId,
+          orderNo: d.orderNo, orderDate, dueDate: d.due || null, shipDirect: !stock && d.direct, costs: d.costs, amount: null, currency: d.costs[0]?.currency || 'TRY',
+          items: g.items.map(({ supplier: _s, pick: _p, ...i }) => i), note, assignedTo: to, orderedBy: by,
+        };
+        saved.push(await createPurchase(input));
+      }
+      onSaved(saved);
+    } catch (e) {
+      if (saved.length) onSaved(saved);
+      setErr(`${saved.length ? `${saved.length} sipariş kaydedildi; ` : ''}${(e as Error)?.message || 'Kaydedilemedi'}`); setBusy('');
+    }
   };
 
+  const listId = 'po-suppliers';
   return (
-    <Shell title="Sipariş gir" sub="Tedarikçiye verilen sipariş ve terminini kaydedin." onClose={onClose}
+    <Shell title="Sipariş gir" sub="Teklifin kalemlerini tedarikçilere dağıtın; her tedarikçi ayrı sipariş olur." onClose={onClose}
       footer={<>
         {err && <div className="mb-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-        <button type="button" onClick={save} disabled={busy} className="w-full h-11 rounded-xl bg-[#006DBB] hover:bg-[#173F73] text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50">
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />} {busy ? 'Kaydediliyor…' : 'Siparişi kaydet'}
+        <button type="button" onClick={save} disabled={!!busy} className="w-full h-11 rounded-xl bg-[#006DBB] hover:bg-[#173F73] text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50">
+          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Truck className="w-4 h-4" />} {busy || (supList.length > 1 ? `${supList.length} siparişi kaydet` : 'Siparişi kaydet')}
         </button>
       </>}>
-      <div className="grid sm:grid-cols-2 gap-3">
-        <div>
-          <label className={lbl}>Tedarikçi *</label>
-          <SuggestInput<string> value={supplier} onChange={setSupplier} onPick={setSupplier} suggestions={supSuggest} getKey={s => s}
-            placeholder="Firma adı" inputClassName={inp} autoFocus renderItem={s => <span className="text-sm font-semibold text-slate-800">{s}</span>} />
-        </div>
-        <div>
-          <div className="flex items-center justify-between">
-            <label className={lbl}>Müşteri (kimin siparişi) {!stock || direct ? '*' : ''}</label>
-            {!direct && <label className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600"><input type="checkbox" checked={stock} onChange={e => setStock(e.target.checked)} />Stok için</label>}
-          </div>
-          {stock && !direct
-            ? <div className={`${inp} flex items-center text-slate-500 bg-slate-50`}>Müşterisiz · depo stoğu</div>
-            : <SuggestInput<Customer> value={customer} onChange={v => { setCustomer(v); setQuoteId(null); }} onPick={c => setCustomer(c.name)} suggestions={custSuggest} getKey={c => c.id}
-                placeholder="Yazın, listeden seçin" inputClassName={inp}
-                renderItem={c => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{c.name}</span><span className="text-xs text-slate-500">{c.city}</span></span>} />}
-          {!stock && cMatch && <p className="text-[11px] text-[#008F79] mt-1 font-bold">✓ {cMatch.name}{cMatch.city ? ` · ${cMatch.city}` : ''}</p>}
-          {!(stock && !direct) && customer.trim() && !cMatch && !custSuggest.length && <p className="text-[11px] text-amber-700 mt-1">Carilerde bu ad yok; listeden seçin.</p>}
-        </div>
-      </div>
+      <datalist id={listId}>{suppliers.map(s => <option key={s} value={s} />)}</datalist>
 
-      <div>
-        <label className={lbl}>Sevk şekli</label>
-        <ShipPick value={direct} onChange={v => { setDirect(v); if (v) setStock(false); }} />
-      </div>
-
-      {!(stock && !direct) && custQuotes.length > 0 && (
-        <div>
-          <label className={lbl}>Onaylı teklifine bağla</label>
-          <div className="flex flex-wrap gap-1.5">
-            {custQuotes.map(x => (
-              <button key={x.id} type="button" onClick={() => pickQuote(x)}
-                className={`h-8 px-3 rounded-full border text-[12px] font-bold ${quoteId === x.id ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-[#E2EAF3] text-[#173F73] hover:bg-[#EAF5FC]'}`}>
-                {quoteNo(x)} · {x.items.length} kalem
-              </button>
-            ))}
-          </div>
-          <p className="text-[11px] text-slate-500 mt-1">Seçince teklifin kalemleri aşağıya gelir; tedarikçiden alınmayanları silin.</p>
+      {/* 1. Müşteri ve teklif */}
+      <Step n={1} title="Müşteri ve teklif">
+        <div className="flex items-center justify-between">
+          <label className={lbl}>Müşteri (kimin siparişi) {stock ? '' : '*'}</label>
+          <label className="mb-1.5 inline-flex items-center gap-1.5 text-[11px] font-bold text-slate-600"><input type="checkbox" checked={stock} onChange={e => { setStock(e.target.checked); setQuoteId(null); }} />Stok için</label>
         </div>
+        {stock
+          ? <div className={`${inp} flex items-center text-slate-500 bg-slate-50`}>Müşterisiz · depo stoğu</div>
+          : <SuggestInput<Customer> value={customer} onChange={v => { setCustomer(v); if (quoteId) { setQuoteId(null); setItems([]); setSkipped([]); } }} onPick={c => setCustomer(c.name)} suggestions={custSuggest} getKey={c => c.id}
+              placeholder="Yazın, listeden seçin" inputClassName={inp} autoFocus
+              renderItem={c => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{c.name}</span><span className="text-xs text-slate-500">{c.city}</span></span>} />}
+        {!stock && cMatch && <p className="text-[11px] text-[#008F79] mt-1 font-bold">✓ {cMatch.name}{cMatch.city ? ` · ${cMatch.city}` : ''}</p>}
+        {!stock && customer.trim() && !cMatch && !custSuggest.length && <p className="text-[11px] text-amber-700 mt-1">Carilerde bu ad yok; listeden seçin.</p>}
+        {custQuotes.length > 0 && (
+          <div className="mt-3">
+            <label className={lbl}>Onaylı teklifi seç</label>
+            <div className="flex flex-wrap gap-1.5">
+              {custQuotes.map(x => {
+                const n = orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').length;
+                return (
+                  <button key={x.id} type="button" onClick={() => pickQuote(x)}
+                    className={`h-8 px-3 rounded-full border text-[12px] font-bold ${quoteId === x.id ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-[#E2EAF3] text-[#173F73] hover:bg-[#EAF5FC]'}`}>
+                    {quoteNo(x)} · {x.items.length} kalem{n ? ` · ${n} sipariş var` : ''}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </Step>
+
+      {/* 2. Kalemler → tedarikçi */}
+      <Step n={2} title="Kalemler ve tedarikçileri">
+        <div className="flex flex-col sm:flex-row gap-2 mb-2">
+          <input list={listId} value={bulk} onChange={e => setBulk(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyBulk(); } }}
+            placeholder={items.length ? 'Tedarikçi yazın / seçin' : 'Tedarikçi *'} className={`${inp} flex-1`} />
+          {items.length > 0 && (
+            <button type="button" onClick={applyBulk} disabled={!bulk.trim()}
+              className="h-10 px-4 rounded-xl bg-[#0B2343] text-white text-[13px] font-bold whitespace-nowrap disabled:opacity-40">
+              {picked.length ? `Seçilen ${picked.length} kaleme ata` : unassigned ? `Boş ${unassigned} kaleme ata` : 'Ata'}
+            </button>
+          )}
+        </div>
+        {items.length > 0 && <p className="text-[11px] text-slate-500 mb-2">Kalemleri işaretleyip tedarikçi atayın ya da her satırda tedarikçiyi ayrı yazın. Aynı tedarikçinin kalemleri tek sipariş olur.</p>}
+        <div className="rounded-2xl border border-[#E2EAF3] overflow-hidden">
+          {items.length > 0 && (
+            <div className="hidden sm:grid grid-cols-[24px_1fr_64px_60px_170px_28px] gap-1.5 px-2.5 py-2 bg-[#f2f6fc] text-[11px] font-bold text-[#173F73] items-center">
+              <input type="checkbox" checked={picked.length === items.length} onChange={e => setItems(l => l.map(i => ({ ...i, pick: e.target.checked })))} aria-label="Tümünü seç" />
+              <span>Ürün</span><span className="text-right">Adet</span><span>Birim</span><span>Tedarikçi</span><span />
+            </div>
+          )}
+          {items.map(i => (
+            <div key={i.id} className={`grid grid-cols-[24px_1fr_64px_28px] sm:grid-cols-[24px_1fr_64px_60px_170px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#EEF3F9] first:border-t-0 sm:first:border-t items-center ${i.pick ? 'bg-[#F5F9FD]' : ''}`}>
+              <input type="checkbox" checked={i.pick} onChange={e => setItem(i.id, { pick: e.target.checked })} aria-label="Seç" />
+              <input value={i.name} onChange={e => setItem(i.id, { name: e.target.value })} placeholder="Ürün adı" className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] min-w-0" />
+              <input inputMode="decimal" value={i.qty ? String(i.qty) : ''} onChange={e => setItem(i.id, { qty: parseNum(e.target.value) })} className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] text-right tabular-nums min-w-0" />
+              <input value={i.unit} onChange={e => setItem(i.id, { unit: e.target.value })} className="hidden sm:block h-8 px-2 rounded-lg border border-slate-200 text-[12px] min-w-0" />
+              <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
+                className={`hidden sm:block h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-[#006DBB]/30 bg-[#EAF5FC] text-[#0B2343] font-semibold' : 'border-amber-300 bg-amber-50'}`} />
+              <button type="button" title="Kaldır" onClick={() => setItems(l => l.filter(x => x.id !== i.id))} className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center"><X className="w-4 h-4" /></button>
+              {/* Telefonda tedarikçi satırın altında */}
+              <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
+                className={`sm:hidden col-start-2 col-span-2 h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-[#006DBB]/30 bg-[#EAF5FC] font-semibold' : 'border-amber-300 bg-amber-50'}`} />
+            </div>
+          ))}
+          <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: bulk.trim(), pick: false }])}
+            className="w-full px-3 py-2 border-t border-[#EEF3F9] first:border-t-0 text-xs font-bold text-[#006DBB] text-left hover:bg-[#F5F9FD] inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5" /> Kalem ekle</button>
+        </div>
+        {skipped.length > 0 && (
+          <div className="mt-2 rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-[12px] text-amber-900 flex items-start gap-2">
+            <span className="flex-1">Bu tekliften <b>{skipped.length} kalemin</b> siparişi zaten verilmiş ({[...new Set(skipped.map(i => i.supplier))].join(', ')}); listeye eklenmedi.</span>
+            <button type="button" onClick={() => { setItems(l => [...l, ...skipped.map(i => ({ ...i, supplier: '' }))]); setSkipped([]); }} className="font-bold text-[#006DBB] whitespace-nowrap">Yine de ekle</button>
+          </div>
+        )}
+      </Step>
+
+      {/* 3. Tedarikçi başına sipariş bilgisi */}
+      {supList.length > 0 && (
+        <Step n={3} title={supList.length > 1 ? `Tedarikçi siparişleri (${supList.length})` : 'Tedarikçi siparişi'}>
+          <div className="space-y-3">
+            {supList.map(g => {
+              const d = grp(g.key);
+              return (
+                <div key={g.key} className={`rounded-2xl border p-3 space-y-2.5 ${d.direct ? 'border-violet-200 bg-violet-50/30' : 'border-[#E2EAF3]'}`}>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <Truck className="w-4 h-4 text-[#006DBB]" />
+                    <span className="font-black text-[#0B2343]">{g.name}</span>
+                    {g.items.length > 0 && <span className="text-xs text-slate-500">{g.items.length} kalem</span>}
+                    <span className="flex-1" />
+                    {!stock && <ShipToggle value={d.direct} onChange={v => setGrp(g.key, { direct: v })} />}
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <div>
+                      <label className={lbl}>Termin</label>
+                      <DateInput value={d.due} onChange={v => setGrp(g.key, { due: v })} className={inp} />
+                    </div>
+                    <div>
+                      <label className={lbl}>Tedarikçi sipariş no</label>
+                      <input value={d.orderNo} onChange={e => setGrp(g.key, { orderNo: e.target.value })} placeholder="Proforma / no" className={inp} />
+                    </div>
+                  </div>
+                  <DueChips base={orderDate || today} value={d.due} onPick={v => setGrp(g.key, { due: v })} />
+                  <details className="group" open={d.costs.length > 0}>
+                    <summary className="cursor-pointer list-none text-[12px] font-bold text-[#006DBB] inline-flex items-center gap-1"><Plus className="w-3.5 h-3.5 group-open:rotate-45 transition-transform" /> Maliyet {d.costs.length ? `(${d.costs.length})` : 'ekle'}</summary>
+                    <div className="mt-2"><CostsEditor costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} /></div>
+                  </details>
+                </div>
+              );
+            })}
+          </div>
+        </Step>
       )}
 
-      <div className="grid grid-cols-2 gap-3">
-        <div>
-          <label className={lbl}>Sipariş tarihi</label>
-          <DateInput value={orderDate} onChange={setOrderDate} className={inp} />
+      {/* 4. Kim verdi, kim takip edecek */}
+      <Step n={supList.length ? 4 : 3} title="Sipariş ve takip">
+        <div className="grid sm:grid-cols-[180px_1fr] gap-3 items-start">
+          <div>
+            <label className={lbl}>Sipariş tarihi</label>
+            <DateInput value={orderDate} onChange={setOrderDate} className={inp} />
+          </div>
+          <div>
+            <label className={lbl}>Siparişi veren</label>
+            <PeoplePick people={people} meId={meId} value={by} onChange={setBy} />
+          </div>
         </div>
-        <div>
-          <label className={lbl}>Termin</label>
-          <DateInput value={due} onChange={setDue} className={inp} />
+        <div className="mt-3">
+          <label className={lbl}>Takip eden</label>
+          <PeoplePick people={people} meId={meId} value={to} onChange={setTo} />
+          <p className="text-[11px] text-slate-500 mt-1">Termini gelen ve geciken siparişler için her sabah takip edene hatırlatma gider.</p>
         </div>
-      </div>
-      <DueChips base={orderDate || today} value={due} onPick={setDue} />
-
-      <div>
-        <label className={lbl}>Kalemler</label>
-        <ItemsEditor items={items} onChange={setItems} />
-      </div>
-
-      <div>
-        <label className={lbl}>Tedarikçi sipariş no</label>
-        <input value={orderNo} onChange={e => setOrderNo(e.target.value)} placeholder="Proforma / sipariş no" className={inp} />
-      </div>
-
-      <div>
-        <label className={lbl}>Maliyetler</label>
-        <CostsEditor costs={costs} onChange={setCosts} />
-      </div>
-
-      <div>
-        <label className={lbl}>Not</label>
-        <input value={note} onChange={e => setNote(e.target.value)} placeholder={direct ? "Ör. sevk adresi, şantiye teslim, araç plakası" : "Ör. nakliye bizde, Isparta depoya"} className={inp} />
-      </div>
-      <div>
-        <label className={lbl}>Takibi kim yapsın?</label>
-        <PeoplePick people={people} meId={meId} value={to} onChange={setTo} />
-        <p className="text-[11px] text-slate-500 mt-1">Termin günü ve geciktiğinde her sabah ona hatırlatma gider.</p>
-      </div>
+        <div className="mt-3">
+          <label className={lbl}>Not</label>
+          <input value={note} onChange={e => setNote(e.target.value)} placeholder="Ör. sevk adresi, şantiye teslim, nakliye bizde" className={inp} />
+        </div>
+      </Step>
     </Shell>
   );
 };
 
+/** Form adımı: numaralı başlık */
+const Step: React.FC<{ n: number; title: string; children: React.ReactNode }> = ({ n, title, children }) => (
+  <section>
+    <div className="flex items-center gap-2 mb-2.5">
+      <span className="w-6 h-6 rounded-full bg-[#0B2343] text-white text-[12px] font-black flex items-center justify-center">{n}</span>
+      <h4 className="text-[13px] font-black text-[#0B2343] uppercase tracking-wide">{title}</h4>
+      <span aria-hidden className="h-px flex-1 bg-[#E2EAF3]" />
+    </div>
+    {children}
+  </section>
+);
+
 /* ---------- sipariş detayı ---------- */
 
 const OrderDetail: React.FC<{
-  o: PurchaseOrder; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
+  o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
   onSaved: (o: PurchaseOrder) => void; onOpenQuote?: (id: string) => void; onClose: () => void;
-}> = ({ o, quotes, people, names, meId, canEdit, canDelete, onSaved, onOpenQuote, onClose }) => {
+}> = ({ o, orders, onOpenOrder, quotes, people, names, meId, canEdit, canDelete, onSaved, onOpenQuote, onClose }) => {
   const [items, setItems] = useState<PoItem[]>(o.items);
   // Eski kayıtta yalnız "Tutar" varsa ürün bedeli olarak gösterilir
   const initCosts = (): PoCost[] => (o.costs.length ? o.costs : o.amount ? [{ id: 'amount', label: 'Ürün bedeli', amount: o.amount, currency: o.currency }] : []);
@@ -666,6 +792,8 @@ const OrderDetail: React.FC<{
   const open = isOpenPo(o);
   const tone = LANE_TONE[open ? laneOf(o, today) : 'later'];
   const quote = o.quoteId ? quotes.find(x => x.id === o.quoteId) : undefined;
+  // Aynı teklifin başka tedarikçilere verilen siparişleri
+  const siblings = o.quoteId ? orders.filter(x => x.quoteId === o.quoteId && x.id !== o.id) : [];
   const changed = JSON.stringify(items) !== JSON.stringify(o.items);
   const costsChanged = JSON.stringify(costs) !== JSON.stringify(initCosts());
   const dv = o.shipDirect ? 'teslim edilen' : 'gelen';
@@ -727,8 +855,8 @@ const OrderDetail: React.FC<{
       {/* Bilgiler */}
       <div className="grid grid-cols-2 gap-2 text-[13px]">
         <Info k="Sevk şekli" v={o.shipDirect ? 'Fabrikadan müşteriye direkt' : 'Depomuza gelecek'} />
+        <Info k="Siparişi veren" v={names.get(o.orderedBy || '') || '—'} />
         <Info k="Takip eden" v={names.get(o.assignedTo || '') || '—'} />
-        <Info k="Giren" v={names.get(o.createdBy || '') || '—'} />
         <Info k="Teklif" v={quote ? <button type="button" onClick={() => { onClose(); onOpenQuote?.(quote.id); }} className="font-bold text-[#006DBB] underline">{quoteNo(quote)}</button> : '—'} />
       </div>
 
@@ -748,10 +876,32 @@ const OrderDetail: React.FC<{
         </div>
       )}
 
-      {canEdit && open && (
+      {siblings.length > 0 && (
         <div>
-          <label className={lbl}>Takip eden</label>
-          <PeoplePick people={people} meId={meId} value={o.assignedTo || ''} onChange={v => run('Kaydediliyor…', { assignedTo: v })} />
+          <label className={lbl}>Bu teklifin diğer siparişleri</label>
+          <div className="rounded-2xl border border-[#E2EAF3] divide-y divide-[#EEF3F9] overflow-hidden">
+            {siblings.map(x => (
+              <button key={x.id} type="button" onClick={() => onOpenOrder(x.id)} className="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-[#F5F9FD]">
+                <Truck className="w-3.5 h-3.5 text-[#006DBB] shrink-0" />
+                <span className="font-bold text-[#0B2343] truncate">{x.supplierName}</span>
+                <span className="text-xs text-slate-500 truncate flex-1">{x.items.length} kalem · termin {fmt(x.dueDate)}</span>
+                <Tag cls={x.status === 'geldi' ? 'bg-[#E6F7F4] text-[#008F79]' : x.status === 'iptal' ? 'bg-slate-100 text-slate-600' : 'bg-[#EAF5FC] text-[#006DBB]'}>{statusText(x)}</Tag>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {canEdit && open && (
+        <div className="grid sm:grid-cols-2 gap-3">
+          <div>
+            <label className={lbl}>Siparişi veren</label>
+            <PeoplePick people={people} meId={meId} value={o.orderedBy || ''} onChange={v => run('Kaydediliyor…', { orderedBy: v })} />
+          </div>
+          <div>
+            <label className={lbl}>Takip eden</label>
+            <PeoplePick people={people} meId={meId} value={o.assignedTo || ''} onChange={v => run('Kaydediliyor…', { assignedTo: v })} />
+          </div>
         </div>
       )}
 
