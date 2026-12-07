@@ -5,7 +5,7 @@
 import { createContext, useContext } from 'react';
 import { supabase } from './supabase';
 
-export type Module = 'quotes' | 'orders' | 'collections' | 'expenses' | 'calendar' | 'notes' | 'materials' | 'suppliers' | 'customers' | 'reports';
+export type Module = 'quotes' | 'orders' | 'collections' | 'expenses' | 'calendar' | 'notes' | 'materials' | 'suppliers' | 'customers' | 'reports' | 'purchases';
 /** Ek izinler (açık = 'edit', kapalı = 'none'); yoksa varsayılan */
 export type Flag = 'others' | 'remove' | 'balances' | 'ai' | 'reqAi' | 'matImport';
 export type Level = 'none' | 'view' | 'edit';
@@ -16,6 +16,7 @@ export const MODULES: { key: Module; label: string; hint: string }[] = [
   { key: 'customers', label: 'Müşteriler', hint: 'Müşteri listesi ve cari kartları' },
   { key: 'materials', label: 'Malzemeler', hint: 'Bizim malzeme kataloğu ve fiyatlar' },
   { key: 'suppliers', label: 'Firma fiyat listeleri', hint: 'Tedarikçi listeleri ve eşleştirme' },
+  { key: 'purchases', label: 'Satın Alma', hint: 'Tedarikçi siparişleri, terminler, teslim alma' },
   { key: 'collections', label: 'Tahsilat', hint: 'Çek, senet, havale kayıtları' },
   { key: 'expenses', label: 'Harcama', hint: 'Masraf kayıtları' },
   { key: 'notes', label: 'Notlar', hint: 'Notlar ve hatırlatmalar' },
@@ -33,7 +34,7 @@ export const FLAGS: { key: Flag; label: string; hint: string }[] = [
 
 /** Hazır yetki şablonları (yöneticinin tek dokunuşla vermesi için) */
 export const PRESETS: { key: string; label: string; perms: Profile['perms'] }[] = [
-  { key: 'full', label: 'Tam yetki', perms: { others: 'edit', quotes: 'edit', customers: 'edit', materials: 'edit', suppliers: 'edit', collections: 'edit', expenses: 'edit', notes: 'edit', reports: 'view', remove: 'edit', balances: 'edit', ai: 'edit', reqAi: 'edit' } },
+  { key: 'full', label: 'Tam yetki', perms: { others: 'edit', quotes: 'edit', customers: 'edit', materials: 'edit', suppliers: 'edit', collections: 'edit', expenses: 'edit', notes: 'edit', reports: 'view', remove: 'edit', balances: 'edit', ai: 'edit', reqAi: 'edit', purchases: 'edit' } },
   { key: 'sales', label: 'Satış (yalnız kendi teklifleri)', perms: { others: 'none', quotes: 'edit', customers: 'edit', materials: 'view', suppliers: 'view', collections: 'none', expenses: 'edit', notes: 'edit', reports: 'none', remove: 'none', balances: 'none', ai: 'edit' } },
   { key: 'accounting', label: 'Muhasebe', perms: { others: 'edit', quotes: 'view', customers: 'edit', materials: 'none', suppliers: 'none', collections: 'edit', expenses: 'edit', notes: 'edit', reports: 'view', remove: 'none', balances: 'edit', ai: 'none' } },
   { key: 'viewer', label: 'Sadece bakar', perms: { others: 'edit', quotes: 'view', customers: 'view', materials: 'view', suppliers: 'view', collections: 'none', expenses: 'none', notes: 'view', reports: 'view', remove: 'none', balances: 'none', ai: 'none' } },

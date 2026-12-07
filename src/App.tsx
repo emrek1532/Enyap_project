@@ -43,6 +43,7 @@ import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, SharedRequestInput } from './components/RequestsPanel';
+import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, patchRequest, subscribeRequests, addRequestFile } from './lib/requests';
 import { useSetting } from './lib/settings';
 import { BottomNav } from './components/BottomNav';
@@ -64,6 +65,7 @@ const loaders = {
   reports: () => import('./components/ReportsPanel'),
   newQuote: () => import('./components/NewQuoteModal'),
   customers: () => import('./components/CustomersPanel'),
+  purchases: () => import('./components/PurchasesPanel'),
 };
 const QuoteManager = lazy(() => loaders.quotes().then(m => ({ default: m.QuoteManager })));
 const QuickNotesPanel = lazy(() => loaders.notes().then(m => ({ default: m.QuickNotesPanel })));
@@ -75,6 +77,7 @@ const MaterialsPanel = lazy(() => loaders.materials().then(m => ({ default: m.Ma
 const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.ReportsPanel })));
 const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
 const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
+const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
@@ -150,7 +153,7 @@ function Gate({ session }: { session: Session }) {
 }
 
 // Üstteki "Menü" sırası
-const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'notes', 'reports', 'admin'];
+const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['quotes', 'requests', 'materials', 'customers', 'purchases', 'collections', 'expenses', 'notes', 'reports', 'admin'];
 const MENU_TITLE: Partial<Record<ActiveTab, string>> = { collections: 'Tahsilat', expenses: 'Harcama' };
 
 // Kayıt türü → yetki bölümü (müşteriler ve hareketler tüm aktif kullanıcılara açık)
@@ -619,6 +622,27 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setActiveTab('requests');
     fetchRequest(openRequestId).then(r => r && upsertReq(r)).catch(() => undefined);
   }, [openRequestId, canReq, upsertReq, setActiveTab]);
+  // ---- Satın Alma: açılışta tek sorgu (açıklar + son 90 gün), sonra canlı güncelleme ----
+  const canPo = can(profile, 'purchases');
+  const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
+  const [poPeople, setPoPeople] = useState<PoPerson[]>([]);
+  const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-purchase'));
+  const upsertPo = useCallback((p: PurchaseOrder) => setPurchases(list => [...(p.deletedAt ? [] : [p]), ...list.filter(x => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
+  useEffect(() => {
+    if (!canPo) return;
+    let off = false;
+    fetchPurchases().then(r => { if (!off) setPurchases(r); }).catch(() => undefined);
+    fetchPurchaseAssignees().then(a => { if (!off) setPoPeople(a); }).catch(() => undefined);
+    const unsub = subscribePurchases(id => { if (id) fetchPurchase(id).then(r => { if (r && !off) upsertPo(r); }).catch(() => undefined); });
+    return () => { off = true; unsub(); };
+  }, [canPo, upsertPo]);
+  // Bildirimden açılan sipariş (listede yoksa tek kayıt getirilir)
+  useEffect(() => {
+    if (!openPurchaseId || !canPo) return;
+    window.history.replaceState(window.history.state, '', '/');
+    setActiveTab('purchases');
+    fetchPurchase(openPurchaseId).then(r => r && upsertPo(r)).catch(() => undefined);
+  }, [openPurchaseId, canPo, upsertPo, setActiveTab]);
   const openDraftFromRequest = (draft: Partial<Quote>, req: QuoteRequest) => {
     linkReqRef.current = req.id;
     setQuoteDraft(draft);
@@ -861,14 +885,16 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const myOpenTasks = data.notes.filter(n => !n.done && n.assignedTo === profile.id).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
   const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? data.quotes.filter(isOrderWaiting).length : 0;
-  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks };
+  // Satın alma: takibi bende olan, termini bugün ya da geçmiş açık siparişler
+  const myUrgentPo = purchases.filter(p => isUrgentFor(p, profile.id)).length;
+  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo };
   const navSections = MENU_ORDER.filter(tabAllowed).map(id => ({ id, ...SECTION_META[id], title: MENU_TITLE[id] || SECTION_META[id].title, badge: navBadge[id] || 0 }));
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting;
+    const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo;
     if (!nav.setAppBadge) return;
     (total > 0 ? nav.setAppBadge(total) : nav.clearAppBadge?.())?.catch(() => undefined);
-  }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting]);
+  }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting, myUrgentPo]);
   const userEmail = session.user.email || '';
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
   useEffect(() => { syncPushOwner(userEmail).catch(() => {}); }, [userEmail]);
@@ -1038,6 +1064,23 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             newRequest={newRequest}
             shared={sharedReq}
             onSharedUsed={() => setSharedReq(null)}
+          />
+        )}
+
+        {activeTab === 'purchases' && (
+          <PurchasesPanel
+            orders={purchases}
+            customers={data.customers || []}
+            quotes={data.quotes}
+            meId={profile.id}
+            people={poPeople}
+            canEdit={can(profile, 'purchases', 'edit')}
+            canDelete={profile.isAdmin}
+            onSaved={upsertPo}
+            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
+            openId={openPurchaseId}
+            onOpenedId={() => setOpenPurchaseId(null)}
+            newRequest={newRequest}
           />
         )}
 
