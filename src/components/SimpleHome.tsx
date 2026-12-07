@@ -3,7 +3,7 @@ import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
 import React, { useMemo, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
 import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -15,6 +15,7 @@ import type { ActiveTab } from './Sections';
 import { HERO_PHOTO } from './Sections';
 import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
+import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
 
 type Tab = Exclude<ActiveTab, 'home'>;
 /** Teklifler sayfasını süzülmüş açar: durum (all, aktif, takip, onaylandi, iptal) ve tarih aralığı */
@@ -90,7 +91,11 @@ export const SimpleHome: React.FC<{
   onSetStatus?: (id: string, status: QuoteStatus) => void;
   /** Ana sayfadan takip günü (Yarın ara) */
   onPatchQuote?: (id: string, patch: { followUpAt?: string }) => void;
-}> = ({ onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
+  /** Satın alma (yetkisi olana): bellekteki siparişler; ek sorgu yok */
+  purchases?: PurchaseOrder[];
+  meId?: string;
+  onOpenPurchase?: (id: string) => void;
+}> = ({ purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const now = new Date();
   const t = ymd(now);
@@ -411,6 +416,10 @@ export const SimpleHome: React.FC<{
               ))}
             </TodoList>
           )}
+          {purchases && (
+            <PurchaseCard className="order-1 md:col-span-2 lg:col-span-1" orders={purchases} meId={meId}
+              onOpen={id => onOpenPurchase?.(id)} onAll={() => onOpen('purchases')} />
+          )}
           {(canQuotes || canMoney) && !isYear && (
             <Card className="order-4" title={canMoney ? 'Aylık Hedef' : 'Satış Hedefi'} icon={Target} right={<span className="text-xs font-bold text-[#006DBB]">{isCurrent ? 'Bu Ay' : AY_UZUN[period.m]}</span>}>
               <TargetCard cur={s.cur} canQuotes={canQuotes} canMoney={canMoney} day={isCurrent ? now.getDate() : s.dim} dim={s.dim} forecast={isCurrent && canQuotes ? forecast : undefined} />
@@ -632,6 +641,71 @@ const TONES = {
   sky: { icon: 'bg-[#F1F6FC] text-[#006DBB]', n: 'bg-[#006DBB]', arrow: 'text-[#006DBB]' },
 };
 const TodoCtx = React.createContext<keyof typeof TONES>('sky');
+
+/** Satın Alma özeti: termin sayıları (Gecikti / Bugün / Bu hafta / Yolda) + en acil 5 sipariş */
+const PO_TONE = {
+  late: { tile: 'bg-[#FDECEC] text-[#B42318]', chip: 'bg-[#FDECEC] text-[#B42318]' },
+  today: { tile: 'bg-[#FFF4E0] text-[#B45309]', chip: 'bg-[#FFF4E0] text-[#B45309]' },
+  week: { tile: 'bg-[#F1F6FC] text-[#006DBB]', chip: 'bg-[#F1F6FC] text-[#006DBB]' },
+  later: { tile: 'bg-slate-50 text-slate-600', chip: 'bg-slate-100 text-slate-600' },
+  nodue: { tile: 'bg-slate-50 text-slate-600', chip: 'bg-slate-100 text-slate-500' },
+};
+const poLeft = (d: number | null) => d == null ? 'Termin yok' : d < 0 ? `${-d} gün gecikti` : d === 0 ? 'Bugün' : d === 1 ? 'Yarın' : `${d} gün kaldı`;
+const PurchaseCard: React.FC<{ className?: string; orders: PurchaseOrder[]; meId?: string; onOpen: (id: string) => void; onAll: () => void }> = ({ className = '', orders, meId, onOpen, onAll }) => {
+  const today = todayIso();
+  const open = useMemo(() => orders.filter(isOpenPo), [orders]);
+  const n = { late: 0, today: 0, week: 0 };
+  open.forEach(o => { const l = laneOf(o, today); if (l === 'late' || l === 'today' || l === 'week') n[l]++; });
+  const top = open.filter(o => o.dueDate && (daysLeft(o.dueDate, today) ?? 99) <= 7)
+    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')).slice(0, 5);
+  const tiles: [keyof typeof n | 'all', string, number][] = [['late', 'Gecikti', n.late], ['today', 'Bugün', n.today], ['week', 'Bu hafta', n.week], ['all', 'Yolda', open.length]];
+  return (
+    <section className={`${className} bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)] min-w-0 overflow-hidden`}>
+      <header className="px-4 sm:px-5 pt-4 pb-2 flex items-center gap-2.5">
+        <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-[#F1F6FC] text-[#006DBB]"><Truck className="w-4.5 h-4.5" /></span>
+        <h2 className="flex-1 min-w-0 truncate text-[15px] font-black text-[#173F73]">Satın Alma · Terminler</h2>
+        <SeeAll onClick={onAll} />
+      </header>
+      <div className="grid grid-cols-4 gap-2 px-4 sm:px-5 pb-2">
+        {tiles.map(([k, label, v]) => (
+          <button key={k} onClick={onAll} className={`rounded-2xl px-2 py-2 text-left ${k === 'all' ? 'bg-slate-50 text-[#173F73]' : v ? PO_TONE[k].tile : 'bg-slate-50 text-slate-400'}`}>
+            <span className="block text-[20px] leading-6 font-black tabular-nums">{v}</span>
+            <span className="block text-[11px] font-bold truncate">{label}</span>
+          </button>
+        ))}
+      </div>
+      {top.length ? (
+        <ul className="px-2 sm:px-3 pb-2">
+          {top.map(o => {
+            const d = daysLeft(o.dueDate, today);
+            const qty = o.items.reduce((s, i) => s + (i.qty || 0), 0);
+            const got = o.items.reduce((s, i) => s + Math.min(i.received || 0, i.qty || 0), 0);
+            const mine = !!meId && (o.assignedTo || o.createdBy) === meId;
+            return (
+              <li key={o.id}>
+                <button onClick={() => onOpen(o.id)} className="w-full flex items-center gap-3 px-2 py-2 text-left rounded-xl hover:bg-[#F1F6FC]">
+                  <span className={`shrink-0 w-[86px] text-center text-[11px] font-black px-1.5 py-1 rounded-md ${PO_TONE[laneOf(o, today)].chip}`}>{poLeft(d)}</span>
+                  <span className="flex-1 min-w-0">
+                    <span className="flex items-center gap-1.5 min-w-0">
+                      <span className="text-[13px] font-semibold text-[#17365D] truncate">{o.supplierName}</span>
+                      {o.shipDirect && <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">Direkt</span>}
+                      {mine && <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded bg-[#E6F7F4] text-[#008F79]">Sende</span>}
+                    </span>
+                    <span className="block text-[11px] text-[#5E7491] truncate">{o.customerName ? `→ ${o.customerName}` : 'Stok'}{qty ? ` · ${got}/${qty} geldi` : ''}</span>
+                  </span>
+                  {qty > 0 && <span className="hidden sm:block w-12 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0"><span className="block h-full bg-[#006DBB]" style={{ width: `${Math.round(progressOf(o) * 100)}%` }} /></span>}
+                  <ArrowRight className="w-4 h-4 shrink-0 text-[#006DBB]" />
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : (
+        <p className="px-5 pb-4 pt-1 text-[13px] text-[#5E7491]">Bu hafta termini olan sipariş yok{open.length ? ` · ${open.length} sipariş yolda` : ''}.</p>
+      )}
+    </section>
+  );
+};
 
 /** Yapılacaklar kartı (talepler / kontrol): başlık, adet rozeti, en çok 4 satır */
 const TodoList: React.FC<{ className?: string; tone: keyof typeof TONES; icon: React.ElementType; title: string; n: number; children: React.ReactNode }> = ({ className = '', tone, icon: Icon, title, n, children }) => (

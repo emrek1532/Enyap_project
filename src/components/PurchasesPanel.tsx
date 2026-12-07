@@ -6,6 +6,8 @@ import { findCustomer } from '../lib/customers';
 import { trMoney } from '../lib/num';
 import { quoteNo } from '../lib/quoteRules';
 import { SuggestInput } from './SuggestInput';
+import { MaterialPicker } from './MaterialPicker';
+import type { Material } from '../lib/materials';
 import { DateInput } from './DateInput';
 import { listCard, rowCls, theadCls, useWide } from './ListUI';
 import {
@@ -97,7 +99,7 @@ export const PurchasesPanel: React.FC<{
     return c;
   }, [scoped, today]);
 
-  const match = (o: PurchaseOrder) => !dq.trim() || foldTr(`${o.supplierName} ${o.customerName || ''} ${o.orderNo || ''} ${o.note || ''} ${o.items.map(i => i.name).join(' ')}`).includes(foldTr(dq));
+  const match = (o: PurchaseOrder) => !dq.trim() || foldTr(`${o.supplierName} ${o.customerName || ''} ${o.orderNo || ''} ${o.note || ''} ${o.items.map(i => `${i.code || ""} ${i.name}`).join(' ')}`).includes(foldTr(dq));
   const done = orders.filter(o => o.status === 'geldi').filter(match).sort((a, b) => (b.deliveredAt || '').localeCompare(a.deliveredAt || ''));
   const cancelled = orders.filter(o => o.status === 'iptal').filter(match);
   const grouped = LANES.map(l => ({
@@ -352,9 +354,9 @@ const SimpleList: React.FC<{ items: PurchaseOrder[]; empty: string; onOpen: (id:
 
 /* ---------- pencere kabuğu ---------- */
 
-const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode }> = ({ title, sub, onClose, children, footer }) => (
+const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, footer, wide }) => (
   <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-5xl' : 'sm:max-w-2xl'} rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="bg-gradient-to-br from-[#0b2a4c] to-[#15457a] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0">
         <span className="w-10 h-10 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
         <div className="min-w-0 flex-1">
@@ -390,6 +392,33 @@ const DueChips: React.FC<{ base: string; value: string; onPick: (v: string) => v
   </div>
 );
 
+/**
+ * Kalemin kod / ad kutusu: yazdıkça Malzemeler'de arar (yalnız bizim liste, firma listeleri değil);
+ * seçilince kod, ad ve birim gelir. Listede olmayan ürün yine elle yazılabilir.
+ */
+const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<PoItem>) => void; className?: string }> = ({ field, i, set, className = '' }) => {
+  // Ad kutusu: yazılmışsa tam ad birkaç satıra sarılarak görünür; dokununca arama kutusu açılır
+  const [edit, setEdit] = useState(() => !i.name.trim());
+  if (field === 'name' && !edit && i.name.trim()) {
+    return (
+      <button type="button" onClick={() => setEdit(true)} title="Değiştirmek için dokunun"
+        className={`min-w-0 w-full min-h-8 px-2 py-1 rounded-lg border text-left text-[13px] leading-snug text-[#0B2343] whitespace-normal break-words hover:bg-[#F5F9FD] ${i.code ? 'border-[#00B49A]/35' : 'border-slate-200'} ${className}`}>
+        {i.name}
+      </button>
+    );
+  }
+  return (
+    <div className={`min-w-0 ${className}`} onBlur={() => field === 'name' && window.setTimeout(() => setEdit(false), 200)}>
+      <MaterialPicker field={field} ownOnly autoFocus={field === 'name' && edit}
+        value={field === 'code' ? i.code || '' : i.name}
+        placeholder={field === 'code' ? 'Kod' : 'Malzeme adı ya da kod'}
+        inputClassName={`w-full h-8 px-2 rounded-lg border text-[13px] min-w-0 ${field === 'code' ? 'font-semibold text-[#173F73]' : ''} ${i.code ? 'border-[#00B49A]/35' : 'border-slate-200'}`}
+        onChange={t => set(field === 'code' ? { code: t } : { name: t })}
+        onPick={(m: Material) => { set({ code: m.code, name: m.name, unit: m.unit || i.unit }); setEdit(false); }} />
+    </div>
+  );
+};
+
 /** Kalem tablosu (form ve detay ortak) */
 const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; receive?: boolean; readOnly?: boolean; gotLabel?: string }> = ({ items, onChange, receive, readOnly, gotLabel = 'Gelen' }) => {
   const set = (id: string, p: Partial<PoItem>) => onChange(items.map(i => (i.id === id ? { ...i, ...p } : i)));
@@ -402,8 +431,8 @@ const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; 
       {items.map(i => (
         <div key={i.id} className="grid grid-cols-[1fr_64px_64px_28px] sm:grid-cols-[1fr_80px_72px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#EEF3F9] items-center">
           {receive || readOnly
-            ? <span className="text-[13px] text-slate-800 truncate" title={i.name}>{i.code ? <span className="text-slate-500">{i.code} · </span> : null}{i.name}</span>
-            : <input value={i.name} onChange={e => set(i.id, { name: e.target.value })} placeholder="Ürün adı" className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] min-w-0" />}
+            ? <span className="min-w-0 text-[13px] leading-snug text-slate-800 break-words">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}</span>
+            : <MatCell field="name" i={i} set={p => set(i.id, p)} />}
           {receive
             ? <input inputMode="decimal" value={String(i.received || 0)} disabled={readOnly} onChange={e => set(i.id, { received: Math.min(i.qty, parseNum(e.target.value)) })}
                 className={`h-8 px-2 rounded-lg border text-[13px] text-right tabular-nums min-w-0 ${i.received >= i.qty ? 'border-[#00B49A]/40 bg-[#E6F7F4] text-[#008F79] font-bold' : 'border-slate-200'}`} />
@@ -610,7 +639,7 @@ const OrderForm: React.FC<{
 
   const listId = 'po-suppliers';
   return (
-    <Shell title="Sipariş gir" sub="Teklifin kalemlerini tedarikçilere dağıtın; her tedarikçi ayrı sipariş olur." onClose={onClose}
+    <Shell wide title="Sipariş gir" sub="Teklifin kalemlerini tedarikçilere dağıtın; her tedarikçi ayrı sipariş olur." onClose={onClose}
       footer={<>
         {err && <div className="mb-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
         <button type="button" onClick={save} disabled={!!busy} className="w-full h-11 rounded-xl bg-[#006DBB] hover:bg-[#173F73] text-white font-bold inline-flex items-center justify-center gap-2 disabled:opacity-50">
@@ -665,23 +694,27 @@ const OrderForm: React.FC<{
         {items.length > 0 && <p className="text-[11px] text-slate-500 mb-2">Kalemleri işaretleyip tedarikçi atayın ya da her satırda tedarikçiyi ayrı yazın. Aynı tedarikçinin kalemleri tek sipariş olur.</p>}
         <div className="rounded-2xl border border-[#E2EAF3] overflow-hidden">
           {items.length > 0 && (
-            <div className="hidden sm:grid grid-cols-[24px_1fr_64px_60px_170px_28px] gap-1.5 px-2.5 py-2 bg-[#f2f6fc] text-[11px] font-bold text-[#173F73] items-center">
+            <div className="hidden sm:grid grid-cols-[24px_120px_1fr_64px_60px_170px_28px] gap-1.5 px-2.5 py-2 bg-[#f2f6fc] text-[11px] font-bold text-[#173F73] items-center">
               <input type="checkbox" checked={picked.length === items.length} onChange={e => setItems(l => l.map(i => ({ ...i, pick: e.target.checked })))} aria-label="Tümünü seç" />
-              <span>Ürün</span><span className="text-right">Adet</span><span>Birim</span><span>Tedarikçi</span><span />
+              <span>Kod</span><span>Malzeme (Malzemeler'den)</span><span className="text-right">Adet</span><span>Birim</span><span>Tedarikçi</span><span />
             </div>
           )}
           {items.map(i => (
-            <div key={i.id} className={`grid grid-cols-[24px_1fr_64px_28px] sm:grid-cols-[24px_1fr_64px_60px_170px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#EEF3F9] first:border-t-0 sm:first:border-t items-center ${i.pick ? 'bg-[#F5F9FD]' : ''}`}>
+            <div key={i.id} className={`grid grid-cols-[24px_1fr_64px_28px] sm:grid-cols-[24px_120px_1fr_64px_60px_170px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#EEF3F9] first:border-t-0 sm:first:border-t items-center ${i.pick ? 'bg-[#F5F9FD]' : ''}`}>
               <input type="checkbox" checked={i.pick} onChange={e => setItem(i.id, { pick: e.target.checked })} aria-label="Seç" />
-              <input value={i.name} onChange={e => setItem(i.id, { name: e.target.value })} placeholder="Ürün adı" className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] min-w-0" />
+              <MatCell className="hidden sm:block" field="code" i={i} set={p => setItem(i.id, p)} />
+              <MatCell field="name" i={i} set={p => setItem(i.id, p)} />
               <input inputMode="decimal" value={i.qty ? String(i.qty) : ''} onChange={e => setItem(i.id, { qty: parseNum(e.target.value) })} className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] text-right tabular-nums min-w-0" />
               <input value={i.unit} onChange={e => setItem(i.id, { unit: e.target.value })} className="hidden sm:block h-8 px-2 rounded-lg border border-slate-200 text-[12px] min-w-0" />
               <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
                 className={`hidden sm:block h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-[#006DBB]/30 bg-[#EAF5FC] text-[#0B2343] font-semibold' : 'border-amber-300 bg-amber-50'}`} />
               <button type="button" title="Kaldır" onClick={() => setItems(l => l.filter(x => x.id !== i.id))} className="w-7 h-7 rounded-lg text-slate-400 hover:text-rose-600 flex items-center justify-center"><X className="w-4 h-4" /></button>
-              {/* Telefonda tedarikçi satırın altında */}
-              <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
-                className={`sm:hidden col-start-2 col-span-2 h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-[#006DBB]/30 bg-[#EAF5FC] font-semibold' : 'border-amber-300 bg-amber-50'}`} />
+              {/* Telefonda kod ve tedarikçi satırın altında */}
+              <div className="sm:hidden col-start-2 col-span-2 grid grid-cols-[100px_1fr] gap-1.5">
+                <MatCell field="code" i={i} set={p => setItem(i.id, p)} />
+                <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
+                  className={`h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-[#006DBB]/30 bg-[#EAF5FC] font-semibold' : 'border-amber-300 bg-amber-50'}`} />
+              </div>
             </div>
           ))}
           <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: bulk.trim(), pick: false }])}
