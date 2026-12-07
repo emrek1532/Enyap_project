@@ -4,6 +4,8 @@
  * (değişen tek kayıt getirilir). Günlük eşitlemeye (db.ts) girmez.
  */
 import { supabase } from './supabase';
+import { foldTr } from './materials';
+import type { Quote } from '../types';
 
 export type PoStatus = 'acik' | 'kismi' | 'geldi' | 'iptal';
 export type PoCurrency = 'TRY' | 'USD' | 'EUR';
@@ -11,7 +13,16 @@ export type PoCurrency = 'TRY' | 'USD' | 'EUR';
 export interface PoItem { id: string; name: string; code?: string; qty: number; unit: string; received: number }
 /** Maliyet kalemi (ürün bedeli, nakliye, gümrük …); her kalemin kendi para birimi */
 export interface PoCost { id: string; label: string; amount: number; currency: PoCurrency }
-export const COST_LABELS = ['Ürün bedeli', 'Nakliye', 'Gümrük', 'Montaj', 'Diğer'];
+export const COST_LABELS = ['Ürün bedeli', 'Nakliye'];
+/** Takip notu: "Aradım, cuma çıkacak dedi" */
+export interface FollowNote { at: string; by?: string; text: string }
+/** Teslim alma bilgisi */
+export type ReceiptIssue = 'yok' | 'eksik' | 'hasarli';
+export interface Receipt { by?: string | null; at: string; waybillNo?: string; issue?: ReceiptIssue; issueNote?: string }
+/** Belge: sipariş formu, proforma, irsaliye, fatura, diğer */
+export type PoFileKind = 'siparis' | 'proforma' | 'irsaliye' | 'fatura' | 'diger';
+export const FILE_KINDS: [PoFileKind, string][] = [['siparis', 'Sipariş formu'], ['proforma', 'Proforma'], ['irsaliye', 'İrsaliye'], ['fatura', 'Fatura'], ['diger', 'Diğer']];
+export interface PoFile { path: string; name: string; type: string; size: number; kind: PoFileKind; at?: string }
 export interface DueChange { from: string | null; to: string | null; reason?: string; at: string; by?: string }
 
 export interface PurchaseOrder {
@@ -36,6 +47,16 @@ export interface PurchaseOrder {
   orderedBy?: string | null;
   createdBy?: string | null;
   deliveredAt?: string | null;
+  /** Tedarikçi siparişi ve termini teyit etti */
+  confirmedAt?: string | null;
+  /** Tedarikçi sevk etti (yolda) */
+  shippedAt?: string | null;
+  receipt?: Receipt | null;
+  invoiceNo?: string;
+  invoiceDate?: string | null;
+  mikroDone: boolean;
+  followLog: FollowNote[];
+  files: PoFile[];
   deletedAt?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -47,7 +68,9 @@ const fromRow = (r: Row): PurchaseOrder => ({
   orderNo: r.order_no ?? undefined, items: r.items || [], amount: r.amount == null ? null : Number(r.amount),
   currency: r.currency || 'TRY', shipDirect: !!r.ship_direct, costs: r.costs || [], orderDate: r.order_date, dueDate: r.due_date, dueHistory: r.due_history || [],
   status: r.status, note: r.note ?? undefined, assignedTo: r.assigned_to, orderedBy: r.ordered_by, createdBy: r.created_by,
-  deliveredAt: r.delivered_at, deletedAt: r.deleted_at ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
+  deliveredAt: r.delivered_at, confirmedAt: r.confirmed_at ?? null, shippedAt: r.shipped_at ?? null, receipt: r.receipt ?? null,
+  invoiceNo: r.invoice_no ?? undefined, invoiceDate: r.invoice_date ?? null, mikroDone: !!r.mikro_done, followLog: r.follow_log || [], files: r.files || [],
+  deletedAt: r.deleted_at ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
@@ -73,7 +96,8 @@ export async function fetchPurchaseAssignees(): Promise<PoPerson[]> {
 
 export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'shipDirect' | 'costs' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo' | 'orderedBy'>;
 
-const toRow = (p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>>): Row => {
+type PoPatch = Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory' | 'confirmedAt' | 'shippedAt' | 'receipt' | 'invoiceNo' | 'invoiceDate' | 'mikroDone' | 'followLog' | 'files'>>;
+const toRow = (p: PoPatch): Row => {
   const r: Row = {};
   if (p.supplierName !== undefined) r.supplier_name = p.supplierName.trim();
   if (p.customerName !== undefined) r.customer_name = p.customerName?.trim() || null;
@@ -91,14 +115,22 @@ const toRow = (p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>
   if (p.orderedBy !== undefined) r.ordered_by = p.orderedBy || null;
   if (p.status !== undefined) r.status = p.status;
   if (p.dueHistory !== undefined) r.due_history = p.dueHistory;
+  if (p.confirmedAt !== undefined) r.confirmed_at = p.confirmedAt;
+  if (p.shippedAt !== undefined) r.shipped_at = p.shippedAt;
+  if (p.receipt !== undefined) r.receipt = p.receipt;
+  if (p.invoiceNo !== undefined) r.invoice_no = p.invoiceNo?.trim() || null;
+  if (p.invoiceDate !== undefined) r.invoice_date = p.invoiceDate || null;
+  if (p.mikroDone !== undefined) r.mikro_done = p.mikroDone;
+  if (p.followLog !== undefined) r.follow_log = p.followLog;
+  if (p.files !== undefined) r.files = p.files;
   return r;
 };
 
-export async function createPurchase(p: PoInput): Promise<PurchaseOrder> {
+export async function createPurchase(p: PoInput & Pick<PoPatch, 'confirmedAt'>): Promise<PurchaseOrder> {
   return fromRow(must(await supabase.from('purchase_orders').insert(toRow(p)).select('*').single()));
 }
 
-export async function patchPurchase(id: string, p: Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory'>>): Promise<PurchaseOrder> {
+export async function patchPurchase(id: string, p: PoPatch): Promise<PurchaseOrder> {
   return fromRow(must(await supabase.from('purchase_orders').update(toRow(p)).eq('id', id).select('*').single()));
 }
 
@@ -124,21 +156,36 @@ export const daysLeft = (due?: string | null, today = todayIso()): number | null
 
 export const isOpenPo = (p: Pick<PurchaseOrder, 'status'>) => p.status === 'acik' || p.status === 'kismi';
 
-export type Lane = 'late' | 'today' | 'week' | 'later' | 'nodue';
+/** Liste grupları: gecikti/bugün termine göre; tedarikçi teyit etmediyse "Onay bekliyor"; sonra bu hafta / sonra */
+export type Lane = 'late' | 'today' | 'confirm' | 'week' | 'later';
 export const LANES: { key: Lane; label: string; hint: string }[] = [
   { key: 'late', label: 'Gecikti', hint: 'Termini geçti, gelmedi' },
   { key: 'today', label: 'Bugün', hint: 'Termini bugün' },
+  { key: 'confirm', label: 'Onay bekliyor', hint: 'Tedarikçi siparişi/termini teyit etmedi' },
   { key: 'week', label: 'Bu hafta', hint: '7 gün içinde' },
   { key: 'later', label: 'Sonra', hint: '7 günden sonra' },
-  { key: 'nodue', label: 'Termin yok', hint: 'Tedarikçiden termin alın' },
 ];
-export const laneOf = (p: Pick<PurchaseOrder, 'dueDate'>, today = todayIso()): Lane => {
+export const laneOf = (p: Pick<PurchaseOrder, 'dueDate' | 'confirmedAt'>, today = todayIso()): Lane => {
   const d = daysLeft(p.dueDate, today);
-  if (d == null) return 'nodue';
-  if (d < 0) return 'late';
+  if (d != null && d < 0) return 'late';
   if (d === 0) return 'today';
+  if (d == null || !p.confirmedAt) return 'confirm';
   if (d <= 7) return 'week';
   return 'later';
+};
+
+/** Aşama: Onay bekliyor → Onaylandı → Yolda → Teslim alındı (fatura bekliyor) → Tamamlandı */
+export type Stage = 'onay' | 'onaylandi' | 'yolda' | 'fatura' | 'tamam' | 'iptal';
+export const STAGES: { key: Exclude<Stage, 'iptal'>; label: string }[] = [
+  { key: 'onay', label: 'Onay bekliyor' }, { key: 'onaylandi', label: 'Onaylandı' }, { key: 'yolda', label: 'Yolda' },
+  { key: 'fatura', label: 'Teslim alındı' }, { key: 'tamam', label: 'Faturalandı' },
+];
+export const stageOf = (p: Pick<PurchaseOrder, 'status' | 'confirmedAt' | 'shippedAt' | 'invoiceNo'>): Stage => {
+  if (p.status === 'iptal') return 'iptal';
+  if (p.status === 'geldi') return p.invoiceNo ? 'tamam' : 'fatura';
+  if (p.shippedAt) return 'yolda';
+  if (p.confirmedAt) return 'onaylandi';
+  return 'onay';
 };
 
 /** Teslim oranı (kalem adetlerinden; kalem yoksa durumdan) */
@@ -162,4 +209,70 @@ export const costTotals = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency
   if (p.costs.length) p.costs.forEach(c => { t[c.currency] = (t[c.currency] || 0) + (c.amount || 0); });
   else if (p.amount) t[p.currency] = p.amount;
   return t;
+};
+
+/* ---- Tedarikçi kartları ---- */
+
+export interface PoSupplier { id: string; name: string; phone?: string; contact?: string; email?: string; note?: string }
+/** Tedarikçi adı eşleştirme: büyük/küçük harf, Türkçe harf, şirket ekleri (A.Ş., Ltd. Şti., San. Tic.) önemsiz */
+export const supplierKey = (s: string) => foldTr(s).replace(/[.,]/g, ' ')
+  .replace(/\b(a ?s|ltd|sti|san|tic|ve|limited|sirketi|anonim|insaat|muh|paz|dis)\b/g, ' ').replace(/\s+/g, ' ').trim();
+
+export async function fetchPoSuppliers(): Promise<PoSupplier[]> {
+  const data = must(await supabase.from('po_suppliers').select('id,name,phone,contact,email,note').order('name').limit(1000));
+  return ((data || []) as Row[]).map(r => ({ id: r.id, name: r.name, phone: r.phone ?? undefined, contact: r.contact ?? undefined, email: r.email ?? undefined, note: r.note ?? undefined }));
+}
+/** Yeni tedarikçiyi listeye ekler (varsa dokunmaz) */
+export async function ensurePoSupplier(name: string): Promise<void> {
+  const n = name.trim();
+  if (!n) return;
+  // Aynı ad (büyük/küçük harf farkıyla) varsa benzersizlik kuralı reddeder; hata önemsiz
+  await supabase.from('po_suppliers').insert({ name: n }).then(() => undefined, () => undefined);
+}
+export async function savePoSupplier(s: PoSupplier): Promise<PoSupplier> {
+  const row = { name: s.name.trim(), phone: s.phone?.trim() || null, contact: s.contact?.trim() || null, email: s.email?.trim() || null, note: s.note?.trim() || null, updated_at: new Date().toISOString() };
+  const r = must(await (s.id ? supabase.from('po_suppliers').update(row).eq('id', s.id) : supabase.from('po_suppliers').insert(row)).select('id,name,phone,contact,email,note').single()) as Row;
+  return { id: r.id, name: r.name, phone: r.phone ?? undefined, contact: r.contact ?? undefined, email: r.email ?? undefined, note: r.note ?? undefined };
+}
+
+/* ---- Belgeler (gizli 'purchases' kovası; yalnız sipariş açılınca) ---- */
+
+export async function uploadPoFile(orderId: string, f: File, kind: PoFileKind): Promise<PoFile> {
+  let body: Blob = f, type = f.type || 'application/octet-stream', name = f.name || 'belge';
+  if (type.startsWith('image/')) {
+    const { imageToDataUrl } = await import('./requestRead');
+    body = await (await fetch(await imageToDataUrl(f, 1600))).blob();
+    type = 'image/jpeg';
+    name = name.replace(/\.[^.]+$/, '') + '.jpg';
+  }
+  const safe = name.normalize('NFKD').replace(/[^\w.-]+/g, '_').slice(-60);
+  const path = `${orderId}/${Date.now()}-${safe}`;
+  must(await supabase.storage.from('purchases').upload(path, body, { contentType: type, upsert: false }));
+  return { path, name, type, size: body.size, kind, at: new Date().toISOString() };
+}
+export async function poFileUrl(path: string): Promise<string> {
+  return must(await supabase.storage.from('purchases').createSignedUrl(path, 3600)).signedUrl;
+}
+
+/* ---- Satış karşılığı (bağlı teklifin kalem fiyatlarından, KDV hariç) ---- */
+
+type RatesLike = { USD: number; EUR: number };
+/** Siparişteki kalemlerin teklifteki satış tutarı (TL). Eşleşmeyen kalem sayılmaz; hiç eşleşme yoksa null */
+export function saleOf(p: Pick<PurchaseOrder, 'items'>, quote: Quote | undefined, r: RatesLike): { tl: number; matched: number } | null {
+  if (!quote) return null;
+  let tl = 0, matched = 0;
+  for (const it of p.items) {
+    const qi = quote.items.find(x => (it.code && x.code && foldTr(x.code) === foldTr(it.code)) || foldTr(x.productName || '') === foldTr(it.name));
+    if (!qi) continue;
+    const unit = (qi.unitPrice || 0) * (1 - (qi.discount || 0) / 100);
+    const cur = qi.currency || quote.currency || 'TRY';
+    tl += unit * (it.qty || 0) * (cur === 'USD' ? r.USD : cur === 'EUR' ? r.EUR : 1);
+    matched++;
+  }
+  return matched ? { tl, matched } : null;
+}
+/** Maliyet toplamı TL */
+export const costTl = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency'>, r: RatesLike) => {
+  const t = costTotals(p);
+  return (t.TRY || 0) + (t.USD || 0) * r.USD + (t.EUR || 0) * r.EUR;
 };
