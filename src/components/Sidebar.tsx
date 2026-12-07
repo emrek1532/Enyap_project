@@ -56,8 +56,8 @@ export const Sidebar: React.FC<{
       <nav className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-2 space-y-1">
         {item('home', 'Ana Sayfa', Home, onHome)}
         {([
-          { label: 'SATIŞ İŞLEMLERİ', ids: ['quotes', 'requests', 'materials', 'customers'] },
           { label: 'SATIN ALMA', ids: ['purchases'] },
+          { label: 'SATIŞ İŞLEMLERİ', ids: ['quotes', 'requests', 'materials', 'customers'] },
           { label: 'FİNANS', ids: ['collections', 'expenses'] },
           { label: 'DİĞER', ids: ['notes', 'reports'] },
           { label: 'YÖNETİM', ids: ['admin'] },
