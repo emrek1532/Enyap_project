@@ -396,14 +396,28 @@ const DueChips: React.FC<{ base: string; value: string; onPick: (v: string) => v
  * Kalemin kod / ad kutusu: yazdıkça Malzemeler'de arar (yalnız bizim liste, firma listeleri değil);
  * seçilince kod, ad ve birim gelir. Listede olmayan ürün yine elle yazılabilir.
  */
-const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<PoItem>) => void; className?: string }> = ({ field, i, set, className = '' }) => (
-  <MaterialPicker field={field} ownOnly className={`min-w-0 ${className}`}
-    value={field === 'code' ? i.code || '' : i.name}
-    placeholder={field === 'code' ? 'Kod' : 'Malzeme adı ya da kod'}
-    inputClassName={`w-full h-8 px-2 rounded-lg border text-[13px] min-w-0 ${field === 'code' ? 'font-semibold text-[#173F73]' : ''} ${i.code ? 'border-[#00B49A]/35' : 'border-slate-200'}`}
-    onChange={t => set(field === 'code' ? { code: t } : { name: t })}
-    onPick={(m: Material) => set({ code: m.code, name: m.name, unit: m.unit || i.unit })} />
-);
+const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<PoItem>) => void; className?: string }> = ({ field, i, set, className = '' }) => {
+  // Ad kutusu: yazılmışsa tam ad birkaç satıra sarılarak görünür; dokununca arama kutusu açılır
+  const [edit, setEdit] = useState(() => !i.name.trim());
+  if (field === 'name' && !edit && i.name.trim()) {
+    return (
+      <button type="button" onClick={() => setEdit(true)} title="Değiştirmek için dokunun"
+        className={`min-w-0 w-full min-h-8 px-2 py-1 rounded-lg border text-left text-[13px] leading-snug text-[#0B2343] whitespace-normal break-words hover:bg-[#F5F9FD] ${i.code ? 'border-[#00B49A]/35' : 'border-slate-200'} ${className}`}>
+        {i.name}
+      </button>
+    );
+  }
+  return (
+    <div className={`min-w-0 ${className}`} onBlur={() => field === 'name' && window.setTimeout(() => setEdit(false), 200)}>
+      <MaterialPicker field={field} ownOnly autoFocus={field === 'name' && edit}
+        value={field === 'code' ? i.code || '' : i.name}
+        placeholder={field === 'code' ? 'Kod' : 'Malzeme adı ya da kod'}
+        inputClassName={`w-full h-8 px-2 rounded-lg border text-[13px] min-w-0 ${field === 'code' ? 'font-semibold text-[#173F73]' : ''} ${i.code ? 'border-[#00B49A]/35' : 'border-slate-200'}`}
+        onChange={t => set(field === 'code' ? { code: t } : { name: t })}
+        onPick={(m: Material) => { set({ code: m.code, name: m.name, unit: m.unit || i.unit }); setEdit(false); }} />
+    </div>
+  );
+};
 
 /** Kalem tablosu (form ve detay ortak) */
 const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; receive?: boolean; readOnly?: boolean; gotLabel?: string }> = ({ items, onChange, receive, readOnly, gotLabel = 'Gelen' }) => {
@@ -417,7 +431,7 @@ const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; 
       {items.map(i => (
         <div key={i.id} className="grid grid-cols-[1fr_64px_64px_28px] sm:grid-cols-[1fr_80px_72px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#EEF3F9] items-center">
           {receive || readOnly
-            ? <span className="text-[13px] text-slate-800 truncate" title={i.name}>{i.code ? <span className="text-slate-500">{i.code} · </span> : null}{i.name}</span>
+            ? <span className="min-w-0 text-[13px] leading-snug text-slate-800 break-words">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}</span>
             : <MatCell field="name" i={i} set={p => set(i.id, p)} />}
           {receive
             ? <input inputMode="decimal" value={String(i.received || 0)} disabled={readOnly} onChange={e => set(i.id, { received: Math.min(i.qty, parseNum(e.target.value)) })}
