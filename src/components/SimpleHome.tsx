@@ -416,7 +416,7 @@ export const SimpleHome: React.FC<{
               ))}
             </TodoList>
           )}
-          {purchases && (
+          {purchases && purchases.some(isOpenPo) && (
             <PurchaseCard className="order-1 md:col-span-2 lg:col-span-1" orders={purchases} meId={meId}
               onOpen={id => onOpenPurchase?.(id)} onAll={() => onOpen('purchases')} />
           )}
@@ -648,7 +648,7 @@ const PO_TONE = {
   today: { tile: 'bg-[#FFF4E0] text-[#B45309]', chip: 'bg-[#FFF4E0] text-[#B45309]' },
   week: { tile: 'bg-[#F1F6FC] text-[#006DBB]', chip: 'bg-[#F1F6FC] text-[#006DBB]' },
   later: { tile: 'bg-slate-50 text-slate-600', chip: 'bg-slate-100 text-slate-600' },
-  nodue: { tile: 'bg-slate-50 text-slate-600', chip: 'bg-slate-100 text-slate-500' },
+  confirm: { tile: 'bg-indigo-50 text-indigo-700', chip: 'bg-indigo-50 text-indigo-700' },
 };
 const poLeft = (d: number | null) => d == null ? 'Termin yok' : d < 0 ? `${-d} gün gecikti` : d === 0 ? 'Bugün' : d === 1 ? 'Yarın' : `${d} gün kaldı`;
 const PurchaseCard: React.FC<{ className?: string; orders: PurchaseOrder[]; meId?: string; onOpen: (id: string) => void; onAll: () => void }> = ({ className = '', orders, meId, onOpen, onAll }) => {
