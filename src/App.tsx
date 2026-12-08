@@ -78,6 +78,7 @@ const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.Report
 const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
 const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
 const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
+const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
@@ -153,7 +154,7 @@ function Gate({ session }: { session: Session }) {
 }
 
 // Üstteki "Menü" sırası
-const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'notes', 'reports', 'admin'];
+const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'notes', 'reports', 'admin'];
 const MENU_TITLE: Partial<Record<ActiveTab, string>> = { collections: 'Tahsilat', expenses: 'Harcama' };
 
 // Kayıt türü → yetki bölümü (müşteriler ve hareketler tüm aktif kullanıcılara açık)
@@ -179,6 +180,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       case 'reports': return can(profile, 'reports');
       case 'materials': return can(profile, 'materials') || can(profile, 'suppliers');
       case 'admin': return profile.isAdmin;
+      case 'posuppliers': return can(profile, 'purchases');
       default: return can(profile, tab as Module);
     }
   };
@@ -1083,6 +1085,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
             openId={openPurchaseId}
             onOpenedId={() => setOpenPurchaseId(null)}
+            newRequest={newRequest}
+          />
+        )}
+
+        {activeTab === 'posuppliers' && (
+          <PoSuppliersPanel
+            orders={purchases}
+            canEdit={can(profile, 'purchases', 'edit')}
+            onOpenOrder={id => { setActiveTab('purchases'); setOpenPurchaseId(id); }}
             newRequest={newRequest}
           />
         )}
