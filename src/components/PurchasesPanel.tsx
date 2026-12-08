@@ -179,7 +179,7 @@ export const PurchasesPanel: React.FC<{
               <div className="flex gap-2 overflow-x-auto no-scrollbar">
                 {scorecard.map(s => (
                   <div key={s.name} className="shrink-0 min-w-[150px] rounded-2xl border border-[#E2EAF3] px-3 py-2">
-                    <div className="text-[13px] font-semibold text-slate-800 truncate max-w-[180px]">{s.name}</div>
+                    <div className="text-[13px] font-semibold text-slate-800 break-words leading-snug">{s.name}</div>
                     {s.n >= 3 ? (
                       <div className="flex items-baseline gap-1.5">
                         <span className={`text-lg font-semibold tabular-nums ${s.rate >= 0.8 ? 'text-emerald-700' : s.rate >= 0.5 ? 'text-amber-600' : 'text-rose-600'}`}>%{Math.round(s.rate * 100)}</span>
@@ -296,8 +296,8 @@ const OrderList: React.FC<{ groups: Group[]; today: string; names: Map<string, s
                   <div className="text-[11.5px] text-slate-400 mt-1">{fmt(o.dueDate)}{o.dueHistory.length ? ` · ${o.dueHistory.length}× ertelendi` : ''}</div>
                 </td>
                 <td className="py-3 px-3 max-w-[380px]">
-                  <div className="flex items-center gap-1.5 min-w-0"><span className="font-semibold text-slate-800 truncate">{o.supplierName}</span><ShipTag o={o} /></div>
-                  <div className="text-[12.5px] text-slate-500 truncate">{sub(o)}</div>
+                  <div className="flex items-center gap-1.5 min-w-0"><span className="font-semibold text-slate-800 break-words leading-snug">{o.supplierName}</span><ShipTag o={o} /></div>
+                  <div className="text-[12.5px] text-slate-500 break-words leading-snug">{sub(o)}</div>
                 </td>
                 <td className="py-3 px-3 whitespace-nowrap"><StageTag o={o} />{o.status === 'kismi' && <div className="text-[11.5px] text-amber-600 mt-1">Kısmen geldi</div>}</td>
                 <td className="py-3 px-3"><Progress o={o} /></td>
@@ -313,10 +313,10 @@ const OrderList: React.FC<{ groups: Group[]; today: string; names: Map<string, s
             <div key={o.id} role="button" tabIndex={0} onClick={() => onOpen(o.id)} className="mx-2 px-2.5 py-2.5 flex items-center gap-3 rounded-xl active:bg-[#F5F8FC]">
               <span className="flex-1 min-w-0">
                 <span className="flex items-center gap-1.5">
-                  <span className="font-semibold text-slate-800 truncate">{o.supplierName}</span>
+                  <span className="font-semibold text-slate-800 break-words leading-snug">{o.supplierName}</span>
                   <ShipTag o={o} />
                 </span>
-                <span className="block text-[12.5px] text-slate-500 truncate">{sub(o)}</span>
+                <span className="block text-[12.5px] text-slate-500 break-words leading-snug">{sub(o)}</span>
                 <span className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                   <DuePill o={o} today={today} />
                   <StageTag o={o} />
@@ -349,8 +349,8 @@ const SimpleList: React.FC<{ items: PurchaseOrder[]; empty: string; onOpen: (id:
       {items.slice(0, n).map(o => (
         <button key={o.id} type="button" onClick={() => onOpen(o.id)} className="w-full text-left px-4 py-3 flex items-center gap-3 hover:bg-[#F8FAFC]">
           <span className="flex-1 min-w-0">
-            <span className="block font-semibold text-slate-800 truncate">{o.supplierName}{o.customerName ? <span className="font-medium text-slate-600"> → {o.customerName}</span> : null}</span>
-            <span className="block text-xs text-slate-500 truncate">{sub(o)}{o.orderNo ? ` · No ${o.orderNo}` : ''}</span>
+            <span className="block font-semibold text-slate-800 break-words leading-snug">{o.supplierName}{o.customerName ? <span className="font-medium text-slate-600"> → {o.customerName}</span> : null}</span>
+            <span className="block text-xs text-slate-500 break-words leading-snug">{sub(o)}{o.orderNo ? ` · No ${o.orderNo}` : ''}</span>
           </span>
           {right?.(o)}
         </button>
@@ -369,7 +369,7 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
         <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0 flex-1">
           <h3 className="font-semibold text-[17px] text-slate-800 truncate">{title}</h3>
-          {sub && <p className="text-[12.5px] text-slate-500 truncate">{sub}</p>}
+          {sub && <p className="text-[12.5px] text-slate-500 break-words leading-snug">{sub}</p>}
         </div>
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>
       </div>
@@ -564,7 +564,7 @@ const SupplierInput: React.FC<{ value: string; onChange: (v: string) => void; li
   return (
     <SuggestInput<SupOption> value={value} onChange={onChange} onPick={s => onChange(s.name)} suggestions={sugg} getKey={s => s.name} minChars={0}
       placeholder={placeholder} inputClassName={className} className={wrap}
-      renderItem={s => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{s.name}</span><span className="text-xs text-slate-400 shrink-0">{s.sub}</span></span>} />
+      renderItem={s => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 break-words leading-snug">{s.name}</span><span className="text-xs text-slate-400 shrink-0">{s.sub}</span></span>} />
   );
 };
 type SupOption = { name: string; sub: string };
@@ -714,7 +714,7 @@ const OrderForm: React.FC<{
               : <SuggestInput<Customer> value={customer} onChange={v => { setCustomer(v); resetPick(); }} onPick={c => { setCustomer(c.name); resetPick(); }} suggestions={custSuggest} getKey={c => c.id} minChars={0}
                   header={!customer.trim() && custSuggest.length ? <div className="px-2.5 py-1.5 text-[11.5px] text-slate-400 bg-[#F8FAFC] border-b border-slate-100">Onaylı teklifi olan müşteriler</div> : undefined}
                   placeholder="Müşteri adı yazın ya da listeden seçin" inputClassName={inp} autoFocus
-                  renderItem={c => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{c.name}</span><span className="text-xs text-slate-500">{c.city}</span></span>} />}
+                  renderItem={c => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 break-words leading-snug">{c.name}</span><span className="text-xs text-slate-500">{c.city}</span></span>} />}
           </div>
           <button type="button" onClick={() => { setStock(v => !v); resetPick(); }} aria-pressed={stock}
             className={`h-10 px-3.5 rounded-xl border text-[13px] font-semibold whitespace-nowrap ${stock ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#E3E9F1] text-slate-500'}`}>Stok için</button>
@@ -1101,7 +1101,7 @@ const OrderDetail: React.FC<{
             {siblings.map(x => (
               <button key={x.id} type="button" onClick={() => onOpenOrder(x.id)} className="w-full text-left px-3 py-2 flex items-center gap-2 hover:bg-[#F8FAFC]">
                 <Truck className="w-3.5 h-3.5 text-sky-700 shrink-0" />
-                <span className="font-semibold text-slate-800 truncate">{x.supplierName}</span>
+                <span className="font-semibold text-slate-800 break-words leading-snug">{x.supplierName}</span>
                 <span className="text-xs text-slate-500 truncate flex-1">{x.items.length} kalem · termin {fmt(x.dueDate)}</span>
                 <StageTag o={x} />
               </button>
@@ -1181,7 +1181,7 @@ const SupplierCard: React.FC<{ name: string; card?: PoSupplier; canEdit: boolean
     <div className="rounded-2xl border border-[#E2EAF3] p-3 flex flex-wrap items-center gap-2">
       <span className="w-10 h-10 rounded-xl bg-[#EAF5FC] text-sky-700 flex items-center justify-center shrink-0"><Truck className="w-5 h-5" /></span>
       <span className="flex-1 min-w-[140px]">
-        <span className="block font-semibold text-slate-800 truncate">{card?.name || name}</span>
+        <span className="block font-semibold text-slate-800 break-words leading-snug">{card?.name || name}</span>
         <span className="block text-xs text-slate-500 truncate">{[card?.contact, card?.phone].filter(Boolean).join(' · ') || 'Telefon girilmedi'}</span>
       </span>
       {ph && <a href={`tel:+${ph}`} className="h-10 w-10 rounded-xl border border-slate-200 flex items-center justify-center text-sky-700" aria-label="Ara"><Phone className="w-4 h-4" /></a>}
@@ -1309,7 +1309,7 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
                 <button key={r.key} type="button" onClick={() => setEdit({ row: r, s: r.card || { id: '', name: r.name } })}
                   className="w-full text-left px-4 lg:px-5 py-3 border-b border-[#F1F4F8] last:border-0 hover:bg-[#F8FAFC] grid grid-cols-[1fr_auto] lg:grid-cols-[1.6fr_1.2fr_110px_110px_150px_110px] gap-x-3 gap-y-0.5 items-center">
                   <span className="min-w-0">
-                    <span className="block font-semibold text-slate-800 truncate">{r.name}</span>
+                    <span className="block font-semibold text-slate-800 break-words leading-snug">{r.name}</span>
                     <span className="lg:hidden block text-[12px] text-slate-500 truncate">{[r.card?.contact, r.card?.phone].filter(Boolean).join(' · ') || (r.card ? 'Telefon yok' : 'Kart yok')}</span>
                   </span>
                   <span className="hidden lg:block text-[13px] text-slate-500 truncate">{[r.card?.contact, r.card?.phone].filter(Boolean).join(' · ') || <span className="text-slate-300">—</span>}</span>
@@ -1371,7 +1371,7 @@ const SupplierEditor: React.FC<{ init: PoSupplier; canEdit: boolean; orders: Pur
             {orders.map(o => (
               <button key={o.id} type="button" onClick={() => onOpenOrder(o.id)} className="w-full text-left px-3 py-2 border-b border-[#F1F4F8] last:border-0 flex items-center gap-2 hover:bg-[#F8FAFC]">
                 <span className="text-[12.5px] text-slate-400 w-20 shrink-0">{fmt(o.orderDate)}</span>
-                <span className="flex-1 min-w-0 truncate text-[13px] text-slate-700">{o.customerName || 'Stok'} <span className="text-slate-400">· {o.items.length} kalem</span></span>
+                <span className="flex-1 min-w-0 break-words leading-snug text-[13px] text-slate-700">{o.customerName || 'Stok'} <span className="text-slate-400">· {o.items.length} kalem</span></span>
                 <StageTag o={o} />
               </button>
             ))}

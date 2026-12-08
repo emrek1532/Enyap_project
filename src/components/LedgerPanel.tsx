@@ -772,7 +772,7 @@ const LedgerForm: React.FC<{
                   inputClassName={inputCls}
                   renderItem={c => (
                     <span className="flex items-center justify-between gap-2 text-sm">
-                      <span className="font-semibold text-slate-800 truncate">{c.name}</span>
+                      <span className="font-semibold text-slate-800 break-words leading-snug">{c.name}</span>
                       <span className="text-xs text-slate-500 shrink-0">{c.city}</span>
                     </span>
                   )}
@@ -989,7 +989,7 @@ const MultiCollectionForm: React.FC<{
                 inputClassName={inputCls}
                 renderItem={cu => (
                   <span className="flex items-center justify-between gap-2 text-sm">
-                    <span className="font-semibold text-slate-800 truncate">{cu.name}</span>
+                    <span className="font-semibold text-slate-800 break-words leading-snug">{cu.name}</span>
                     <span className="text-xs text-slate-500 shrink-0">{cu.city}</span>
                   </span>
                 )}

@@ -725,7 +725,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                   <div className="space-y-1 max-h-40 overflow-y-auto">
                     {priceChanges.get(selectedQuote.id)!.map(c => (
                       <div key={c.code} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="min-w-0 truncate text-slate-700">{c.name}</span>
+                        <span className="min-w-0 break-words leading-snug text-slate-700">{c.name}</span>
                         <span className="shrink-0 tabular-nums text-slate-500">{c.old.toLocaleString('tr-TR')} → <b className="text-slate-900">{c.now.toLocaleString('tr-TR')}</b> <b className={c.pct > 0 ? 'text-rose-600' : 'text-emerald-600'}>{c.pct > 0 ? '+' : ''}%{Math.round(c.pct * 100)}</b></span>
                       </div>
                     ))}

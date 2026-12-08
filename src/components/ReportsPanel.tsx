@@ -332,7 +332,7 @@ const WaitingReasons: React.FC<{ rows: [string, { n: number; amt: number; list: 
                   return (
                     <li key={q.id}>
                       <button type="button" disabled={!onOpen} onClick={() => onOpen?.(q)} className="w-full text-left flex justify-between gap-2 px-2 py-1.5 hover:bg-slate-50 disabled:hover:bg-transparent">
-                        <span className="min-w-0 truncate"><b className="text-slate-800">{q.customerName}</b> <span className="text-slate-500">{q.quoteNumber} · {days} gün{splitReason(q.lostReason).note ? ` · ${splitReason(q.lostReason).note}` : ''}</span></span>
+                        <span className="min-w-0 break-words leading-snug"><b className="text-slate-800">{q.customerName}</b> <span className="text-slate-500">{q.quoteNumber} · {days} gün{splitReason(q.lostReason).note ? ` · ${splitReason(q.lostReason).note}` : ''}</span></span>
                         <span className="tabular-nums font-bold text-slate-800 whitespace-nowrap">{tl(amountOf(q))}</span>
                       </button>
                     </li>
@@ -1050,7 +1050,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
                     <li key={q.id}>
                       <button type="button" disabled={!onOpenQuote} onClick={() => onOpenQuote?.(q)}
                         className="w-full text-left flex justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[#F1F6FC] disabled:hover:bg-transparent">
-                        <span className="min-w-0 truncate"><b className="text-[#0B2343]">{q.customerName}</b> <span className="text-[#5E7491]">{q.quoteNumber}</span></span>
+                        <span className="min-w-0 break-words leading-snug"><b className="text-[#0B2343]">{q.customerName}</b> <span className="text-[#5E7491]">{q.quoteNumber}</span></span>
                         <span className="text-[#17365D] text-right">{note || '—'}</span>
                       </button>
                     </li>

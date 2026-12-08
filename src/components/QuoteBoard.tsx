@@ -65,7 +65,7 @@ export const QuoteBoard: React.FC<{
             <span className="tabular-nums text-[11px] font-bold text-brand-700">{quoteNo(q)}</span>
             <span className="text-[13px] font-black text-slate-900 tabular-nums whitespace-nowrap">{formatTl(netTry.get(q.id) || 0)}</span>
           </div>
-          <div className="mt-0.5 text-[13px] font-bold text-slate-900 leading-snug line-clamp-2">{q.customerName}</div>
+          <div className="mt-0.5 text-[13px] font-bold text-slate-900 leading-snug">{q.customerName}</div>
           <div className="text-[11px] text-slate-500">{q.city || '—'} · {new Date(q.createdAt).toLocaleDateString('tr-TR')}</div>
         </button>
         {isPassive(q) && <div className="mt-2"><span className="text-[11px] px-2 py-0.5 rounded-full font-bold border bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25">{(q.lostReason || '').split(' · ')[0]}</span></div>}
