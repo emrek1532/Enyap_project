@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
-import { AlarmClock, CheckCircle2, Copy, Factory, FileText, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Send, Trash2, Truck, X } from 'lucide-react';
+import { AlarmClock, CheckCircle2, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { useRates } from '../lib/rates';
 import type { Customer, Quote } from '../types';
 import { foldTr } from '../lib/materials';
@@ -60,7 +60,7 @@ const ShipTag: React.FC<{ o: Pick<PurchaseOrder, 'shipDirect'> }> = ({ o }) => (
   ? <span title="Fabrikadan müşteriye direkt sevk" className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md font-semibold whitespace-nowrap bg-violet-50 text-violet-600"><Factory className="w-3 h-3" />Direkt</span>
   : null);
 
-type View = 'open' | 'invoice' | 'done' | 'cancel';
+type View = 'open' | 'done' | 'cancel';
 
 /* ---------- ana ekran ---------- */
 
@@ -106,8 +106,7 @@ export const PurchasesPanel: React.FC<{
 
   const match = (o: PurchaseOrder) => !dq.trim() || foldTr(`${o.supplierName} ${o.customerName || ''} ${o.orderNo || ''} ${o.invoiceNo || ''} ${o.note || ''} ${o.items.map(i => `${i.code || ''} ${i.name}`).join(' ')}`).includes(foldTr(dq));
   const arrived = orders.filter(o => o.status === 'geldi');
-  const waitingInvoice = arrived.filter(o => !o.invoiceNo).filter(match).sort((a, b) => (a.deliveredAt || '').localeCompare(b.deliveredAt || ''));
-  const done = arrived.filter(o => o.invoiceNo).filter(match).sort((a, b) => (b.deliveredAt || '').localeCompare(a.deliveredAt || ''));
+  const done = arrived.filter(match).sort((a, b) => (b.deliveredAt || '').localeCompare(a.deliveredAt || ''));
   const cancelled = orders.filter(o => o.status === 'iptal').filter(match);
   const grouped = LANES.map(l => ({
     ...l,
@@ -131,7 +130,7 @@ export const PurchasesPanel: React.FC<{
 
   const detail = detailId ? orders.find(o => o.id === detailId) || null : null;
   const quickPatch = (o: PurchaseOrder, p: Parameters<typeof patchPurchase>[1]) => patchPurchase(o.id, p).then(onSaved).catch(e => alert((e as Error)?.message || 'Kaydedilemedi'));
-  const tabs: [View, string][] = [['open', `Açık (${open.length})`], ['invoice', `Fatura bekliyor (${arrived.filter(o => !o.invoiceNo).length})`], ['done', 'Tamamlanan'], ['cancel', 'İptal']];
+  const tabs: [View, string][] = [['open', `Açık (${open.length})`], ['done', 'Tamamlanan'], ['cancel', 'İptal']];
 
   return (
     <div className="space-y-4">
@@ -145,7 +144,7 @@ export const PurchasesPanel: React.FC<{
         </div>
         <div className="relative flex-1 min-w-0">
           <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Tedarikçi, müşteri, sipariş/fatura no, ürün kodu…"
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Tedarikçi, müşteri, ürün kodu…"
             className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#E3E9F1] bg-[#FAFBFD] text-sm focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-200" />
         </div>
         <div className="flex gap-2">
@@ -172,12 +171,6 @@ export const PurchasesPanel: React.FC<{
         )
       )}
 
-      {view === 'invoice' && (
-        <SimpleList items={waitingInvoice} empty="Faturası beklenen sipariş yok." onOpen={setDetailId}
-          right={o => <Tag cls="bg-amber-50 text-amber-800">{Math.max(0, -(daysLeft(o.deliveredAt?.slice(0, 10), today) || 0))} gündür</Tag>}
-          sub={o => `${o.shipDirect ? 'Müşteriye teslim' : 'Geldi'} ${fmt(o.deliveredAt)}${o.receipt?.waybillNo ? ` · irsaliye ${o.receipt.waybillNo}` : ''}`} />
-      )}
-
       {view === 'done' && (
         <>
           {scorecard.length > 0 && (
@@ -201,7 +194,7 @@ export const PurchasesPanel: React.FC<{
           )}
           <SimpleList items={done} empty="Tamamlanan sipariş yok." onOpen={setDetailId}
             right={o => { const d = deliveredLate(o); return d == null ? null : d >= 0 ? <Tag cls="bg-emerald-50 text-emerald-700">Zamanında</Tag> : <Tag cls="bg-rose-50 text-rose-700">{-d} gün geç</Tag>; }}
-            sub={o => `${o.shipDirect ? 'Müşteriye teslim' : 'Geldi'} ${fmt(o.deliveredAt)} · fatura ${o.invoiceNo}${o.mikroDone ? ' · Mikro ✓' : ''}`} />
+            sub={o => `${o.shipDirect ? 'Müşteriye teslim' : 'Geldi'} ${fmt(o.deliveredAt)}${o.receipt?.waybillNo ? ` · irsaliye ${o.receipt.waybillNo}` : ''}`} />
         </>
       )}
       {view === 'cancel' && <SimpleList items={cancelled} empty="İptal edilen sipariş yok." onOpen={setDetailId} sub={o => `Sipariş ${fmt(o.orderDate)}`} />}
@@ -246,11 +239,11 @@ const Progress: React.FC<{ o: PurchaseOrder }> = ({ o }) => {
 
 const STAGE_TONE: Record<Stage, string> = {
   onay: 'bg-violet-50 text-violet-600', onaylandi: 'bg-sky-50 text-sky-700', yolda: 'bg-teal-50 text-teal-700',
-  fatura: 'bg-amber-50 text-amber-700', tamam: 'bg-emerald-50 text-emerald-700', iptal: 'bg-slate-100 text-slate-500',
+  tamam: 'bg-emerald-50 text-emerald-700', iptal: 'bg-slate-100 text-slate-500',
 };
 const stageLabel = (o: PurchaseOrder) => {
   const st = stageOf(o);
-  if (st === 'fatura') return o.shipDirect ? 'Teslim edildi · fatura bekliyor' : 'Geldi · fatura bekliyor';
+  if (st === 'tamam') return o.shipDirect ? 'Teslim edildi' : 'Teslim alındı';
   if (st === 'iptal') return 'İptal';
   return STAGES.find(x => x.key === st)!.label;
 };
@@ -397,16 +390,6 @@ const parseNum = (s: string) => {
 };
 
 /** Termin kısayolları */
-const DueChips: React.FC<{ base: string; value: string; onPick: (v: string) => void }> = ({ base, value, onPick }) => (
-  <div className="flex flex-wrap gap-1.5 mt-1.5">
-    {[3, 7, 10, 15, 30].map(n => {
-      const v = addDays(base, n);
-      return <button key={n} type="button" onClick={() => onPick(v)}
-        className={`h-7 px-2.5 rounded-lg text-[12px] font-medium ${value === v ? 'bg-sky-100 text-sky-800' : 'bg-[#F3F6FA] text-slate-500 hover:bg-sky-50 hover:text-sky-700'}`}>+{n} gün</button>;
-    })}
-  </div>
-);
-
 /**
  * Kalemin kod / ad kutusu: yazdıkça Malzemeler'de arar (yalnız bizim liste, firma listeleri değil);
  * seçilince kod, ad ve birim gelir. Listede olmayan ürün yine elle yazılabilir.
@@ -536,10 +519,55 @@ const CostsEditor: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; 
 
 /** Formda kalem: hangi tedarikçiden alınacağı (kayıtta her tedarikçi ayrı sipariş olur) */
 type FormItem = PoItem & { supplier: string; pick: boolean };
-/** Tedarikçi bazında sipariş bilgisi */
-type SupGroup = { direct: boolean; due: string; orderNo: string; costs: PoCost[]; confirmed: boolean };
-const emptyGroup = (): SupGroup => ({ direct: false, due: '', orderNo: '', costs: [], confirmed: true });
+/** Tedarikçi bazında sipariş bilgisi: termin gün/hafta olarak girilir */
+type DueUnit = 'gun' | 'hafta';
+type SupGroup = { direct: boolean; n: string; unit: DueUnit; costs: PoCost[]; confirmed: boolean };
+const emptyGroup = (): SupGroup => ({ direct: false, n: '', unit: 'gun', costs: [], confirmed: true });
 const supKey = (s: string) => foldTr(s.trim());
+const spanDays = (n: string, unit: DueUnit) => { const x = Math.round(parseNum(n)); return x > 0 ? x * (unit === 'hafta' ? 7 : 1) : 0; };
+const DAY_NAMES = ['Pazar', 'Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi'];
+const dayName = (iso: string) => DAY_NAMES[new Date(`${iso}T12:00:00`).getDay()];
+
+/** Termin: kaç gün / kaç hafta (tarih hesaplanıp altında gösterilir) */
+const DueSpan: React.FC<{ base: string; n: string; unit: DueUnit; onChange: (n: string, unit: DueUnit) => void; hint?: string }> = ({ base, n, unit, onChange, hint = 'Boşsa "Onay bekliyor"' }) => {
+  const days = spanDays(n, unit);
+  return (
+    <div>
+      <div className="flex h-10 rounded-xl border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300">
+        <input inputMode="numeric" value={n} onChange={e => onChange(e.target.value.replace(/[^\d]/g, ''), unit)} placeholder="Kaç"
+          className="w-full min-w-0 px-3 text-sm tabular-nums outline-none" />
+        <div className="flex p-0.5 gap-0.5 bg-[#F8FAFC] border-l border-[#EEF2F7]">
+          {([['gun', 'gün'], ['hafta', 'hafta']] as const).map(([k, l]) => (
+            <button key={k} type="button" onClick={() => onChange(n, k)} aria-pressed={unit === k}
+              className={`px-2.5 rounded-lg text-[12.5px] font-semibold ${unit === k ? 'bg-white shadow-sm text-sky-700' : 'text-slate-400'}`}>{l}</button>
+          ))}
+        </div>
+      </div>
+      <div className="mt-1 text-[12px] text-slate-400 h-4">{days ? <>→ <b className="font-semibold text-slate-600">{fmt(addDays(base, days))}</b> {dayName(addDays(base, days))}</> : hint}</div>
+    </div>
+  );
+};
+/** Detayda termin girişi: gün/hafta → tarih (onay ve termin değişikliği için) */
+const DueSpanDate: React.FC<{ base: string; onChange: (iso: string) => void }> = ({ base, onChange }) => {
+  const [n, setN] = useState(''); const [unit, setUnit] = useState<DueUnit>('gun');
+  return <DueSpan base={base} n={n} unit={unit} hint="Kaç gün ya da hafta sonra?" onChange={(a, u) => { setN(a); setUnit(u); const d = spanDays(a, u); onChange(d ? addDays(base, d) : ''); }} />;
+};
+
+/** Tedarikçi kutusu: yazdıkça (ya da dokununca) tedarikçi listesi açılır; listede olmayan ad da yazılabilir */
+const SupplierInput: React.FC<{ value: string; onChange: (v: string) => void; list: SupOption[]; placeholder?: string; className: string; wrap?: string }> = ({ value, onChange, list, placeholder = 'Tedarikçi', className, wrap = '' }) => {
+  const sugg = useMemo(() => {
+    const f = foldTr(value.trim());
+    if (f && list.some(s => foldTr(s.name) === f)) return [];
+    const toks = f.split(/\s+/).filter(Boolean);
+    return list.filter(s => toks.every(t => foldTr(s.name).includes(t))).slice(0, 10);
+  }, [value, list]);
+  return (
+    <SuggestInput<SupOption> value={value} onChange={onChange} onPick={s => onChange(s.name)} suggestions={sugg} getKey={s => s.name} minChars={0}
+      placeholder={placeholder} inputClassName={className} className={wrap}
+      renderItem={s => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{s.name}</span><span className="text-xs text-slate-400 shrink-0">{s.sub}</span></span>} />
+  );
+};
+type SupOption = { name: string; sub: string };
 
 /** Kısa sevk seçimi (tedarikçi kutusunda) */
 const ShipToggle: React.FC<{ value: boolean; onChange: (v: boolean) => void }> = ({ value, onChange }) => (
@@ -561,6 +589,7 @@ const OrderForm: React.FC<{
   const [customer, setCustomer] = useState('');
   const [stock, setStock] = useState(false);
   const [quoteId, setQuoteId] = useState<string | null>(null);
+  const [noQuote, setNoQuote] = useState(false);
   const [items, setItems] = useState<FormItem[]>([]);
   const [skipped, setSkipped] = useState<FormItem[]>([]);
   const [bulk, setBulk] = useState('');
@@ -569,32 +598,39 @@ const OrderForm: React.FC<{
   const [by, setBy] = useState(meId);
   const [to, setTo] = useState(meId);
   const [note, setNote] = useState('');
-  const [moreOpen, setMoreOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
 
-  // Tedarikçi önerisi: tedarikçi listesi + daha önce sipariş verilenler (sıklığa göre; yazım farkları tek ad)
-  const suppliers = useMemo(() => {
-    const m = new Map<string, { name: string; n: number }>();
-    orders.forEach(o => { const k = supplierKey(o.supplierName); const x = m.get(k); m.set(k, { name: x?.name || o.supplierName.trim(), n: (x?.n || 0) + 1 }); });
-    cards.forEach(c => { const k = supplierKey(c.name); if (!m.has(k)) m.set(k, { name: c.name, n: 0 }); else m.get(k)!.name = c.name; });
-    return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'tr')).map(x => x.name);
+  // Tedarikçi önerisi: Tedarikçiler listesi + daha önce sipariş verilenler (sıklığa göre; yazım farkları tek ad)
+  const supOptions = useMemo<SupOption[]>(() => {
+    const m = new Map<string, { name: string; n: number; sub: string }>();
+    cards.forEach(c => m.set(supplierKey(c.name), { name: c.name, n: 0, sub: c.contact || c.phone || '' }));
+    orders.forEach(o => { const k = supplierKey(o.supplierName); const x = m.get(k); m.set(k, { name: x?.name || o.supplierName.trim(), n: (x?.n || 0) + 1, sub: x?.sub || '' }); });
+    return [...m.values()].sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, 'tr')).map(x => ({ name: x.name, sub: x.n ? `${x.n} sipariş` : x.sub }));
   }, [orders, cards]);
+  // Müşteri: boşken onaylı teklifi olanlar açılır, yazınca carilerde arar
+  const approvedCustomers = useMemo(() => {
+    const names = new Set(quotes.filter(x => x.status === 'onaylandi').map(x => x.customerName));
+    return customers.filter(c => names.has(c.name)).slice(0, 10);
+  }, [customers, quotes]);
   const custSuggest = useMemo(() => {
     const f = foldTr(customer.trim());
-    if (!f || customers.some(c => foldTr(c.name) === f)) return [];
+    if (!f) return approvedCustomers;
+    if (customers.some(c => foldTr(c.name) === f)) return [];
     const toks = f.split(/\s+/);
     return customers.filter(c => toks.every(t => foldTr(c.name).includes(t))).slice(0, 8);
-  }, [customers, customer]);
+  }, [customers, customer, approvedCustomers]);
   const cMatch = findCustomer(customers, customer);
   const custQuotes = useMemo(() => (cMatch && !stock
     ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || '')).slice(0, 8)
     : []), [quotes, cMatch, stock]);
+  const ready = stock || (!!customer.trim() && (!!quoteId || noQuote));
 
+  const resetPick = () => { setQuoteId(null); setNoQuote(false); setItems([]); setSkipped([]); };
   // Teklif seçilince kalemler gelir; bu tekliften daha önce siparişi verilmiş kalemler ayrı tutulur (çift sipariş olmasın)
   const pickQuote = (x: Quote) => {
-    if (quoteId === x.id) { setQuoteId(null); setItems([]); setSkipped([]); return; }
-    setQuoteId(x.id);
+    if (quoteId === x.id) { resetPick(); return; }
+    setQuoteId(x.id); setNoQuote(false);
     const done = new Map<string, string>();
     orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').forEach(o => o.items.forEach(i => done.set(foldTr(i.name), o.supplierName)));
     const all: FormItem[] = x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0, supplier: done.get(foldTr(i.productName)) || '', pick: false }));
@@ -628,6 +664,7 @@ const OrderForm: React.FC<{
 
   const save = async () => {
     if (!stock && !customer.trim()) { setErr('Siparişin hangi müşteri için olduğunu seçin (ya da "Stok için" işaretleyin).'); return; }
+    if (!ready) { setErr('Onaylı teklifi seçin ya da "Teklifsiz devam" deyin.'); return; }
     if (!supList.length) { setErr(items.length ? 'Kalemlere tedarikçi atayın.' : 'Tedarikçiyi yazın.'); return; }
     if (unassigned) { setErr(`${unassigned} kalemin tedarikçisi seçilmedi. Atayın ya da kalemi silin.`); return; }
     if (!stock && customer.trim() && !cMatch && !confirm(`"${customer}" carilerde yok. Yine de kaydedilsin mi?`)) return;
@@ -637,12 +674,14 @@ const OrderForm: React.FC<{
       for (const [n, g] of supList.entries()) {
         setBusy(supList.length > 1 ? `Kaydediliyor ${n + 1}/${supList.length}…` : 'Kaydediliyor…');
         const d = grp(g.key);
+        const days = spanDays(d.n, d.unit);
+        const due = days ? addDays(orderDate, days) : null;
         const input: PoInput = {
           supplierName: g.name, customerName: stock ? '' : cMatch?.name || customer, quoteId: stock ? null : quoteId,
-          orderNo: d.orderNo, orderDate, dueDate: d.due || null, shipDirect: !stock && d.direct, costs: d.costs.filter(c => c.amount > 0), amount: null, currency: d.costs[0]?.currency || 'TRY',
+          orderNo: '', orderDate, dueDate: due, shipDirect: !stock && d.direct, costs: d.costs.filter(c => c.amount > 0), amount: null, currency: d.costs[0]?.currency || 'TRY',
           items: g.items.map(({ supplier: _s, pick: _p, ...i }) => i), note, assignedTo: to, orderedBy: by,
         };
-        saved.push(await createPurchase({ ...input, confirmedAt: d.due && d.confirmed ? new Date().toISOString() : null }));
+        saved.push(await createPurchase({ ...input, confirmedAt: due && d.confirmed ? new Date().toISOString() : null }));
         if (!cards.some(c => supplierKey(c.name) === supplierKey(g.name))) await ensurePoSupplier(g.name);
       }
       onSaved(saved);
@@ -652,92 +691,92 @@ const OrderForm: React.FC<{
     }
   };
 
-  const listId = 'po-suppliers';
   const pickedOrEmpty = picked.length ? `Seçilen ${picked.length} kaleme ata` : unassigned ? `Boş ${unassigned} kaleme ata` : 'Ata';
+  const cell = 'h-8 px-2 rounded-lg border text-[12.5px] min-w-0 w-full';
+  const supCls = (v: string) => `${cell} ${v.trim() ? 'border-sky-100 bg-sky-50/60 text-slate-700' : 'border-amber-200 bg-amber-50/50'}`;
   return (
-    <Shell wide title="Sipariş gir" sub="Kalemleri tedarikçilere dağıtın; her tedarikçi ayrı sipariş olur." onClose={onClose}
+    <Shell wide title="Sipariş gir" sub="Önce müşteri ve onaylı teklif; sonra kalemleri tedarikçilere dağıtın." onClose={onClose}
       footer={<div className="flex items-center gap-3">
         {err ? <div className="flex-1 text-xs text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div>
-          : <div className="flex-1 hidden sm:block text-[12.5px] text-slate-400">{supList.length ? `${supList.length} tedarikçi · ${items.length} kalem` : 'Tedarikçi atayınca kaydedebilirsiniz'}</div>}
+          : <div className="flex-1 hidden sm:block text-[12.5px] text-slate-400">{supList.length ? `${supList.length} tedarikçi · ${items.length} kalem` : ready ? 'Tedarikçi atayınca kaydedebilirsiniz' : 'Müşteri ve teklif seçin'}</div>}
         <button type="button" onClick={onClose} className={`hidden sm:inline-flex h-11 px-5 rounded-xl ${ghost} text-sm font-semibold items-center`}>Vazgeç</button>
-        <button type="button" onClick={save} disabled={!!busy} className={`flex-1 sm:flex-none h-11 px-6 rounded-xl ${primary} font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50`}>
+        <button type="button" onClick={save} disabled={!!busy || !ready} className={`flex-1 sm:flex-none h-11 px-6 rounded-xl ${primary} font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50`}>
           {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : null} {busy || (supList.length > 1 ? `${supList.length} siparişi kaydet` : 'Siparişi kaydet')}
         </button>
       </div>}>
-      <datalist id={listId}>{suppliers.map(s => <option key={s} value={s} />)}</datalist>
 
-      {/* Kimin için */}
-      <Step title="Kimin için">
+      {/* 1) Müşteri ve teklif */}
+      <Step title="Müşteri ve teklif">
         <div className="flex gap-2">
           <div className="flex-1 min-w-0">
             {stock
               ? <div className={`${inp} flex items-center text-slate-400 bg-[#F8FAFC]`}>Müşterisiz · depo stoğu</div>
-              : <SuggestInput<Customer> value={customer} onChange={v => { setCustomer(v); if (quoteId) { setQuoteId(null); setItems([]); setSkipped([]); } }} onPick={c => setCustomer(c.name)} suggestions={custSuggest} getKey={c => c.id}
-                  placeholder="Müşteri adı yazın, listeden seçin" inputClassName={inp} autoFocus
+              : <SuggestInput<Customer> value={customer} onChange={v => { setCustomer(v); resetPick(); }} onPick={c => { setCustomer(c.name); resetPick(); }} suggestions={custSuggest} getKey={c => c.id} minChars={0}
+                  header={!customer.trim() && custSuggest.length ? <div className="px-2.5 py-1.5 text-[11.5px] text-slate-400 bg-[#F8FAFC] border-b border-slate-100">Onaylı teklifi olan müşteriler</div> : undefined}
+                  placeholder="Müşteri adı yazın ya da listeden seçin" inputClassName={inp} autoFocus
                   renderItem={c => <span className="flex justify-between gap-2 text-sm"><span className="font-semibold text-slate-800 truncate">{c.name}</span><span className="text-xs text-slate-500">{c.city}</span></span>} />}
           </div>
-          <button type="button" onClick={() => { setStock(v => !v); setQuoteId(null); }} aria-pressed={stock}
+          <button type="button" onClick={() => { setStock(v => !v); resetPick(); }} aria-pressed={stock}
             className={`h-10 px-3.5 rounded-xl border text-[13px] font-semibold whitespace-nowrap ${stock ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#E3E9F1] text-slate-500'}`}>Stok için</button>
         </div>
-        {!stock && cMatch && <p className="text-[12px] text-emerald-600 mt-1.5">✓ {cMatch.name}{cMatch.city ? ` · ${cMatch.city}` : ''}</p>}
         {!stock && customer.trim() && !cMatch && !custSuggest.length && <p className="text-[12px] text-amber-600 mt-1.5">Carilerde bu ad yok; listeden seçin.</p>}
-        {custQuotes.length > 0 && (
+        {!stock && customer.trim() && (cMatch || !custSuggest.length) && (
           <div className="mt-3">
-            <div className="text-[12.5px] text-slate-500 mb-1.5">Onaylı teklif seçin, kalemler gelsin</div>
+            <div className="text-[12.5px] text-slate-500 mb-1.5">{custQuotes.length ? 'Onaylı teklifi seçin, kalemler gelsin' : 'Bu müşterinin onaylı teklifi yok'}</div>
             <div className="flex flex-wrap gap-1.5">
               {custQuotes.map(x => {
                 const n = orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').length;
                 return (
                   <button key={x.id} type="button" onClick={() => pickQuote(x)}
-                    className={`h-8 px-3 rounded-lg border text-[12.5px] font-medium ${quoteId === x.id ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#E3E9F1] text-slate-600 hover:bg-slate-50'}`}>
+                    className={`h-9 px-3 rounded-lg border text-[12.5px] font-medium ${quoteId === x.id ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#E3E9F1] text-slate-600 hover:bg-slate-50'}`}>
                     {quoteNo(x)} <span className="text-slate-400">· {x.items.length} kalem{n ? ` · ${n} sipariş var` : ''}</span>
                   </button>
                 );
               })}
+              <button type="button" onClick={() => { setQuoteId(null); setItems([]); setSkipped([]); setNoQuote(v => !v); }}
+                className={`h-9 px-3 rounded-lg border border-dashed text-[12.5px] font-medium ${noQuote ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#D9E1EC] text-slate-500 hover:bg-slate-50'}`}>Teklifsiz devam</button>
             </div>
           </div>
         )}
       </Step>
 
-      {/* Kalemler */}
+      {ready && (<>
+      {/* 2) Kalemler */}
       <Step title="Kalemler" right={items.length > 0 ? <span className="hidden sm:inline text-[12px] text-slate-400">İşaretleyip toplu tedarikçi atayabilirsiniz</span> : undefined}>
         <div className={`${card} overflow-hidden`}>
           {items.length > 0 && (
             <>
               <div className="flex flex-col sm:flex-row gap-2 p-2.5 bg-[#F8FAFC] border-b border-[#EEF2F7]">
-                <input list={listId} value={bulk} onChange={e => setBulk(e.target.value)} onKeyDown={e => { if (e.key === 'Enter') { e.preventDefault(); applyBulk(); } }}
-                  placeholder="Tedarikçi yazın ya da seçin" className={`${inp} h-9 sm:flex-1`} />
+                <SupplierInput value={bulk} onChange={setBulk} list={supOptions} placeholder="Tedarikçi yazın ya da seçin" className={`${inp} h-9`} wrap="sm:flex-1" />
                 <button type="button" onClick={applyBulk} disabled={!bulk.trim()}
                   className="h-9 px-4 rounded-xl bg-sky-50 text-sky-700 border border-sky-100 text-[13px] font-semibold whitespace-nowrap hover:bg-sky-100 disabled:opacity-40">{pickedOrEmpty}</button>
               </div>
-              <div className="hidden sm:grid grid-cols-[22px_110px_1fr_60px_56px_160px_26px] gap-1.5 px-3 py-2 text-[12px] text-slate-400 items-center">
+              <div className="hidden sm:grid grid-cols-[22px_110px_1fr_60px_56px_170px_26px] gap-1.5 px-3 py-2 text-[12px] text-slate-400 items-center">
                 <input type="checkbox" checked={picked.length === items.length} onChange={e => setItems(l => l.map(i => ({ ...i, pick: e.target.checked })))} aria-label="Tümünü seç" />
                 <span>Kod</span><span>Malzeme</span><span className="text-right">Adet</span><span>Birim</span><span>Tedarikçi</span><span />
               </div>
             </>
           )}
           {items.map(i => (
-            <div key={i.id} className={`grid grid-cols-[22px_1fr_60px_26px] sm:grid-cols-[22px_110px_1fr_60px_56px_160px_26px] gap-1.5 px-3 py-1.5 border-t border-[#F1F4F8] items-center ${i.pick ? 'bg-sky-50/50' : ''}`}>
+            <div key={i.id} className={`grid grid-cols-[22px_1fr_60px_26px] sm:grid-cols-[22px_110px_1fr_60px_56px_170px_26px] gap-1.5 px-3 py-1.5 border-t border-[#F1F4F8] items-center ${i.pick ? 'bg-sky-50/50' : ''}`}>
               <input type="checkbox" checked={i.pick} onChange={e => setItem(i.id, { pick: e.target.checked })} aria-label="Seç" />
               <MatCell className="hidden sm:block" field="code" i={i} set={p => setItem(i.id, p)} />
               <MatCell field="name" i={i} set={p => setItem(i.id, p)} />
               <input inputMode="decimal" value={i.qty ? String(i.qty) : ''} onChange={e => setItem(i.id, { qty: parseNum(e.target.value) })} className="h-8 px-2 rounded-lg border border-[#E3E9F1] text-[13px] text-right tabular-nums min-w-0" />
               <input value={i.unit} onChange={e => setItem(i.id, { unit: e.target.value })} className="hidden sm:block h-8 px-2 rounded-lg border border-[#E3E9F1] text-[12.5px] text-slate-600 min-w-0" />
-              <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
-                className={`hidden sm:block h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-sky-100 bg-sky-50/60 text-slate-700' : 'border-amber-200 bg-amber-50/50'}`} />
+              <SupplierInput value={i.supplier} onChange={v => setItem(i.id, { supplier: v })} list={supOptions} className={supCls(i.supplier)} />
               <button type="button" title="Kaldır" onClick={() => setItems(l => l.filter(x => x.id !== i.id))} className="w-6 h-7 rounded-lg text-slate-300 hover:text-rose-500 flex items-center justify-center"><X className="w-4 h-4" /></button>
               {/* Telefonda kod ve tedarikçi satırın altında */}
               <div className="sm:hidden col-start-2 col-span-2 grid grid-cols-[96px_1fr] gap-1.5">
                 <MatCell field="code" i={i} set={p => setItem(i.id, p)} />
-                <input list={listId} value={i.supplier} onChange={e => setItem(i.id, { supplier: e.target.value })} placeholder="Tedarikçi"
-                  className={`h-8 px-2 rounded-lg border text-[12.5px] min-w-0 ${i.supplier.trim() ? 'border-sky-100 bg-sky-50/60' : 'border-amber-200 bg-amber-50/50'}`} />
+                <SupplierInput value={i.supplier} onChange={v => setItem(i.id, { supplier: v })} list={supOptions} className={supCls(i.supplier)} />
               </div>
             </div>
           ))}
           {items.length === 0 && (
             <div className="p-3">
-              <input list={listId} value={bulk} onChange={e => setBulk(e.target.value)} placeholder="Tedarikçi *" className={inp} />
-              <p className="text-[12px] text-slate-400 mt-1.5">Onaylı teklif seçerseniz kalemler kendiliğinden gelir; seçmeden de kalem ekleyebilirsiniz.</p>
+              <SupplierInput value={bulk} onChange={setBulk} list={supOptions} placeholder="Tedarikçi *" className={inp} />
+              <p className="text-[12px] text-slate-400 mt-1.5">Kalem eklemeden de tek tedarikçiye sipariş girebilirsiniz.</p>
             </div>
           )}
           <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: bulk.trim(), pick: false }])}
@@ -751,9 +790,9 @@ const OrderForm: React.FC<{
         )}
       </Step>
 
-      {/* Tedarikçi başına: sevk, termin, sipariş no, tutar */}
+      {/* 3) Tedarikçi başına: sevk, termin (gün/hafta), tutar */}
       {supList.length > 0 && (
-        <Step title={supList.length > 1 ? `Tedarikçi siparişleri (${supList.length})` : 'Tedarikçi siparişi'}>
+        <Step title={supList.length > 1 ? `Termin ve tutar (${supList.length} tedarikçi)` : 'Termin ve tutar'}>
           <div className="space-y-2.5">
             {supList.map(g => {
               const d = grp(g.key);
@@ -765,17 +804,13 @@ const OrderForm: React.FC<{
                     <span className="flex-1" />
                     {!stock && <ShipToggle value={d.direct} onChange={v => setGrp(g.key, { direct: v })} />}
                   </div>
-                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                    <div><label className={lbl}>Termin</label><DateInput value={d.due} onChange={v => setGrp(g.key, { due: v })} className={inp} /></div>
-                    <div><label className={lbl}>Sipariş no</label><input value={d.orderNo} onChange={e => setGrp(g.key, { orderNo: e.target.value })} placeholder="Proforma / no" className={inp} /></div>
+                  <div className="grid sm:grid-cols-2 gap-2.5">
+                    <div><label className={lbl}>Termin (kaç gün / hafta)</label><DueSpan base={orderDate || today} n={d.n} unit={d.unit} onChange={(n, unit) => setGrp(g.key, { n, unit })} /></div>
                     <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} />
                   </div>
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                    <DueChips base={orderDate || today} value={d.due} onPick={v => setGrp(g.key, { due: v })} />
-                    {d.due
-                      ? <label className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500"><input type="checkbox" checked={d.confirmed} onChange={e => setGrp(g.key, { confirmed: e.target.checked })} />Tedarikçi teyit etti</label>
-                      : <span className="text-[12px] text-violet-500">Termin yoksa "Onay bekliyor" olarak açılır</span>}
-                  </div>
+                  {spanDays(d.n, d.unit) > 0 && (
+                    <label className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500"><input type="checkbox" checked={d.confirmed} onChange={e => setGrp(g.key, { confirmed: e.target.checked })} />Tedarikçi bu termini teyit etti</label>
+                  )}
                 </div>
               );
             })}
@@ -783,57 +818,41 @@ const OrderForm: React.FC<{
         </Step>
       )}
 
-      {/* Takip: varsayılanlar tek satırda, istenirse açılır */}
+      {/* 4) Takip: hep açık */}
       <Step title="Takip">
-        {!moreOpen ? (
-          <button type="button" onClick={() => setMoreOpen(true)} className="w-full text-left rounded-xl bg-[#F8FAFC] px-3.5 py-2.5 flex items-center gap-2 hover:bg-[#F1F5F9]">
-            <span className="flex-1 text-[13px] text-slate-500">
-              Tarih <b className="font-semibold text-slate-700">{orderDate === today ? 'bugün' : fmt(orderDate)}</b> · Veren <b className="font-semibold text-slate-700">{by === meId ? 'Ben' : people.find(p => p.id === by)?.fullName || '—'}</b> · Takip <b className="font-semibold text-slate-700">{to === meId ? 'Ben' : people.find(p => p.id === to)?.fullName || '—'}</b>
-            </span>
-            <span className="text-[12.5px] font-medium text-sky-700 inline-flex items-center gap-1"><Pencil className="w-3.5 h-3.5" />Değiştir</span>
-          </button>
-        ) : (
-          <div className="grid sm:grid-cols-[170px_1fr_1fr] gap-3 items-start">
-            <div><label className={lbl}>Sipariş tarihi</label><DateInput value={orderDate} onChange={setOrderDate} className={inp} /></div>
-            <div><label className={lbl}>Siparişi veren</label><PeoplePick people={people} meId={meId} value={by} onChange={setBy} /></div>
-            <div><label className={lbl}>Takip eden (sabah hatırlatma alır)</label><PeoplePick people={people} meId={meId} value={to} onChange={setTo} /></div>
-          </div>
-        )}
-        <input value={note} onChange={e => setNote(e.target.value)} placeholder="Not (ör. sevk adresi, şantiye teslim, nakliye bizde)" className={`${inp} mt-2.5`} />
+        <div className="grid sm:grid-cols-[170px_1fr_1fr] gap-3 items-start">
+          <div><label className={lbl}>Sipariş tarihi</label><DateInput value={orderDate} onChange={setOrderDate} className={inp} /></div>
+          <div><label className={lbl}>Siparişi veren</label><PeoplePick people={people} meId={meId} value={by} onChange={setBy} /></div>
+          <div><label className={lbl}>Takip eden (sabah hatırlatma alır)</label><PeoplePick people={people} meId={meId} value={to} onChange={setTo} /></div>
+        </div>
+        <input value={note} onChange={e => setNote(e.target.value)} placeholder="Not (ör. sevk adresi, şantiye teslim)" className={`${inp} mt-2.5`} />
       </Step>
+      </>)}
     </Shell>
   );
 };
 
-/** Tutar + Nakliye: tutar ve para birimi tek kutuda (costs dizisine yazılır) */
+/** Tutar: tutar ve para birimi tek kutuda (costs dizisine "Ürün bedeli" olarak yazılır) */
 const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void }> = ({ costs, onChange }) => {
-  const [text, setText] = useState<Record<string, string>>({});
-  const get = (l: string) => costs.find(c => c.label === l);
-  const set = (l: string, p: Partial<PoCost>) => {
-    const c = get(l);
-    onChange(c ? costs.map(x => (x === c ? { ...x, ...p } : x)) : [...costs, { id: uid(), label: l, amount: 0, currency: costs[0]?.currency || 'TRY', ...p }]);
-  };
+  const [text, setText] = useState('');
+  const [typing, setTyping] = useState(false);
+  const l = 'Ürün bedeli';
+  const c = costs.find(x => x.label === l);
+  const set = (p: Partial<PoCost>) => onChange(c ? costs.map(x => (x === c ? { ...x, ...p } : x)) : [...costs, { id: uid(), label: l, amount: 0, currency: 'TRY', ...p }]);
   return (
-    <>
-      {COST_LABELS.map(l => {
-        const c = get(l);
-        return (
-          <div key={l}>
-            <label className={lbl}>{l === 'Ürün bedeli' ? 'Tutar (KDV hariç)' : l}</label>
-            <div className="flex h-10 rounded-xl border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300">
-              <input inputMode="decimal" value={text[l] ?? (c?.amount ? trMoney(c.amount) : '')} placeholder="0,00"
-                onChange={e => { setText(t => ({ ...t, [l]: e.target.value })); set(l, { amount: parseNum(e.target.value) }); }}
-                onBlur={() => setText(t => { const n = { ...t }; delete n[l]; return n; })}
-                className="flex-1 min-w-0 px-3 text-sm text-right tabular-nums outline-none" />
-              <select value={c?.currency || costs[0]?.currency || 'TRY'} onChange={e => set(l, { currency: e.target.value as PoCurrency })}
-                className="px-1.5 bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12.5px] text-slate-500 outline-none">
-                {(['TRY', 'USD', 'EUR'] as const).map(x => <option key={x} value={x}>{CUR[x]}</option>)}
-              </select>
-            </div>
-          </div>
-        );
-      })}
-    </>
+    <div>
+      <label className={lbl}>Tutar (KDV hariç)</label>
+      <div className="flex h-10 rounded-xl border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300">
+        <input inputMode="decimal" value={typing ? text : c?.amount ? trMoney(c.amount) : ''} placeholder="0,00"
+          onChange={e => { setTyping(true); setText(e.target.value); set({ amount: parseNum(e.target.value) }); }}
+          onBlur={() => setTyping(false)}
+          className="flex-1 min-w-0 px-3 text-sm text-right tabular-nums outline-none" />
+        <select value={c?.currency || 'TRY'} onChange={e => set({ currency: e.target.value as PoCurrency })}
+          className="px-1.5 bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12.5px] text-slate-500 outline-none">
+          {(['TRY', 'USD', 'EUR'] as const).map(x => <option key={x} value={x}>{CUR[x]}</option>)}
+        </select>
+      </div>
+    </div>
   );
 };
 
@@ -855,10 +874,10 @@ const StageSteps: React.FC<{ o: PurchaseOrder }> = ({ o }) => {
   const st = stageOf(o);
   const idx = st === 'iptal' ? -1 : STAGES.findIndex(x => x.key === st);
   return (
-    <ol className="grid grid-cols-5 gap-1">
+    <ol className="grid grid-cols-4 gap-1">
       {STAGES.map((x, i) => {
         const done = idx > i || st === 'tamam', cur = idx === i && st !== 'tamam';
-        const label = x.key === 'fatura' && o.shipDirect ? 'Teslim edildi' : x.label;
+        const label = x.key === 'tamam' && o.shipDirect ? 'Teslim edildi' : x.label;
         return (
           <li key={x.key} className="min-w-0">
             <span className={`block h-1.5 rounded-full ${done ? 'bg-emerald-300' : cur ? 'bg-sky-400' : 'bg-slate-200'}`} />
@@ -879,19 +898,8 @@ const waPhone = (p?: string) => {
   if (d.length === 10) return `90${d}`;
   return d;
 };
-/** Tedarikçiye gidecek sipariş metni */
-const orderText = (o: PurchaseOrder, contact?: string) => [
-  `Merhaba${contact ? ` ${contact}` : ''},`,
-  `Enyap Isı sipariş${o.orderNo ? ` (No ${o.orderNo})` : ''}:`,
-  ...o.items.map(i => `• ${i.code ? `${i.code} ` : ''}${i.name} — ${i.qty} ${i.unit}`),
-  `Teslim: ${o.shipDirect ? `müşterimize direkt sevk${o.customerName ? ` (${o.customerName})` : ''}` : 'depomuza'}`,
-  o.dueDate ? `İstenen termin: ${fmt(o.dueDate)}` : '',
-  o.note ? `Not: ${o.note}` : '',
-  'Siparişi ve termini teyit eder misiniz? Teşekkürler.',
-].filter(Boolean).join('\n');
-
 const ISSUE: [ReceiptIssue, string][] = [['yok', 'Sorun yok'], ['eksik', 'Eksik geldi'], ['hasarli', 'Hasarlı geldi']];
-type Panel = 'confirm' | 'receive' | 'invoice' | 'due' | null;
+type Panel = 'confirm' | 'receive' | 'due' | null;
 
 const OrderDetail: React.FC<{
   o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
@@ -910,14 +918,10 @@ const OrderDetail: React.FC<{
   const [waybill, setWaybill] = useState(o.receipt?.waybillNo || '');
   const [issue, setIssue] = useState<ReceiptIssue>(o.receipt?.issue || 'yok');
   const [issueNote, setIssueNote] = useState(o.receipt?.issueNote || '');
-  const [invNo, setInvNo] = useState(o.invoiceNo || '');
-  const [invDate, setInvDate] = useState(o.invoiceDate || todayIso());
-  const [mikro, setMikro] = useState(o.mikroDone);
   const [follow, setFollow] = useState('');
   const [editNote, setEditNote] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const [copied, setCopied] = useState(false);
   const today = todayIso();
   const d = daysLeft(o.dueDate, today);
   const open = isOpenPo(o);
@@ -948,10 +952,6 @@ const OrderDetail: React.FC<{
       receipt: { by: recBy, at: new Date().toISOString(), waybillNo: waybill.trim() || undefined, issue, issueNote: issue !== 'yok' ? issueNote.trim() || undefined : undefined },
     }).then(ok => ok && setPanel(null));
   };
-  const saveInvoice = () => {
-    if (!invNo.trim()) { setErr('Fatura no girin.'); return; }
-    run('Kaydediliyor…', { invoiceNo: invNo, invoiceDate: invDate, mikroDone: mikro }).then(ok => ok && setPanel(null));
-  };
   const moveDue = () => {
     if (!newDue || newDue === o.dueDate) { setPanel(null); return; }
     const h: DueChange = { from: o.dueDate || null, to: newDue, reason: reason.trim() || undefined, at: new Date().toISOString(), by: me };
@@ -963,15 +963,6 @@ const OrderDetail: React.FC<{
     const n: FollowNote = { at: new Date().toISOString(), by: me, text: t };
     run('Kaydediliyor…', { followLog: [...o.followLog, n] }).then(ok => ok && setFollow(''));
   };
-  const send = async () => {
-    const text = orderText(o, card?.contact);
-    const ph = waPhone(card?.phone);
-    if (ph) { window.open(`https://wa.me/${ph}?text=${encodeURIComponent(text)}`, '_blank'); return; }
-    if (navigator.share) { navigator.share({ text }).catch(() => undefined); return; }
-    await navigator.clipboard?.writeText(text).catch(() => undefined);
-    setCopied(true); setTimeout(() => setCopied(false), 2000);
-  };
-
   // Satış / alış / kâr (KDV hariç, teklif kalem fiyatlarından; döviz bugünkü kurla)
   const sale = saleOf(o, quote, rates);
   const buy = costTl({ costs: costs.filter(c => c.amount > 0), amount: null, currency: o.currency }, rates);
@@ -1015,25 +1006,22 @@ const OrderDetail: React.FC<{
             {st === 'onay' && <button type="button" onClick={() => { setNewDue(o.dueDate || ''); setPanel(panel === 'confirm' ? null : 'confirm'); }} className={`${btn} flex-1 bg-violet-50 hover:bg-violet-100 text-violet-700 border border-violet-100`}><CheckCircle2 className="w-4 h-4" /> Tedarikçi onayladı</button>}
             {st === 'onaylandi' && <button type="button" disabled={!!busy} onClick={() => run('Kaydediliyor…', { shippedAt: new Date().toISOString() })} className={`${btn} flex-1 bg-sky-50 hover:bg-sky-100 text-sky-700 border border-sky-100`}><Truck className="w-4 h-4" /> Yola çıktı</button>}
             {open && <button type="button" onClick={() => setPanel(panel === 'receive' ? null : 'receive')} className={`${btn} flex-1 ${st === 'yolda' ? 'bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200' : 'bg-white border border-emerald-100 text-emerald-700 hover:bg-emerald-50'}`}><PackageCheck className="w-4 h-4" /> {o.shipDirect ? 'Teslim edildi' : 'Teslim al'}</button>}
-            {(st === 'fatura' || st === 'tamam') && <button type="button" onClick={() => setPanel(panel === 'invoice' ? null : 'invoice')} className={`${btn} flex-1 ${st === 'fatura' ? 'bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-100' : 'bg-white border border-[#E3E9F1] text-slate-600'}`}><FileText className="w-4 h-4" /> {st === 'fatura' ? 'Fatura geldi' : `Fatura ${o.invoiceNo}${o.mikroDone ? ' · Mikro ✓' : ' · Mikro\'ya işlenmedi'}`}</button>}
           </div>
         )}
 
         {panel === 'confirm' && (
           <div className="rounded-xl bg-indigo-50/60 border border-indigo-100 p-3 space-y-2">
-            <label className={lbl}>Tedarikçinin verdiği termin</label>
-            <DateInput value={newDue} onChange={setNewDue} className={inp} />
-            <DueChips base={today} value={newDue} onPick={setNewDue} />
+            <label className={lbl}>Tedarikçinin verdiği termin (bugünden kaç gün / hafta)</label>
+            <DueSpanDate base={today} onChange={setNewDue} />
             <button type="button" onClick={confirmOrder} disabled={!!busy} className={`${btn} w-full ${primary}`}>Onayı kaydet</button>
           </div>
         )}
         {panel === 'due' && (
           <div className="rounded-xl bg-amber-50/60 border border-amber-100 p-3 space-y-2">
             <div className="grid grid-cols-2 gap-2">
-              <div><label className={lbl}>Yeni termin</label><DateInput value={newDue} onChange={setNewDue} className={inp} /></div>
+              <div><label className={lbl}>Yeni termin (bugünden)</label><DueSpanDate base={today} onChange={setNewDue} /></div>
               <div><label className={lbl}>Neden</label><input value={reason} onChange={e => setReason(e.target.value)} placeholder="Ör. fabrikada stok yok" className={inp} /></div>
             </div>
-            <DueChips base={today} value={newDue} onPick={setNewDue} />
             <button type="button" onClick={moveDue} disabled={!!busy} className={`${btn} w-full ${primary}`}>Termini kaydet</button>
           </div>
         )}
@@ -1055,16 +1043,6 @@ const OrderDetail: React.FC<{
             <button type="button" onClick={saveReceipt} disabled={!!busy} className={`${btn} w-full ${primary}`}>Kaydet</button>
           </div>
         )}
-        {panel === 'invoice' && (
-          <div className="rounded-xl bg-violet-50/60 border border-violet-100 p-3 space-y-2">
-            <div className="grid grid-cols-2 gap-2">
-              <div><label className={lbl}>Fatura no</label><input value={invNo} onChange={e => setInvNo(e.target.value)} className={inp} /></div>
-              <div><label className={lbl}>Fatura tarihi</label><DateInput value={invDate} onChange={setInvDate} className={inp} /></div>
-            </div>
-            <label className="flex items-center gap-2 text-[13px] font-semibold text-slate-700"><input type="checkbox" checked={mikro} onChange={e => setMikro(e.target.checked)} />Mikro'ya işlendi</label>
-            <button type="button" onClick={saveInvoice} disabled={!!busy} className={`${btn} w-full ${primary}`}>Faturayı kaydet</button>
-          </div>
-        )}
       </div>
 
       {/* Kalemler */}
@@ -1075,9 +1053,8 @@ const OrderDetail: React.FC<{
         </div>
       )}
 
-      {/* Tedarikçi kartı + siparişi gönder */}
-      <SupplierCard name={o.supplierName} card={card} canEdit={canEdit} onSaved={onSupplierSaved}
-        action={<button type="button" onClick={send} className={`${btn} w-full sm:w-auto bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-100`}>{copied ? <><Copy className="w-4 h-4" /> Kopyalandı</> : <><Send className="w-4 h-4" /> Siparişi gönder</>}</button>} />
+      {/* Tedarikçi kartı */}
+      <SupplierCard name={o.supplierName} card={card} canEdit={canEdit} onSaved={onSupplierSaved} />
 
       {/* Tutar ve kâr */}
       <div>
@@ -1178,7 +1155,7 @@ const OrderDetail: React.FC<{
 };
 
 /** Tedarikçi kartı: telefon, yetkili; ara / WhatsApp / düzenle */
-const SupplierCard: React.FC<{ name: string; card?: PoSupplier; canEdit: boolean; onSaved: (s: PoSupplier) => void; action: React.ReactNode }> = ({ name, card, canEdit, onSaved, action }) => {
+const SupplierCard: React.FC<{ name: string; card?: PoSupplier; canEdit: boolean; onSaved: (s: PoSupplier) => void }> = ({ name, card, canEdit, onSaved }) => {
   const [edit, setEdit] = useState<PoSupplier | null>(null);
   const [busy, setBusy] = useState(false);
   const ph = waPhone(card?.phone);
@@ -1210,7 +1187,6 @@ const SupplierCard: React.FC<{ name: string; card?: PoSupplier; canEdit: boolean
       {ph && <a href={`tel:+${ph}`} className="h-10 w-10 rounded-xl border border-slate-200 flex items-center justify-center text-sky-700" aria-label="Ara"><Phone className="w-4 h-4" /></a>}
       {ph && <a href={`https://wa.me/${ph}`} target="_blank" rel="noreferrer" className="h-10 w-10 rounded-xl border border-slate-200 flex items-center justify-center text-[#1eb658]" aria-label="WhatsApp"><MessageCircle className="w-4 h-4" /></a>}
       {canEdit && <button type="button" onClick={() => setEdit(card || { id: '', name })} className="h-10 w-10 rounded-xl border border-slate-200 flex items-center justify-center text-slate-500" aria-label="Tedarikçi kartını düzenle"><Pencil className="w-4 h-4" /></button>}
-      {action}
     </div>
   );
 };
@@ -1263,3 +1239,145 @@ const Docs: React.FC<{ o: PurchaseOrder; canEdit: boolean; onSaved: (o: Purchase
 const Info: React.FC<{ k: string; v: React.ReactNode }> = ({ k, v }) => (
   <div className="rounded-xl bg-[#F5F9FD] px-3 py-2"><div className="text-[11px] text-slate-500">{k}</div><div className="font-semibold text-slate-800 truncate">{v}</div></div>
 );
+
+/* ---------- Tedarikçiler (Satın Alma için; Müşteriler gibi liste + kart) ---------- */
+
+type SupRow = { key: string; card?: PoSupplier; name: string; open: number; total: number; done: number; onTime: number; last?: string };
+
+export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: boolean; onOpenOrder: (id: string) => void; newRequest?: number }> = ({ orders, canEdit, onOpenOrder, newRequest }) => {
+  const [cards, setCards] = useState<PoSupplier[] | null>(null);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const dq = useDeferredValue(q);
+  const [edit, setEdit] = useState<{ row?: SupRow; s: PoSupplier } | null>(null);
+  // Liste sayfa açılınca bir kez (küçük tablo)
+  useEffect(() => { fetchPoSuppliers().then(setCards, e => setErr((e as Error)?.message || 'Yüklenemedi')); }, []);
+  useEffect(() => { if (newRequest && canEdit) setEdit({ s: { id: '', name: '' } }); }, [newRequest]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Kartlar + sipariş verilmiş ama kartı olmayan adlar; sipariş sayıları ve termine uyma
+  const rows = useMemo(() => {
+    const m = new Map<string, SupRow>();
+    (cards || []).forEach(c => m.set(supplierKey(c.name), { key: supplierKey(c.name), card: c, name: c.name, open: 0, total: 0, done: 0, onTime: 0 }));
+    orders.forEach(o => {
+      if (o.status === 'iptal') return;
+      const k = supplierKey(o.supplierName);
+      const r = m.get(k) || { key: k, name: o.supplierName.trim(), open: 0, total: 0, done: 0, onTime: 0 };
+      r.total++; if (isOpenPo(o)) r.open++;
+      const d = deliveredLate(o);
+      if (d != null) { r.done++; if (d >= 0) r.onTime++; }
+      if (!r.last || o.orderDate > r.last) r.last = o.orderDate;
+      m.set(k, r);
+    });
+    const f = foldTr(dq.trim());
+    return [...m.values()]
+      .filter(r => !f || foldTr(`${r.name} ${r.card?.contact || ''} ${r.card?.phone || ''}`).includes(f))
+      .sort((a, b) => b.open - a.open || b.total - a.total || a.name.localeCompare(b.name, 'tr'));
+  }, [cards, orders, dq]);
+
+  const save = async (s: PoSupplier) => {
+    const r = await savePoSupplier(s);
+    setCards(l => [r, ...(l || []).filter(x => x.id !== r.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')));
+    setEdit(null);
+  };
+  const rowOrders = edit?.row ? orders.filter(o => supplierKey(o.supplierName) === edit.row!.key).sort((a, b) => b.orderDate.localeCompare(a.orderDate)).slice(0, 15) : [];
+
+  return (
+    <div className="space-y-4">
+      <div className="bg-white rounded-3xl border border-[#E8EEF5] p-2 sm:p-2.5 flex gap-2 items-center">
+        <div className="relative flex-1 min-w-0">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+          <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder="Tedarikçi, yetkili, telefon…"
+            className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#E3E9F1] bg-[#FAFBFD] text-sm focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-200" />
+        </div>
+        {canEdit && (
+          <button type="button" onClick={() => setEdit({ s: { id: '', name: '' } })} className={`h-10 px-4 rounded-xl ${primary} text-sm font-semibold inline-flex items-center gap-1.5 whitespace-nowrap`}>
+            <Plus className="w-5 h-5" /> Tedarikçi ekle
+          </button>
+        )}
+      </div>
+      {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+      {!cards && !err ? <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
+        : rows.length === 0 ? <Empty icon={Factory} text={q ? 'Bu aramaya uyan tedarikçi yok.' : 'Henüz tedarikçi yok. "Tedarikçi ekle" ile ekleyin.'} />
+        : (
+          <div className={`${card} overflow-hidden`}>
+            <div className="hidden lg:grid grid-cols-[1.6fr_1.2fr_110px_110px_150px_110px] gap-3 px-5 py-3 text-[12.5px] text-slate-400 border-b border-[#EEF2F7]">
+              <span>Tedarikçi</span><span>Yetkili · Telefon</span><span className="text-right">Açık sipariş</span><span className="text-right">Toplam</span><span>Termine uyma</span><span>Son sipariş</span>
+            </div>
+            {rows.map(r => {
+              const rate = r.done >= 3 ? Math.round((r.onTime / r.done) * 100) : null;
+              return (
+                <button key={r.key} type="button" onClick={() => setEdit({ row: r, s: r.card || { id: '', name: r.name } })}
+                  className="w-full text-left px-4 lg:px-5 py-3 border-b border-[#F1F4F8] last:border-0 hover:bg-[#F8FAFC] grid grid-cols-[1fr_auto] lg:grid-cols-[1.6fr_1.2fr_110px_110px_150px_110px] gap-x-3 gap-y-0.5 items-center">
+                  <span className="min-w-0">
+                    <span className="block font-semibold text-slate-800 truncate">{r.name}</span>
+                    <span className="lg:hidden block text-[12px] text-slate-500 truncate">{[r.card?.contact, r.card?.phone].filter(Boolean).join(' · ') || (r.card ? 'Telefon yok' : 'Kart yok')}</span>
+                  </span>
+                  <span className="hidden lg:block text-[13px] text-slate-500 truncate">{[r.card?.contact, r.card?.phone].filter(Boolean).join(' · ') || <span className="text-slate-300">—</span>}</span>
+                  <span className="lg:text-right text-[13px]">{r.open ? <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 font-semibold">{r.open} açık</span> : <span className="hidden lg:inline text-slate-300">—</span>}</span>
+                  <span className="hidden lg:block text-right text-[13px] tabular-nums text-slate-600">{r.total || '—'}</span>
+                  <span className="hidden lg:block text-[13px]">{rate == null ? <span className="text-slate-400">{r.done ? `${r.onTime}/${r.done} · az veri` : '—'}</span>
+                    : <span className={rate >= 80 ? 'text-emerald-600' : rate >= 50 ? 'text-amber-600' : 'text-rose-600'}>%{rate} <span className="text-slate-400">({r.onTime}/{r.done})</span></span>}</span>
+                  <span className="hidden lg:block text-[13px] text-slate-500">{r.last ? fmt(r.last) : '—'}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+
+      {edit && (
+        <SupplierEditor init={edit.s} canEdit={canEdit} orders={rowOrders} onOpenOrder={id => { setEdit(null); onOpenOrder(id); }} onSave={save} onClose={() => setEdit(null)} />
+      )}
+    </div>
+  );
+};
+
+const SupplierEditor: React.FC<{ init: PoSupplier; canEdit: boolean; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; onSave: (s: PoSupplier) => Promise<void>; onClose: () => void }> = ({ init, canEdit, orders, onOpenOrder, onSave, onClose }) => {
+  const [s, setS] = useState<PoSupplier>(init);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const ph = waPhone(s.phone);
+  const f = (k: keyof PoSupplier, label: string, ph2: string, mode?: 'tel' | 'email') => (
+    <div><label className={lbl}>{label}</label><input value={s[k] || ''} disabled={!canEdit} inputMode={mode} onChange={e => setS({ ...s, [k]: e.target.value })} placeholder={ph2} className={inp} /></div>
+  );
+  const submit = () => {
+    if (!s.name.trim()) { setErr('Firma adını yazın.'); return; }
+    setBusy(true); setErr('');
+    onSave(s).catch(e => { setErr((e as Error)?.message?.includes('duplicate') ? 'Bu adla tedarikçi zaten var.' : (e as Error)?.message || 'Kaydedilemedi'); setBusy(false); });
+  };
+  return (
+    <Shell title={init.id ? init.name : init.name || 'Yeni tedarikçi'} sub={init.id ? 'Tedarikçi kartı' : init.name ? 'Kartı yok; bilgileri girip kaydedin' : 'Satın Alma tedarikçisi'} onClose={onClose}
+      footer={canEdit ? <div className="flex items-center gap-3">
+        {err ? <div className="flex-1 text-xs text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div> : <span className="flex-1" />}
+        <button type="button" onClick={onClose} className={`h-11 px-5 rounded-xl ${ghost} text-sm font-semibold`}>Vazgeç</button>
+        <button type="button" onClick={submit} disabled={busy} className={`h-11 px-6 rounded-xl ${primary} font-semibold inline-flex items-center gap-2 disabled:opacity-50`}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Kaydet</button>
+      </div> : undefined}>
+      <div className="grid sm:grid-cols-2 gap-3">
+        {f('name', 'Firma adı', 'Ör. Baymak')}
+        {f('contact', 'Yetkili', 'Ör. Ahmet Bey')}
+        {f('phone', 'Telefon', '0532 …', 'tel')}
+        {f('email', 'E-posta', 'ornek@firma.com', 'email')}
+      </div>
+      <div><label className={lbl}>Not</label><input value={s.note || ''} disabled={!canEdit} onChange={e => setS({ ...s, note: e.target.value })} placeholder="Ör. ödeme vadesi, hangi ürünler" className={inp} /></div>
+      {ph && (
+        <div className="flex gap-2">
+          <a href={`tel:+${ph}`} className={`h-10 px-4 rounded-xl ${ghost} text-sm font-semibold inline-flex items-center gap-1.5`}><Phone className="w-4 h-4 text-sky-600" /> Ara</a>
+          <a href={`https://wa.me/${ph}`} target="_blank" rel="noreferrer" className={`h-10 px-4 rounded-xl ${ghost} text-sm font-semibold inline-flex items-center gap-1.5`}><MessageCircle className="w-4 h-4 text-emerald-600" /> WhatsApp</a>
+        </div>
+      )}
+      {orders.length > 0 && (
+        <div>
+          <label className={lbl}>Son siparişler</label>
+          <div className={`${card} overflow-hidden`}>
+            {orders.map(o => (
+              <button key={o.id} type="button" onClick={() => onOpenOrder(o.id)} className="w-full text-left px-3 py-2 border-b border-[#F1F4F8] last:border-0 flex items-center gap-2 hover:bg-[#F8FAFC]">
+                <span className="text-[12.5px] text-slate-400 w-20 shrink-0">{fmt(o.orderDate)}</span>
+                <span className="flex-1 min-w-0 truncate text-[13px] text-slate-700">{o.customerName || 'Stok'} <span className="text-slate-400">· {o.items.length} kalem</span></span>
+                <StageTag o={o} />
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
+    </Shell>
+  );
+};

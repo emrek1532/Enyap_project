@@ -13,7 +13,7 @@ export type PoCurrency = 'TRY' | 'USD' | 'EUR';
 export interface PoItem { id: string; name: string; code?: string; qty: number; unit: string; received: number }
 /** Maliyet kalemi (ürün bedeli, nakliye, gümrük …); her kalemin kendi para birimi */
 export interface PoCost { id: string; label: string; amount: number; currency: PoCurrency }
-export const COST_LABELS = ['Ürün bedeli', 'Nakliye'];
+export const COST_LABELS = ['Ürün bedeli'];
 /** Takip notu: "Aradım, cuma çıkacak dedi" */
 export interface FollowNote { at: string; by?: string; text: string }
 /** Teslim alma bilgisi */
@@ -174,15 +174,15 @@ export const laneOf = (p: Pick<PurchaseOrder, 'dueDate' | 'confirmedAt'>, today 
   return 'later';
 };
 
-/** Aşama: Onay bekliyor → Onaylandı → Yolda → Teslim alındı (fatura bekliyor) → Tamamlandı */
-export type Stage = 'onay' | 'onaylandi' | 'yolda' | 'fatura' | 'tamam' | 'iptal';
+/** Aşama: Onay bekliyor → Onaylandı → Yolda → Teslim alındı (fatura adımı kaldırıldı) */
+export type Stage = 'onay' | 'onaylandi' | 'yolda' | 'tamam' | 'iptal';
 export const STAGES: { key: Exclude<Stage, 'iptal'>; label: string }[] = [
   { key: 'onay', label: 'Onay bekliyor' }, { key: 'onaylandi', label: 'Onaylandı' }, { key: 'yolda', label: 'Yolda' },
-  { key: 'fatura', label: 'Teslim alındı' }, { key: 'tamam', label: 'Faturalandı' },
+  { key: 'tamam', label: 'Teslim alındı' },
 ];
 export const stageOf = (p: Pick<PurchaseOrder, 'status' | 'confirmedAt' | 'shippedAt' | 'invoiceNo'>): Stage => {
   if (p.status === 'iptal') return 'iptal';
-  if (p.status === 'geldi') return p.invoiceNo ? 'tamam' : 'fatura';
+  if (p.status === 'geldi') return 'tamam';
   if (p.shippedAt) return 'yolda';
   if (p.confirmedAt) return 'onaylandi';
   return 'onay';
