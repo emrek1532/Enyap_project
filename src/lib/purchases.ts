@@ -232,8 +232,14 @@ const supToRow = (s: PoSupplier) => ({
 });
 
 export async function fetchPoSuppliers(): Promise<PoSupplier[]> {
-  const data = must(await supabase.from('po_suppliers').select(SUP_COLS).order('name').limit(5000));
-  return ((data || []) as Row[]).map(rowToSup);
+  // Supabase tek sorguda en fazla 1000 satır verir: sayfa sayfa çekilir (1285+ tedarikçi)
+  const all: Row[] = [];
+  for (let from = 0; ; from += 1000) {
+    const data = (must(await supabase.from('po_suppliers').select(SUP_COLS).order('name').order('id').range(from, from + 999)) || []) as Row[];
+    all.push(...data);
+    if (data.length < 1000) break;
+  }
+  return all.map(rowToSup);
 }
 /** Yeni tedarikçiyi listeye ekler (varsa dokunmaz) */
 export async function ensurePoSupplier(name: string): Promise<void> {
