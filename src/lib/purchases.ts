@@ -248,7 +248,8 @@ export async function savePoSupplier(s: PoSupplier): Promise<PoSupplier> {
   return rowToSup(r);
 }
 
-/** Mikro cari bilgi listesindeki satıcıları tedarikçi kartlarına yazar (Mikro kodu, sonra ad). Yeni tedarikçi açmaz. */
+/** Mikro cari bilgi listesini tedarikçi kartlarına yazar: önce muhasebe kodu (kartta kayıtlı 320.01…), sonra Satıcı satırında ad.
+ *  Yeni tedarikçi açmaz; kayıtlı Mikro (muhasebe) kodu değiştirilmez, boşsa yazılır. */
 export async function applyCariInfoToSuppliers(rows: CariInfoRow[]): Promise<{ matched: number; updated: number }> {
   const list = await fetchPoSuppliers();
   const byCode = new Map(list.filter(s => s.mikroCode).map(s => [s.mikroCode!, s]));
@@ -258,11 +259,12 @@ export async function applyCariInfoToSuppliers(rows: CariInfoRow[]): Promise<{ m
   const seen = new Set<string>();
   let matched = 0;
   for (const r of rows) {
-    const s = byCode.get(r.code) || byName.get(nameKey(r.title));
+    const s = (r.muhCode && byCode.get(r.muhCode)) || (r.supplier ? byName.get(nameKey(r.title)) : undefined);
     if (!s || seen.has(s.id)) continue;
     seen.add(s.id); matched++;
     const next = mergeInfo({ ...s }, r);
-    if (next || s.mikroCode !== r.code) ups.push({ id: s.id, ...supToRow({ ...(next || s), mikroCode: r.code }), updated_at: now });
+    const code = s.mikroCode || r.muhCode;
+    if (next || code !== s.mikroCode) ups.push({ id: s.id, ...supToRow({ ...(next || s), mikroCode: code }), updated_at: now });
   }
   for (let i = 0; i < ups.length; i += 300) must(await supabase.from('po_suppliers').upsert(ups.slice(i, i + 300), { onConflict: 'id' }));
   return { matched, updated: ups.length };
