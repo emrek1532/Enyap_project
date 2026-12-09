@@ -153,7 +153,7 @@ export interface Collection {
   checkNo?: string;
   dueDate?: string;      // Vade (YYYY-MM-DD)
   description?: string;
-  /** Dijital tahsilat makbuzu no (D.000001; veritabanı verir, kayıtta yazılmaz) */
+  /** Dijital tahsilat makbuzu no (B.000001; veritabanı verir, kayıtta yazılmaz) */
   receiptNo?: string;
   createdBy: UserRole;
   createdAt: string;
