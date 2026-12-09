@@ -547,12 +547,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       {/* Filtreler */}
       <FilterBar className={`${listCard} p-3 sm:p-4 flex flex-col gap-3`}
         active={(methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
-        search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{isCollection && canNew && (
-          <button type="button" onClick={() => setReturnFor({})} title="İade formu" aria-label="İade formu"
-            className="shrink-0 h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-bold">
-            <PackageX className="w-5 h-5" /><span className="hidden sm:inline whitespace-nowrap">İade formu</span>
-          </button>
-        )}{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
+        search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 [&>select]:h-10 [&>select]:rounded-xl">
           {isCollection && !dueView && (
             <select value={methodFilter} onChange={e => changed(setMethodFilter)(e.target.value)} className={ctrl}>
