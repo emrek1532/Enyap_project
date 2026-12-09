@@ -170,8 +170,8 @@ export const CustomerAccount: React.FC<{
   const infoRow = (Icon: React.ElementType, label: string, value?: React.ReactNode) => (
     <div className="flex items-center gap-3 py-2.5 border-t border-slate-100 first:border-t-0">
       <Icon className="w-4 h-4 text-slate-500 shrink-0" />
-      <span className="w-28 sm:w-32 shrink-0 text-[13px] text-slate-500">{label}</span>
-      <span className="min-w-0 flex-1 text-[13px] sm:text-sm font-semibold text-slate-900 break-words">{value || '—'}</span>
+      <span className="w-24 sm:w-32 shrink-0 text-[13px] text-slate-500">{label}</span>
+      <span className="min-w-0 flex-1 text-[13px] sm:text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{value || '—'}</span>
     </div>
   );
   const chip = (f: QFilter, label: string, n: number) => (
@@ -274,9 +274,9 @@ export const CustomerAccount: React.FC<{
               {tabBtn('timeline', 'Akış')}
             </div>
 
-            <div className="p-3 sm:p-4 space-y-3">
+            <div className="p-3 sm:p-4 space-y-3 min-w-0">
           {tab === 'info' && (
-            <div className="grid lg:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3 [&>*]:min-w-0">
               <div className={`${CARD} p-3.5 sm:p-4`}>
                 <div className="flex items-center gap-2 mb-1">
                   <IdCard className="w-5 h-5 text-brand-700" />
@@ -319,7 +319,7 @@ export const CustomerAccount: React.FC<{
                     <span className="font-black text-slate-900 flex-1">Açıklama / not</span>
                     {penBtn}
                   </div>
-                  <p className="min-h-[4.5rem] rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700 whitespace-pre-line">
+                  <p className="min-h-[4.5rem] rounded-xl border border-slate-200 bg-slate-50/60 px-3 py-2 text-sm text-slate-700 whitespace-pre-line [overflow-wrap:anywhere]">
                     {edit ? <span className="text-slate-500">Notu soldaki düzenleme kutusundan değiştirin.</span> : customer.notes || customer.statusNote || <span className="text-slate-500">Not yok.</span>}
                   </p>
                 </div>
@@ -328,9 +328,9 @@ export const CustomerAccount: React.FC<{
                     <div className="flex items-center gap-2 mb-2">
                       <Database className="w-5 h-5 text-brand-700" />
                       <span className="font-black text-slate-900 flex-1">Cari bakiye</span>
-                      <span className={`text-lg font-black tabular-nums ${balance.estimate < 0 ? 'text-rose-600' : 'text-slate-900'}`}>{tl(balance.estimate)}</span>
+                      <span className={`text-base sm:text-lg font-black tabular-nums whitespace-nowrap ${balance.estimate < 0 ? 'text-rose-600' : 'text-slate-900'}`}>{tl(balance.estimate)}</span>
                     </div>
-                    <div className="text-xs text-slate-600 leading-relaxed">
+                    <div className="text-xs text-slate-600 leading-relaxed [overflow-wrap:anywhere]">
                       Mikro bakiyesi <b className="tabular-nums">{tl(balance.balance)}</b> ({day(balance.date)} itibarıyla)
                       {balance.collectedAfter > 0 && <><br />Sonrasında girilen tahsilat <b className="tabular-nums">−{tl(balance.collectedAfter)}</b></>}
                       <br />{balance.estimate < 0 ? 'Firma alacaklı (fazla ödeme/avans)' : balance.estimate > 0 ? 'Firmanın borcu' : 'Bakiye yok'}
@@ -343,7 +343,7 @@ export const CustomerAccount: React.FC<{
                     <div className="font-black text-slate-900">Konum</div>
                     <div className="text-sm text-slate-600 truncate">{customer.city || 'Şehir girilmemiş'}</div>
                   </div>
-                  <a href={mapsUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-50 text-brand-700 text-sm font-bold hover:bg-brand-100"><MapPin className="w-4 h-4" /> Haritada gör</a>
+                  <a href={mapsUrl} target="_blank" rel="noreferrer" className="shrink-0 whitespace-nowrap inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-brand-50 text-brand-700 text-sm font-bold hover:bg-brand-100"><MapPin className="w-4 h-4" /> Haritada gör</a>
                 </div>
               </div>
             </div>
