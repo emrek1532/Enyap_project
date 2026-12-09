@@ -1098,7 +1098,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         )}
 
         {activeTab === 'receipts' && (
-          <ReceiptsPanel collections={data.collections || []} userName={userName} canSign={can(profile, 'collections', 'edit')} />
+          <ReceiptsPanel collections={data.collections || []} userName={userName} canSign={can(profile, 'collections', 'edit')} canRemove={canRemove && can(profile, 'collections', 'edit')} />
         )}
 
         {activeTab === 'posuppliers' && (

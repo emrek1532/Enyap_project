@@ -88,20 +88,27 @@ export function amountInWords(v: number, currency = 'TRY'): string {
 }
 
 /* ---- Makbuzlar sayfası (Finans → Makbuzlar): sayfa açılınca tek sorgu ---- */
-export interface ReceiptRow extends ReceiptMeta { seq: number; collectionIds: string[]; customerName: string }
+export interface ReceiptRow extends ReceiptMeta { seq: number; collectionIds: string[]; customerName: string; cancelledAt?: string; cancelledBy?: string }
 
 export async function fetchReceipts(): Promise<ReceiptRow[]> {
   const out: ReceiptRow[] = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await supabase.from('collection_receipts')
-      .select('no, seq, collection_ids, customer_name, issued_by, issued_at, signed_by, signed_at, signature_path')
+      .select('no, seq, collection_ids, customer_name, issued_by, issued_at, signed_by, signed_at, signature_path, cancelled_at, cancelled_by')
       .order('seq', { ascending: false }).range(from, from + 999);
     if (error) throw error;
     for (const r of data || []) out.push({
       no: r.no, seq: r.seq, collectionIds: r.collection_ids || [], customerName: r.customer_name,
       issuedBy: r.issued_by ?? undefined, issuedAt: r.issued_at,
       signedBy: r.signed_by ?? undefined, signedAt: r.signed_at ?? undefined, signaturePath: r.signature_path ?? undefined,
+      cancelledAt: r.cancelled_at ?? undefined, cancelledBy: r.cancelled_by ?? undefined,
     });
     if (!data || data.length < 1000) return out;
   }
+}
+
+/** Makbuzu siler (iptal işaretler; numara boşa düşer, tahsilatlar makbuzsuz kalır) */
+export async function cancelReceipt(no: string): Promise<void> {
+  const { error } = await supabase.rpc('cancel_collection_receipt', { p_no: no });
+  if (error) throw error;
 }
