@@ -30,26 +30,46 @@ export const COMPANY = [
 const fmtDate = (s?: string) => (s ? s.split('-').reverse().join('.') : '');
 const CUR: Record<string, string> = { TRY: 'TL', USD: 'USD', EUR: 'EUR' };
 
-const kindOf = (m: string) =>
-  m === 'Nakit' ? 'nakit' : m === 'Çek' || m === 'Senet' ? 'cek' : m.startsWith('Kredi Kart') ? 'kart' : 'havale';
+type Kind = 'nakit' | 'kart' | 'havale' | 'cek' | 'senet';
+const kindOf = (m: string): Kind =>
+  m === 'Nakit' ? 'nakit' : m === 'Çek' ? 'cek' : m === 'Senet' ? 'senet' : m.startsWith('Kredi Kart') ? 'kart' : 'havale';
+const KIND_LABEL: Record<Kind, string> = { nakit: 'NAKİT', kart: 'KREDİ KARTI', havale: 'HAVALE / EFT', cek: 'ÇEK', senet: 'SENET' };
+const KIND_ORDER: Kind[] = ['nakit', 'kart', 'havale', 'cek', 'senet'];
+/** Tek ödeme şeklinde "Sayın … 'den" satırının sonu */
+const KIND_PHRASE: Record<Kind, string> = {
+  nakit: "'den nakit olarak tahsil edilmiştir.",
+  kart: "'den kredi kartı ile tahsil edilmiştir.",
+  havale: "'den havale / EFT ile tahsil edilmiştir.",
+  cek: "'den aşağıdaki çek(ler) tahsil edilmiştir.",
+  senet: "'den aşağıdaki senet(ler) tahsil edilmiştir.",
+};
 
+/**
+ * Makbuz içeriği ödeme şekline göre değişir (numara tek):
+ * nakit / kart / havale → yalnız tutar (birden çok parça ya da açıklama varsa kısa döküm),
+ * çek → çek dökümü, senet → senet dökümü; karışıkta üstte hepsi + toplam.
+ */
 const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   items: Collection[]; no?: string; signature?: string; collector: string;
 }>(({ items, no, signature, collector }, ref) => {
   const first = items[0];
   const cur = CUR[first.currency] || 'TL';
-  const sum = (k: string) => items.filter(c => kindOf(c.method) === k).reduce((t, c) => t + c.amount, 0);
+  const of = (k: Kind) => items.filter(c => kindOf(c.method) === k);
+  const kinds = KIND_ORDER.filter(k => of(k).length);
+  const sum = (k: Kind) => of(k).reduce((t, c) => t + c.amount, 0);
   const total = items.reduce((t, c) => t + c.amount, 0);
-  const cheques = items.filter(c => kindOf(c.method) === 'cek');
-  const hasSenet = cheques.some(c => c.method === 'Senet');
-  const rows: [string, number][] = [['NAKİT', sum('nakit')], [hasSenet ? 'ÇEK / SENET' : 'ÇEK', sum('cek')], ['KREDİ KARTI', sum('kart')]];
-  if (sum('havale') > 0) rows.push(['HAVALE / EFT', sum('havale')]);
-  const chequeRows = Math.max(4, cheques.length);
+  const cheques = of('cek');
+  const notes = of('senet');
+  const others = items.filter(c => ['nakit', 'kart', 'havale'].includes(kindOf(c.method)));
+  const showOthers = others.length > 1 || others.some(c => c.description);
+  const descs = [...new Set(items.map(c => c.description).filter(Boolean))];
   const line = '#1d2b3a';
   const cell: React.CSSProperties = { border: `1px solid ${line}`, padding: '3px 6px', height: 24 };
   const head: React.CSSProperties = { ...cell, fontSize: 10, fontWeight: 600, textAlign: 'center', letterSpacing: 0.2 };
+  const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+  const caption = (t: string) => <div style={{ fontSize: 11, fontWeight: 700, marginTop: 10, marginBottom: 3, letterSpacing: 0.3 }}>{t}</div>;
   return (
-    <div ref={ref} style={{ width: W, minHeight: H, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '22px 26px', boxSizing: 'border-box', position: 'relative' }}>
+    <div ref={ref} style={{ width: W, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '22px 26px', boxSizing: 'border-box', position: 'relative' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
         <div>
           <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.3 }}>TAHSİLAT MAKBUZU</div>
@@ -60,18 +80,20 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
           <div style={{ fontSize: 12, marginTop: 4 }}>Tarih: <b>{fmtDate(first.date)}</b></div>
           <table style={{ borderCollapse: 'collapse', marginTop: 8, width: 330, fontSize: 12 }}>
             <tbody>
-              {rows.map(([l, v]) => (
-                <tr key={l}>
-                  <td style={{ ...cell, width: 120, fontSize: 11 }}>{l}</td>
-                  <td style={{ ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{v ? trMoney(v) : ''}</td>
+              {kinds.map(k => (
+                <tr key={k}>
+                  <td style={{ ...cell, width: 120, fontSize: 11, fontWeight: kinds.length === 1 ? 700 : 400 }}>{KIND_LABEL[k]}</td>
+                  <td style={{ ...num, fontWeight: kinds.length === 1 ? 700 : 400 }}>{trMoney(sum(k))}</td>
                   <td style={{ ...cell, width: 34, textAlign: 'center', fontSize: 11 }}>{cur}</td>
                 </tr>
               ))}
-              <tr>
-                <td style={{ ...cell, fontSize: 11, fontWeight: 700 }}>TOPLAM</td>
-                <td style={{ ...cell, textAlign: 'right', fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>{trMoney(total)}</td>
-                <td style={{ ...cell, textAlign: 'center', fontSize: 11 }}>{cur}</td>
-              </tr>
+              {kinds.length > 1 && (
+                <tr>
+                  <td style={{ ...cell, fontSize: 11, fontWeight: 700 }}>TOPLAM</td>
+                  <td style={{ ...num, fontWeight: 700 }}>{trMoney(total)}</td>
+                  <td style={{ ...cell, textAlign: 'center', fontSize: 11 }}>{cur}</td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -82,37 +104,73 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
         </div>
       </div>
 
-      <div style={{ ...cell, marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', height: 'auto', minHeight: 28, fontSize: 12 }}>
+      <div style={{ ...cell, marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, height: 'auto', minHeight: 28, fontSize: 12 }}>
         <span><span style={{ fontSize: 11 }}>Sayın </span><b style={{ fontSize: 13 }}>{first.customerName}</b></span>
-        <span style={{ fontSize: 11 }}>'den</span>
+        <span style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{kinds.length === 1 ? KIND_PHRASE[kinds[0]] : "'den aşağıdaki ödemeler tahsil edilmiştir."}</span>
       </div>
-      {items.some(c => c.description) && (
-        <div style={{ fontSize: 10.5, marginTop: 3, color: '#444' }}>Açıklama: {[...new Set(items.map(c => c.description).filter(Boolean))].join(' · ')}</div>
+      {descs.length > 0 && !showOthers && (
+        <div style={{ fontSize: 10.5, marginTop: 3, color: '#444' }}>Açıklama: {descs.join(' · ')}</div>
       )}
 
-      <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 8, fontSize: 11 }}>
-        <thead>
-          <tr>{['BORÇLU', 'BANKA ADI', 'BANKA ŞUBESİ', 'ÇEK NO', 'HESAP NO', 'ÇEK TARİHİ', 'ÇEK TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr>
-        </thead>
-        <tbody>
-          {Array.from({ length: chequeRows }, (_, i) => {
-            const c = cheques[i];
-            return (
-              <tr key={i}>
-                <td style={{ ...cell, fontSize: 10 }}>{c ? (c.method === 'Senet' ? `${c.customerName} (senet)` : c.customerName) : ''}</td>
-                <td style={cell}>{c?.bankName || ''}</td>
-                <td style={cell}>{c?.bankBranch || ''}</td>
-                <td style={cell}>{c?.checkNo || ''}</td>
-                <td style={cell} />
-                <td style={{ ...cell, textAlign: 'center' }}>{fmtDate(c?.dueDate)}</td>
-                <td style={{ ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>{c ? `${trMoney(c.amount)} ${cur}` : ''}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
+      {showOthers && (
+        <>
+          {caption('ÖDEME DÖKÜMÜ')}
+          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
+            <thead><tr>{['ÖDEME ŞEKLİ', 'AÇIKLAMA', 'TUTAR'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
+            <tbody>
+              {others.map(c => (
+                <tr key={c.id}>
+                  <td style={{ ...cell, width: 130 }}>{c.method}</td>
+                  <td style={cell}>{c.description || ''}</td>
+                  <td style={{ ...num, width: 140 }}>{trMoney(c.amount)} {cur}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
 
-      <div style={{ display: 'flex', gap: 16, marginTop: 10, alignItems: 'flex-end' }}>
+      {cheques.length > 0 && (
+        <>
+          {caption('ÇEK DÖKÜMÜ')}
+          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
+            <thead><tr>{['BORÇLU', 'BANKA ADI', 'BANKA ŞUBESİ', 'ÇEK NO', 'ÇEK TARİHİ', 'ÇEK TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
+            <tbody>
+              {cheques.map(c => (
+                <tr key={c.id}>
+                  <td style={{ ...cell, fontSize: 10 }}>{c.customerName}</td>
+                  <td style={cell}>{c.bankName || ''}</td>
+                  <td style={cell}>{c.bankBranch || ''}</td>
+                  <td style={cell}>{c.checkNo || ''}</td>
+                  <td style={{ ...cell, textAlign: 'center' }}>{fmtDate(c.dueDate)}</td>
+                  <td style={num}>{trMoney(c.amount)} {cur}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      {notes.length > 0 && (
+        <>
+          {caption('SENET DÖKÜMÜ')}
+          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
+            <thead><tr>{['BORÇLU', 'SENET NO', 'VADE', 'SENET TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
+            <tbody>
+              {notes.map(c => (
+                <tr key={c.id}>
+                  <td style={{ ...cell, fontSize: 10 }}>{c.customerName}</td>
+                  <td style={cell}>{c.checkNo || ''}</td>
+                  <td style={{ ...cell, textAlign: 'center', width: 110 }}>{fmtDate(c.dueDate)}</td>
+                  <td style={{ ...num, width: 140 }}>{trMoney(c.amount)} {cur}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </>
+      )}
+
+      <div style={{ display: 'flex', gap: 16, marginTop: 18, alignItems: 'flex-end' }}>
         <div style={{ ...cell, flex: 1, height: 'auto', minHeight: 30, display: 'flex', alignItems: 'center', fontSize: 12 }}>
           <span style={{ fontSize: 11, marginRight: 6 }}>Yalnız</span><b>#{amountInWords(total, first.currency)}#</b>
         </div>
