@@ -94,6 +94,8 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
     ...(sum('havale') > 0 ? [['HAVALE / EFT', sum('havale')] as [string, number]] : []),
   ];
   const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
+  // Döküm tablolarında her değer sütununda ortalı
+  const mid: React.CSSProperties = { ...cell, textAlign: 'center', verticalAlign: 'middle', fontVariantNumeric: 'tabular-nums' };
   const caption = (t: string) => <div style={{ fontSize: 11, fontWeight: 700, marginTop: 10, marginBottom: 3, letterSpacing: 0.3 }}>{t}</div>;
   return (
     <div ref={ref} style={{ width: W, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '16px 26px 20px', boxSizing: 'border-box', position: 'relative' }}>
@@ -156,9 +158,9 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {others.map(c => (
                 <tr key={c.id}>
-                  <td style={{ ...cell, width: 130 }}>{c.method}</td>
-                  <td style={cell}>{c.description || ''}</td>
-                  <td style={{ ...num, width: 140 }}>{trMoney(c.amount)} {cur}</td>
+                  <td style={{ ...mid, width: 130 }}>{c.method}</td>
+                  <td style={mid}>{c.description || ''}</td>
+                  <td style={{ ...mid, width: 140 }}>{trMoney(c.amount)} {cur}</td>
                 </tr>
               ))}
             </tbody>
@@ -174,13 +176,13 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {cheques.map(c => (
                 <tr key={c.id}>
-                  <td style={cell}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
-                  <td style={cell}>{c.bankName || ''}</td>
-                  <td style={cell}>{c.bankBranch || ''}</td>
-                  <td style={cell}>{c.checkNo || ''}</td>
-                  <td style={cell}>{c.accountNo || ''}</td>
-                  <td style={{ ...cell, textAlign: 'center' }}>{fmtDate(c.dueDate)}</td>
-                  <td style={num}>{trMoney(c.amount)} {cur}</td>
+                  <td style={mid}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
+                  <td style={mid}>{c.bankName || ''}</td>
+                  <td style={mid}>{c.bankBranch || ''}</td>
+                  <td style={mid}>{c.checkNo || ''}</td>
+                  <td style={mid}>{c.accountNo || ''}</td>
+                  <td style={{ ...mid }}>{fmtDate(c.dueDate)}</td>
+                  <td style={mid}>{trMoney(c.amount)} {cur}</td>
                 </tr>
               ))}
             </tbody>
@@ -196,10 +198,10 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {notes.map(c => (
                 <tr key={c.id}>
-                  <td style={cell}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
-                  <td style={cell}>{c.checkNo || ''}</td>
-                  <td style={{ ...cell, textAlign: 'center', width: 110 }}>{fmtDate(c.dueDate)}</td>
-                  <td style={{ ...num, width: 140 }}>{trMoney(c.amount)} {cur}</td>
+                  <td style={mid}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
+                  <td style={mid}>{c.checkNo || ''}</td>
+                  <td style={{ ...mid, width: 110 }}>{fmtDate(c.dueDate)}</td>
+                  <td style={{ ...mid, width: 140 }}>{trMoney(c.amount)} {cur}</td>
                 </tr>
               ))}
             </tbody>
