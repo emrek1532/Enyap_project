@@ -86,12 +86,12 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   const head: React.CSSProperties = { ...cell, fontWeight: 700, textAlign: 'center' };
   const dash = <div style={{ borderTop: `1px solid ${line}`, width: '60%', margin: '0 auto' }} />;
   const hasSenet = notes.length > 0;
-  // Üstte hep aynı kutucuklar (kâğıttaki gibi); bu makbuzda olmayanlar düz çizgi. Havale yalnız varsa eklenir.
+  // Üstte hep aynı kutucuklar (kâğıttaki gibi); bu makbuzda olmayanlar düz çizgi.
   const boxes: [string, number][] = [
     ['NAKİT', sum('nakit')],
     [hasSenet ? 'ÇEK / SENET' : 'ÇEK', sum('cek') + sum('senet')],
     ['KREDİ KARTI', sum('kart')],
-    ...(sum('havale') > 0 ? [['HAVALE / EFT', sum('havale')] as [string, number]] : []),
+    ['HAVALE / EFT', sum('havale')],
   ];
   const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   // Döküm tablolarında her değer sütununda ortalı
