@@ -174,7 +174,7 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {cheques.map(c => (
                 <tr key={c.id}>
-                  <td style={cell}>{shortFirm(c.customerName)}</td>
+                  <td style={cell}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
                   <td style={cell}>{c.bankName || ''}</td>
                   <td style={cell}>{c.bankBranch || ''}</td>
                   <td style={cell}>{c.checkNo || ''}</td>
@@ -196,7 +196,7 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {notes.map(c => (
                 <tr key={c.id}>
-                  <td style={cell}>{shortFirm(c.customerName)}</td>
+                  <td style={cell}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
                   <td style={cell}>{c.checkNo || ''}</td>
                   <td style={{ ...cell, textAlign: 'center', width: 110 }}>{fmtDate(c.dueDate)}</td>
                   <td style={{ ...num, width: 140 }}>{trMoney(c.amount)} {cur}</td>
