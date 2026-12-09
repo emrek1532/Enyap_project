@@ -418,7 +418,7 @@ const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<Po
 };
 
 /** Kalem tablosu (form ve detay ortak) */
-const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; receive?: boolean; readOnly?: boolean; gotLabel?: string }> = ({ items, onChange, receive, readOnly, gotLabel = 'Gelen' }) => {
+const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; receive?: boolean; readOnly?: boolean; gotLabel?: string; cur?: PoCurrency }> = ({ items, onChange, receive, readOnly, gotLabel = 'Gelen', cur = 'TRY' }) => {
   const set = (id: string, p: Partial<PoItem>) => onChange(items.map(i => (i.id === id ? { ...i, ...p } : i)));
   return (
     <div className="rounded-2xl border border-[#E2EAF3] overflow-hidden">
@@ -429,7 +429,7 @@ const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; 
       {items.map(i => (
         <div key={i.id} className="grid grid-cols-[1fr_64px_64px_28px] sm:grid-cols-[1fr_80px_72px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#F1F4F8] items-center">
           {receive || readOnly
-            ? <span className="min-w-0 text-[13px] leading-snug text-slate-800 break-words">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}</span>
+            ? <span className="min-w-0 text-[13px] leading-snug text-slate-800 break-words">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}{i.price ? <span className="block text-[11.5px] text-slate-500 tabular-nums">{trMoney(i.price)} × {i.qty} = <b className="font-semibold text-slate-600">{trMoney(i.price * i.qty)} {CUR[cur]}</b></span> : null}</span>
             : <MatCell field="name" i={i} set={p => set(i.id, p)} />}
           {receive
             ? <input inputMode="decimal" value={String(i.received || 0)} disabled={readOnly} onChange={e => set(i.id, { received: Math.min(i.qty, parseNum(e.target.value)) })}
@@ -518,7 +518,9 @@ const CostsEditor: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; 
 /* ---------- yeni sipariş ---------- */
 
 /** Formda kalem: hangi tedarikçiden alınacağı (kayıtta her tedarikçi ayrı sipariş olur) */
-type FormItem = PoItem & { supplier: string; pick: boolean };
+/** sale/saleCur: teklifteki satış birim fiyatı (iskonto sonrası; yalnız formda ipucu, kaydedilmez) */
+type FormItem = PoItem & { supplier: string; pick: boolean; sale?: number; saleCur?: string };
+const lineSum = (list: PoItem[]) => list.reduce((t, i) => t + (i.price || 0) * (i.qty || 0), 0);
 /** Tedarikçi bazında sipariş bilgisi: termin gün/hafta olarak girilir */
 type DueUnit = 'gun' | 'hafta';
 type SupGroup = { direct: boolean; n: string; unit: DueUnit; costs: PoCost[]; confirmed: boolean };
@@ -633,7 +635,7 @@ const OrderForm: React.FC<{
     setQuoteId(x.id); setNoQuote(false);
     const done = new Map<string, string>();
     orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').forEach(o => o.items.forEach(i => done.set(foldTr(i.name), o.supplierName)));
-    const all: FormItem[] = x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0, supplier: done.get(foldTr(i.productName)) || '', pick: false }));
+    const all: FormItem[] = x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0, supplier: done.get(foldTr(i.productName)) || '', pick: false, sale: (i.unitPrice || 0) * (1 - (i.discount || 0) / 100), saleCur: i.currency || x.currency }));
     setItems(all.filter(i => !done.has(foldTr(i.name))));
     setSkipped(all.filter(i => done.has(foldTr(i.name))));
   };
@@ -676,10 +678,13 @@ const OrderForm: React.FC<{
         const d = grp(g.key);
         const days = spanDays(d.n, d.unit);
         const due = days ? addDays(orderDate, days) : null;
+        const cur = d.costs[0]?.currency || 'TRY';
+        const auto = lineSum(g.items);
+        const costs = auto > 0 ? [{ id: uid(), label: 'Ürün bedeli', amount: Math.round(auto * 100) / 100, currency: cur }] : d.costs.filter(c => c.amount > 0);
         const input: PoInput = {
           supplierName: g.name, customerName: stock ? '' : cMatch?.name || customer, quoteId: stock ? null : quoteId,
-          orderNo: '', orderDate, dueDate: due, shipDirect: !stock && d.direct, costs: d.costs.filter(c => c.amount > 0), amount: null, currency: d.costs[0]?.currency || 'TRY',
-          items: g.items.map(({ supplier: _s, pick: _p, ...i }) => i), note, assignedTo: to, orderedBy: by,
+          orderNo: '', orderDate, dueDate: due, shipDirect: !stock && d.direct, costs, amount: null, currency: cur,
+          items: g.items.map(({ supplier: _s, pick: _p, sale: _sa, saleCur: _sc, ...i }) => (i.price ? i : { ...i, price: undefined })), note, assignedTo: to, orderedBy: by,
         };
         saved.push(await createPurchase({ ...input, confirmedAt: due && d.confirmed ? new Date().toISOString() : null }));
         if (!cards.some(c => supplierKey(c.name) === supplierKey(g.name))) await ensurePoSupplier(g.name);
@@ -782,7 +787,7 @@ const OrderForm: React.FC<{
                     </div>
                   </div>
                   {g.items.map(i => (
-                    <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItem(i.id, { supplier: '', pick: false })} removeTitle="Bu tedarikçiden çıkar" />
+                    <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItem(i.id, { supplier: '', pick: false })} removeTitle="Bu tedarikçiden çıkar" priceCur={(d.costs[0]?.currency || 'TRY') as PoCurrency} />
                   ))}
                   <div className="px-3.5 py-3 border-t border-[#EEF2F7] bg-[#FAFBFD] space-y-3">
                     <div>
@@ -793,7 +798,7 @@ const OrderForm: React.FC<{
                       )}
                     </div>
                     <div className="grid sm:grid-cols-2 gap-3 items-end">
-                      <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} />
+                      <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} auto={lineSum(g.items)} />
                       {!stock && <div><div className={lbl}>Teslim</div><ShipToggle value={d.direct} onChange={v => setGrp(g.key, { direct: v })} /></div>}
                     </div>
                   </div>
@@ -823,7 +828,7 @@ const OrderForm: React.FC<{
 };
 
 /** Kalem satırı (telefon dostu): ad tam görünür; altında kod · adet · birim */
-const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRemove: () => void; pick?: boolean; removeTitle?: string }> = ({ i, set, onRemove, pick, removeTitle = 'Kaldır' }) => (
+const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRemove: () => void; pick?: boolean; removeTitle?: string; priceCur?: PoCurrency }> = ({ i, set, onRemove, pick, removeTitle = 'Kaldır', priceCur }) => (
   <div className={`px-3 py-2 border-t border-[#F1F4F8] flex gap-2 items-start ${i.pick ? 'bg-sky-50/50' : ''}`}>
     {pick && <input type="checkbox" checked={i.pick} onChange={e => set({ pick: e.target.checked })} aria-label="Seç" className="mt-2.5 w-4 h-4 shrink-0" />}
     <div className="min-w-0 flex-1 space-y-1.5">
@@ -834,10 +839,29 @@ const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRe
           className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[13px] text-right tabular-nums" />
         <input value={i.unit} onChange={e => set({ unit: e.target.value })} aria-label="Birim" className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[12.5px] text-slate-600" />
       </div>
+      {priceCur && <PriceLine i={i} set={set} cur={priceCur} />}
     </div>
     <button type="button" title={removeTitle} onClick={onRemove} className="w-7 h-8 rounded-lg text-slate-300 hover:text-rose-500 flex items-center justify-center shrink-0"><X className="w-4 h-4" /></button>
   </div>
 );
+
+/** Alış birim fiyatı (teklif girer gibi): fiyat × adet = satır tutarı; teklifteki satış fiyatı ipucu olarak görünür */
+const PriceLine: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; cur: PoCurrency }> = ({ i, set, cur }) => {
+  const [text, setText] = useState<string | null>(null);
+  const line = (i.price || 0) * (i.qty || 0);
+  return (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <div className="flex h-8 w-36 rounded-lg border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300">
+        <input inputMode="decimal" value={text ?? (i.price ? trMoney(i.price) : '')} placeholder="Alış birim fiyat" aria-label="Alış birim fiyatı"
+          onChange={e => { setText(e.target.value); set({ price: parseNum(e.target.value) || undefined }); }} onBlur={() => setText(null)}
+          className="flex-1 min-w-0 px-2 text-[13px] text-right tabular-nums outline-none" />
+        <span className="px-1.5 flex items-center bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12px] text-slate-400">{CUR[cur]}</span>
+      </div>
+      {line > 0 && <span className="text-[12.5px] text-slate-500 tabular-nums">= <b className="font-semibold text-slate-700">{trMoney(line)} {CUR[cur]}</b></span>}
+      {!!i.sale && <span className="text-[12px] text-slate-400 tabular-nums">Satış: {trMoney(i.sale)} {CUR[(i.saleCur || 'TRY') as PoCurrency] || i.saleCur}</span>}
+    </div>
+  );
+};
 
 /** Termin: tek dokunuşla hazır seçenekler; "Diğer" gün/hafta yazdırır. Seçilen tarih altta görünür. */
 const DUE_PRESETS: { t: string; n: string; unit: DueUnit }[] = [
@@ -864,7 +888,7 @@ const DueQuick: React.FC<{ base: string; n: string; unit: DueUnit; onChange: (n:
 };
 
 /** Tutar: tutar ve para birimi tek kutuda (costs dizisine "Ürün bedeli" olarak yazılır) */
-const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void }> = ({ costs, onChange }) => {
+const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; auto?: number }> = ({ costs, onChange, auto = 0 }) => {
   const [text, setText] = useState('');
   const [typing, setTyping] = useState(false);
   const l = 'Ürün bedeli';
@@ -872,12 +896,12 @@ const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void }>
   const set = (p: Partial<PoCost>) => onChange(c ? costs.map(x => (x === c ? { ...x, ...p } : x)) : [...costs, { id: uid(), label: l, amount: 0, currency: 'TRY', ...p }]);
   return (
     <div>
-      <label className={lbl}>Tutar (KDV hariç)</label>
+      <label className={lbl}>Tutar (KDV hariç){auto > 0 && <span className="font-normal text-slate-400"> · kalemlerden</span>}</label>
       <div className="flex h-10 rounded-xl border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300">
-        <input inputMode="decimal" value={typing ? text : c?.amount ? trMoney(c.amount) : ''} placeholder="0,00"
+        <input inputMode="decimal" value={auto > 0 ? trMoney(auto) : typing ? text : c?.amount ? trMoney(c.amount) : ''} placeholder="0,00" readOnly={auto > 0}
           onChange={e => { setTyping(true); setText(e.target.value); set({ amount: parseNum(e.target.value) }); }}
           onBlur={() => setTyping(false)}
-          className="flex-1 min-w-0 px-3 text-sm text-right tabular-nums outline-none" />
+          className={`flex-1 min-w-0 px-3 text-sm text-right tabular-nums outline-none ${auto > 0 ? 'bg-[#F8FAFC] font-semibold text-slate-700' : ''}`} />
         <select value={c?.currency || 'TRY'} onChange={e => set({ currency: e.target.value as PoCurrency })}
           className="px-1.5 bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12.5px] text-slate-500 outline-none">
           {(['TRY', 'USD', 'EUR'] as const).map(x => <option key={x} value={x}>{CUR[x]}</option>)}
@@ -1080,7 +1104,7 @@ const OrderDetail: React.FC<{
       {panel !== 'receive' && (
         <div>
           <span className={lbl}>Kalemler · {o.shipDirect ? 'teslim edilen' : 'gelen'}</span>
-          <ItemsEditor items={o.items} onChange={() => undefined} receive readOnly gotLabel={o.shipDirect ? 'Teslim' : 'Gelen'} />
+          <ItemsEditor items={o.items} onChange={() => undefined} receive readOnly gotLabel={o.shipDirect ? 'Teslim' : 'Gelen'} cur={o.currency} />
         </div>
       )}
 

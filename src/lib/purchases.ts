@@ -11,7 +11,8 @@ import { CariInfo, CariInfoRow, mergeInfo, nameKey } from './cariInfo';
 export type PoStatus = 'acik' | 'kismi' | 'geldi' | 'iptal';
 export type PoCurrency = 'TRY' | 'USD' | 'EUR';
 
-export interface PoItem { id: string; name: string; code?: string; qty: number; unit: string; received: number }
+/** price: alış birim fiyatı (KDV hariç, siparişin para biriminde; isteğe bağlı) */
+export interface PoItem { id: string; name: string; code?: string; qty: number; unit: string; received: number; price?: number }
 /** Maliyet kalemi (ürün bedeli, nakliye, gümrük …); her kalemin kendi para birimi */
 export interface PoCost { id: string; label: string; amount: number; currency: PoCurrency }
 export const COST_LABELS = ['Ürün bedeli'];
