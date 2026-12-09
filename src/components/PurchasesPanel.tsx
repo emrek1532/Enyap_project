@@ -1249,8 +1249,10 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const dq = useDeferredValue(q);
+  const [more, setMore] = useState(80);
+  useEffect(() => setMore(80), [dq]);
   const [edit, setEdit] = useState<{ row?: SupRow; s: PoSupplier } | null>(null);
-  // Liste sayfa açılınca bir kez (küçük tablo)
+  // Liste sayfa açılınca bir kez (~1300 satır, bir kez)
   useEffect(() => { fetchPoSuppliers().then(setCards, e => setErr((e as Error)?.message || 'Yüklenemedi')); }, []);
   useEffect(() => { if (newRequest && canEdit) setEdit({ s: { id: '', name: '' } }); }, [newRequest]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -1303,7 +1305,7 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
             <div className="hidden lg:grid grid-cols-[1.6fr_1.2fr_110px_110px_150px_110px] gap-3 px-5 py-3 text-[12.5px] text-slate-400 border-b border-[#EEF2F7]">
               <span>Tedarikçi</span><span>Yetkili · Telefon</span><span className="text-right">Açık sipariş</span><span className="text-right">Toplam</span><span>Termine uyma</span><span>Son sipariş</span>
             </div>
-            {rows.map(r => {
+            {rows.slice(0, more).map(r => {
               const rate = r.done >= 3 ? Math.round((r.onTime / r.done) * 100) : null;
               return (
                 <button key={r.key} type="button" onClick={() => setEdit({ row: r, s: r.card || { id: '', name: r.name } })}
@@ -1321,6 +1323,11 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
                 </button>
               );
             })}
+            {rows.length > more && (
+              <button type="button" onClick={() => setMore(m => m + 100)} className="w-full py-3 text-sm font-semibold text-sky-700 hover:bg-[#F8FAFC]">
+                Daha fazla göster ({rows.length - more} tedarikçi daha) · aramak daha hızlı
+              </button>
+            )}
           </div>
         )}
 

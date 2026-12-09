@@ -219,7 +219,7 @@ export const supplierKey = (s: string) => foldTr(s).replace(/[.,]/g, ' ')
   .replace(/\b(a ?s|ltd|sti|san|tic|ve|limited|sirketi|anonim|insaat|muh|paz|dis)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
 export async function fetchPoSuppliers(): Promise<PoSupplier[]> {
-  const data = must(await supabase.from('po_suppliers').select('id,name,phone,contact,email,note').order('name').limit(1000));
+  const data = must(await supabase.from('po_suppliers').select('id,name,phone,contact,email,note').order('name').limit(3000));
   return ((data || []) as Row[]).map(r => ({ id: r.id, name: r.name, phone: r.phone ?? undefined, contact: r.contact ?? undefined, email: r.email ?? undefined, note: r.note ?? undefined }));
 }
 /** Yeni tedarikçiyi listeye ekler (varsa dokunmaz) */
