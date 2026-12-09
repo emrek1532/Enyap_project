@@ -1,9 +1,9 @@
 import { VersionButton } from './UpdateBanner';
 import React from 'react';
-import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, ReceiptText } from 'lucide-react';
+import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, PackageX, ReceiptText } from 'lucide-react';
 
 /** Uygulamanın bölümleri */
-export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'collections' | 'receipts' | 'expenses' | 'reports' | 'materials' | 'admin';
+export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'collections' | 'receipts' | 'expenses' | 'returns' | 'reports' | 'materials' | 'admin';
 
 export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; icon: React.ElementType; tone: string }> = {
   quotes: { title: 'Teklifler', icon: FileText, tone: 'bg-brand-50 text-brand-600' },
@@ -14,6 +14,7 @@ export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; i
   collections: { title: 'Tahsilatlar', icon: Wallet, tone: 'bg-[#E6F7F4] text-[#008F79]' },
   receipts: { title: 'Makbuzlar', icon: ReceiptText, tone: 'bg-[#E6F7F4] text-[#008F79]' },
   expenses: { title: 'Harcamalar', icon: Receipt, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
+  returns: { title: 'İade Formları', icon: PackageX, tone: 'bg-amber-50 text-amber-700' },
   materials: { title: 'Malzemeler', icon: Package, tone: 'bg-violet-50 text-violet-600' },
   reports: { title: 'Rapor', icon: BarChart3, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   notes: { title: 'Notlar', icon: StickyNote, tone: 'bg-cyan-50 text-cyan-600' },
@@ -29,6 +30,7 @@ export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
   collections: '',
   receipts: 'Verilen tahsilat makbuzları: kime, ne zaman, kim imzaladı.',
   expenses: '',
+  returns: 'Firmalardan iade alınan malzemelerin formları.',
   materials: 'Malzeme envanterinizi, stok durumunuzu ve firma fiyat listelerinizi yönetin.',
   reports: 'Satış, tahsilat ve harcama raporları.',
   notes: 'Notlarınız ve son hareketler.',

@@ -84,3 +84,22 @@ export async function openReturnFile(path: string) {
   if (error) throw error;
   window.open(data.signedUrl, '_blank', 'noopener');
 }
+
+export interface ReturnRow {
+  no: string; date: string; customerName: string; reason?: string; itemCount: number; total: number; currency: string;
+  saleInvoiceNo?: string; returnInvoiceNo?: string; hasInvoice: boolean; collectionId?: string; signedBy?: string;
+}
+
+/** İade Formları sayfası: sayfa açılınca bir kez, son 500 form (özet sütunlar) */
+export async function fetchReturnForms(): Promise<ReturnRow[]> {
+  const { data, error } = await supabase.from('return_forms')
+    .select('no, date, customer_name, reason, items, total, currency, sale_invoice_no, return_invoice_no, invoice_path, collection_id, signed_by')
+    .order('seq', { ascending: false }).limit(500);
+  if (error) throw error;
+  return (data || []).map(r => ({
+    no: r.no, date: r.date, customerName: r.customer_name, reason: r.reason ?? undefined,
+    itemCount: Array.isArray(r.items) ? r.items.length : 0, total: Number(r.total ?? 0), currency: r.currency,
+    saleInvoiceNo: r.sale_invoice_no ?? undefined, returnInvoiceNo: r.return_invoice_no ?? undefined,
+    hasInvoice: !!r.invoice_path, collectionId: r.collection_id ?? undefined, signedBy: r.signed_by ?? undefined,
+  }));
+}
