@@ -151,6 +151,8 @@ export interface Collection {
   bankName?: string;     // Çek / senet bilgileri
   bankBranch?: string;
   checkNo?: string;
+  /** Çek/senet borçlusu (keşideci); boşsa firma */
+  drawer?: string;
   /** Çek hesap no */
   accountNo?: string;
   dueDate?: string;      // Vade (YYYY-MM-DD)

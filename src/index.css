@@ -153,24 +153,27 @@ html, body {
   grid-template-areas:
     "no m m del"
     "amt amt amt dvz"
+    "brc brc brc brc"
     "vade vade cno cno"
     "bank bank sube sube"
     "hno hno hno hno";
 }
+/* Sıra makbuzdaki gibi: ödeme, borçlu, banka, şube, çek no, hesap no, vade, tutar */
 .crow > :nth-child(1) { grid-area: no; }
 .crow > :nth-child(2) { grid-area: m; }
-.crow > :nth-child(3) { grid-area: amt; }
-.crow > :nth-child(4) { grid-area: dvz; }
-.crow > :nth-child(5) { grid-area: vade; }
+.crow > :nth-child(3) { grid-area: brc; }
+.crow > :nth-child(4) { grid-area: bank; }
+.crow > :nth-child(5) { grid-area: sube; }
 .crow > :nth-child(6) { grid-area: cno; }
-.crow > :nth-child(7) { grid-area: bank; }
-.crow > :nth-child(8) { grid-area: sube; }
-.crow > :nth-child(9) { grid-area: hno; }
-.crow > :nth-child(10) { grid-area: del; }
+.crow > :nth-child(7) { grid-area: hno; }
+.crow > :nth-child(8) { grid-area: vade; }
+.crow > :nth-child(9) { grid-area: amt; }
+.crow > :nth-child(10) { grid-area: dvz; }
+.crow > :nth-child(11) { grid-area: del; }
 @media (min-width: 768px) {
   .crow {
-    grid-template-columns: 1.5rem 7.5rem minmax(7rem, 1fr) 4rem 9.5rem minmax(6rem, 0.8fr) minmax(7rem, 1fr) minmax(6rem, 0.9fr) minmax(6rem, 0.9fr) 2rem;
-    grid-template-areas: "no m amt dvz vade cno bank sube hno del";
+    grid-template-columns: 1.5rem 6.5rem minmax(7rem, 1.2fr) minmax(6.5rem, 1fr) minmax(6rem, 0.9fr) minmax(5.5rem, 0.8fr) minmax(5.5rem, 0.8fr) 8.75rem minmax(6.5rem, 1fr) 3.75rem 2rem;
+    grid-template-areas: "no m brc bank sube cno hno vade amt dvz del";
   }
 }
 }

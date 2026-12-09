@@ -801,6 +801,7 @@ const LedgerForm: React.FC<{
           bankBranch: hasDue ? trimOrUndef(col.bankBranch) : undefined,
           checkNo: hasDue ? trimOrUndef(col.checkNo) : undefined,
           accountNo: col.method === 'Çek' ? trimOrUndef(col.accountNo) : undefined,
+          drawer: hasDue ? trimOrUndef(col.drawer) : undefined,
           dueDate: hasDue ? trimOrUndef(col.dueDate) : undefined,
         }
       : { ...exp, ...common, category: exp.category.trim(), region: trimOrUndef(exp.region) });
@@ -896,6 +897,9 @@ const LedgerForm: React.FC<{
 
           {hasDue && (
             <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 grid grid-cols-2 gap-3">
+              <Field label="Borçlu (çeki/senedi veren; boşsa firma)" className="col-span-2">
+                <input value={col.drawer || ''} onChange={e => set({ drawer: e.target.value })} placeholder={col.customerName || ''} className={`${inputCls} bg-white`} />
+              </Field>
               <Field label="Vade *">
                 <DateInput required value={col.dueDate || ''} onChange={v => set({ dueDate: v })} className={`${inputCls} bg-white`} />
               </Field>
@@ -955,7 +959,7 @@ const LedgerForm: React.FC<{
   );
 };
 
-type Piece = Pick<Collection, 'method' | 'amount' | 'currency' | 'dueDate' | 'checkNo' | 'bankName' | 'bankBranch' | 'accountNo'> & { key: string };
+type Piece = Pick<Collection, 'method' | 'amount' | 'currency' | 'dueDate' | 'checkNo' | 'bankName' | 'bankBranch' | 'accountNo' | 'drawer'> & { key: string };
 /** Çek no "1962548" → "1962549" (baştaki sıfırlar korunur); sayı değilse aynen kalır */
 const nextNo = (v?: string) => {
   const m = v?.trim().match(/^(.*?)(\d+)$/);
@@ -1039,6 +1043,7 @@ const MultiCollectionForm: React.FC<{
         bankName: due && r.method === 'Çek' ? t(r.bankName) : undefined,
         bankBranch: due && r.method === 'Çek' ? t(r.bankBranch) : undefined,
         accountNo: due && r.method === 'Çek' ? t(r.accountNo) : undefined,
+        drawer: due ? t(r.drawer) : undefined,
         createdAt: new Date(now + i).toISOString(), updatedAt: new Date(now + i).toISOString(),
       });
     });
@@ -1049,7 +1054,7 @@ const MultiCollectionForm: React.FC<{
   return (
     <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onCancel}>
       <form onSubmit={submit} onClick={e => e.stopPropagation()}
-        className="bg-white w-full sm:max-w-5xl rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
+        className="bg-white w-full sm:max-w-6xl rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[94vh]">
         <div className="px-4 sm:px-6 py-4 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white flex items-center justify-between">
           <h3 className="font-black text-lg tracking-tight">Yeni Tahsilat</h3>
           <button type="button" onClick={onCancel} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white"><X className="w-5 h-5" /></button>
@@ -1084,7 +1089,7 @@ const MultiCollectionForm: React.FC<{
 
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="hidden md:grid crow px-2 py-1.5 bg-slate-100 text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-              <span>#</span><span>Ödeme</span><span className="text-right">Tutar</span><span>Dvz</span><span>Vade</span><span>Çek / Senet No</span><span>Banka</span><span>Şube</span><span>Hesap No</span><span />
+              <span>#</span><span>Ödeme</span><span>Borçlu</span><span>Banka</span><span>Şube</span><span>Çek / Senet No</span><span>Hesap No</span><span>Vade</span><span className="text-right">Tutar</span><span>Dvz</span><span />
             </div>
             <div ref={tableRef} className="divide-y divide-slate-200" onKeyDownCapture={onKeyDown}>
               {rows.map((r, i) => {
@@ -1096,16 +1101,17 @@ const MultiCollectionForm: React.FC<{
                     <select value={r.method} onChange={e => setRow(i, { method: e.target.value })} className={c} title="Ödeme şekli">
                       {methods.map(m => <option key={m} value={m}>{m}</option>)}
                     </select>
+                    <input disabled={!due} placeholder={due ? 'Borçlu' : '—'} value={due ? r.drawer || '' : ''} onChange={e => setRow(i, { drawer: e.target.value })} className={c} title="Borçlu (çeki/senedi veren)" />
+                    <TextSuggest disabled={!cek} options={BANKS} snap placeholder="Banka" value={cek ? r.bankName || '' : ''} onChange={v => setRow(i, { bankName: v })} className={c} title="Banka" />
+                    <TextSuggest disabled={!cek} options={branchList} placeholder="Şube" value={cek ? r.bankBranch || '' : ''} onChange={v => setRow(i, { bankBranch: v })} className={c} title="Şube" />
+                    <input disabled={!due} placeholder={due ? `${r.method} no` : '—'} value={due ? r.checkNo || '' : ''} onChange={e => setRow(i, { checkNo: e.target.value })} className={c} title="Çek / senet no" />
+                    <input disabled={!cek} placeholder={cek ? 'Hesap no' : '—'} value={cek ? r.accountNo || '' : ''} onChange={e => setRow(i, { accountNo: e.target.value })} className={c} title="Hesap no" />
+                    <DateInput disabled={!due} value={due ? r.dueDate || '' : ''} onChange={v => setRow(i, { dueDate: v })} className={c} title="Vade" />
                     <DecimalInput data-amt placeholder="Tutar" value={r.amount || 0} onValueChange={v => setRow(i, { amount: v })}
                       onFocus={e => e.target.select()} className={`${c} text-right tabular-nums`} title="Tutar" />
                     <select value={r.currency} onChange={e => setRow(i, { currency: e.target.value as Currency })} className={`${c} !px-1`} title="Para birimi">
                       {CURRENCIES.map(cu => <option key={cu} value={cu}>{CURRENCY_LABEL[cu]}</option>)}
                     </select>
-                    <DateInput disabled={!due} value={due ? r.dueDate || '' : ''} onChange={v => setRow(i, { dueDate: v })} className={c} title="Vade" />
-                    <input disabled={!due} placeholder={due ? `${r.method} no` : '—'} value={due ? r.checkNo || '' : ''} onChange={e => setRow(i, { checkNo: e.target.value })} className={c} title="Çek / senet no" />
-                    <TextSuggest disabled={!cek} options={BANKS} snap placeholder="Banka" value={cek ? r.bankName || '' : ''} onChange={v => setRow(i, { bankName: v })} className={c} title="Banka" />
-                    <TextSuggest disabled={!cek} options={branchList} placeholder="Şube" value={cek ? r.bankBranch || '' : ''} onChange={v => setRow(i, { bankBranch: v })} className={c} title="Şube" />
-                    <input disabled={!cek} placeholder={cek ? 'Hesap no' : '—'} value={cek ? r.accountNo || '' : ''} onChange={e => setRow(i, { accountNo: e.target.value })} className={c} title="Hesap no" />
                     <button type="button" tabIndex={-1} disabled={rows.length === 1} onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
                       className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 self-center justify-self-end" title="Satırı sil">
                       <Trash2 className="w-4 h-4" />
