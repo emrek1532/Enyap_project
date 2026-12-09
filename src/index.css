@@ -154,7 +154,8 @@ html, body {
     "no m m del"
     "amt amt amt dvz"
     "vade vade cno cno"
-    "bank bank sube sube";
+    "bank bank sube sube"
+    "hno hno hno hno";
 }
 .crow > :nth-child(1) { grid-area: no; }
 .crow > :nth-child(2) { grid-area: m; }
@@ -164,11 +165,12 @@ html, body {
 .crow > :nth-child(6) { grid-area: cno; }
 .crow > :nth-child(7) { grid-area: bank; }
 .crow > :nth-child(8) { grid-area: sube; }
-.crow > :nth-child(9) { grid-area: del; }
+.crow > :nth-child(9) { grid-area: hno; }
+.crow > :nth-child(10) { grid-area: del; }
 @media (min-width: 768px) {
   .crow {
-    grid-template-columns: 1.5rem 7.5rem minmax(7rem, 1fr) 4rem 9.5rem minmax(6rem, 0.8fr) minmax(7rem, 1fr) minmax(6rem, 0.9fr) 2rem;
-    grid-template-areas: "no m amt dvz vade cno bank sube del";
+    grid-template-columns: 1.5rem 7.5rem minmax(7rem, 1fr) 4rem 9.5rem minmax(6rem, 0.8fr) minmax(7rem, 1fr) minmax(6rem, 0.9fr) minmax(6rem, 0.9fr) 2rem;
+    grid-template-areas: "no m amt dvz vade cno bank sube hno del";
   }
 }
 }

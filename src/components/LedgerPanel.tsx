@@ -800,6 +800,7 @@ const LedgerForm: React.FC<{
           bankName: hasDue ? trimOrUndef(col.bankName) : undefined,
           bankBranch: hasDue ? trimOrUndef(col.bankBranch) : undefined,
           checkNo: hasDue ? trimOrUndef(col.checkNo) : undefined,
+          accountNo: col.method === 'Çek' ? trimOrUndef(col.accountNo) : undefined,
           dueDate: hasDue ? trimOrUndef(col.dueDate) : undefined,
         }
       : { ...exp, ...common, category: exp.category.trim(), region: trimOrUndef(exp.region) });
@@ -931,6 +932,9 @@ const LedgerForm: React.FC<{
                       renderItem={b => <span className="text-sm text-slate-800">{b}</span>}
                     />
                   </Field>
+                  <Field label="Hesap No" className="col-span-2">
+                    <input value={col.accountNo || ''} onChange={e => set({ accountNo: e.target.value })} className={`${inputCls} bg-white`} />
+                  </Field>
                 </>
               )}
             </div>
@@ -951,7 +955,7 @@ const LedgerForm: React.FC<{
   );
 };
 
-type Piece = Pick<Collection, 'method' | 'amount' | 'currency' | 'dueDate' | 'checkNo' | 'bankName' | 'bankBranch'> & { key: string };
+type Piece = Pick<Collection, 'method' | 'amount' | 'currency' | 'dueDate' | 'checkNo' | 'bankName' | 'bankBranch' | 'accountNo'> & { key: string };
 /** Çek no "1962548" → "1962549" (baştaki sıfırlar korunur); sayı değilse aynen kalır */
 const nextNo = (v?: string) => {
   const m = v?.trim().match(/^(.*?)(\d+)$/);
@@ -1034,6 +1038,7 @@ const MultiCollectionForm: React.FC<{
         dueDate: due ? t(r.dueDate) : undefined, checkNo: due ? t(r.checkNo) : undefined,
         bankName: due && r.method === 'Çek' ? t(r.bankName) : undefined,
         bankBranch: due && r.method === 'Çek' ? t(r.bankBranch) : undefined,
+        accountNo: due && r.method === 'Çek' ? t(r.accountNo) : undefined,
         createdAt: new Date(now + i).toISOString(), updatedAt: new Date(now + i).toISOString(),
       });
     });
@@ -1079,7 +1084,7 @@ const MultiCollectionForm: React.FC<{
 
           <div className="rounded-xl border border-slate-200 overflow-hidden">
             <div className="hidden md:grid crow px-2 py-1.5 bg-slate-100 text-[11px] font-bold text-slate-600 uppercase tracking-wide">
-              <span>#</span><span>Ödeme</span><span className="text-right">Tutar</span><span>Dvz</span><span>Vade</span><span>Çek / Senet No</span><span>Banka</span><span>Şube</span><span />
+              <span>#</span><span>Ödeme</span><span className="text-right">Tutar</span><span>Dvz</span><span>Vade</span><span>Çek / Senet No</span><span>Banka</span><span>Şube</span><span>Hesap No</span><span />
             </div>
             <div ref={tableRef} className="divide-y divide-slate-200" onKeyDownCapture={onKeyDown}>
               {rows.map((r, i) => {
@@ -1100,6 +1105,7 @@ const MultiCollectionForm: React.FC<{
                     <input disabled={!due} placeholder={due ? `${r.method} no` : '—'} value={due ? r.checkNo || '' : ''} onChange={e => setRow(i, { checkNo: e.target.value })} className={c} title="Çek / senet no" />
                     <TextSuggest disabled={!cek} options={BANKS} snap placeholder="Banka" value={cek ? r.bankName || '' : ''} onChange={v => setRow(i, { bankName: v })} className={c} title="Banka" />
                     <TextSuggest disabled={!cek} options={branchList} placeholder="Şube" value={cek ? r.bankBranch || '' : ''} onChange={v => setRow(i, { bankBranch: v })} className={c} title="Şube" />
+                    <input disabled={!cek} placeholder={cek ? 'Hesap no' : '—'} value={cek ? r.accountNo || '' : ''} onChange={e => setRow(i, { accountNo: e.target.value })} className={c} title="Hesap no" />
                     <button type="button" tabIndex={-1} disabled={rows.length === 1} onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
                       className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 self-center justify-self-end" title="Satırı sil">
                       <Trash2 className="w-4 h-4" />
