@@ -79,6 +79,7 @@ const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQ
 const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
 const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
 const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
+const ReturnsPanel = lazy(() => import('./components/ReturnsPanel').then(m => ({ default: m.ReturnsPanel })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
@@ -154,7 +155,7 @@ function Gate({ session }: { session: Session }) {
 }
 
 // Üstteki "Menü" sırası
-const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'notes', 'reports', 'admin'];
+const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'returns', 'notes', 'reports', 'admin'];
 const MENU_TITLE: Partial<Record<ActiveTab, string>> = { collections: 'Tahsilat', expenses: 'Harcama' };
 
 // Kayıt türü → yetki bölümü (müşteriler ve hareketler tüm aktif kullanıcılara açık)
@@ -181,6 +182,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       case 'materials': return can(profile, 'materials') || can(profile, 'suppliers');
       case 'admin': return profile.isAdmin;
       case 'posuppliers': return can(profile, 'purchases');
+      case 'returns': return can(profile, 'collections');
       default: return can(profile, tab as Module);
     }
   };
@@ -851,6 +853,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     persist([{ kind: 'upsert', entity: 'collections', record }]);
   };
 
+  // İade formuyla sunucuda açılan İade satırı yalnız yerel listeye eklenir
+  const addLocalCollection = (c: Collection) => mutate(d => ({ ...d, collections: [c, ...(d.collections || []).filter(x => x.id !== c.id)] }));
+
   const handleDeleteCollection = (id: string) => {
     mutate(d => ({ ...d, collections: (d.collections || []).filter(c => c.id !== id) }));
     persist([{ kind: 'delete', entity: 'collections', id }]);
@@ -1178,11 +1183,23 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onViewChange={setLedgerView}
             userName={userName}
             quotes={liveQuotes}
-            onLocalAdd={(c) => mutate(d => ({ ...d, collections: [c, ...(d.collections || []).filter(x => x.id !== c.id)] }))}
+            onLocalAdd={addLocalCollection}
           />
         )}
 
         {/* Yapılan Harcamalar */}
+        {activeTab === 'returns' && (
+          <ReturnsPanel
+            customers={data.customers || []}
+            quotes={liveQuotes}
+            userName={userName}
+            currentRole={currentRole}
+            canEdit={toolAllow.collection}
+            onLocalAdd={addLocalCollection}
+            newRequest={newRequest}
+          />
+        )}
+
         {activeTab === 'expenses' && (
           <LedgerPanel
             kind="expenses"
