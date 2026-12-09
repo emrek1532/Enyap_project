@@ -353,7 +353,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
               <div key={c.id} className="p-3">
                 <button onClick={() => setViewing(c)} className="w-full text-left flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="font-bold text-[#0B2343] text-sm leading-snug break-words">{c.name}<StatusBadge c={c} /></div>
+                    <div className="font-bold text-[#0B2343] text-sm leading-snug line-clamp-2 break-words" title={c.name}>{c.name}<StatusBadge c={c} /></div>
                     <div className="text-[11px] text-[#5E7491] mt-0.5">{c.city || '—'}{st.lastDate ? ` · son teklif ${new Date(st.lastDate).toLocaleDateString('tr-TR')}` : ''}</div>
                   </div>
                   <div className="text-right shrink-0">
