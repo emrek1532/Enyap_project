@@ -6,6 +6,7 @@
 import { supabase } from './supabase';
 import { foldTr } from './materials';
 import type { Quote } from '../types';
+import { CariInfo, CariInfoRow, mergeInfo, nameKey } from './cariInfo';
 
 export type PoStatus = 'acik' | 'kismi' | 'geldi' | 'iptal';
 export type PoCurrency = 'TRY' | 'USD' | 'EUR';
@@ -213,14 +214,32 @@ export const costTotals = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency
 
 /* ---- Tedarikçi kartları ---- */
 
-export interface PoSupplier { id: string; name: string; phone?: string; contact?: string; email?: string; note?: string }
+export interface PoSupplier extends CariInfo { id: string; name: string; phone?: string; contact?: string; email?: string; note?: string; mikroCode?: string }
 /** Tedarikçi adı eşleştirme: büyük/küçük harf, Türkçe harf, şirket ekleri (A.Ş., Ltd. Şti., San. Tic.) önemsiz */
 export const supplierKey = (s: string) => foldTr(s).replace(/[.,]/g, ' ')
   .replace(/\b(a ?s|ltd|sti|san|tic|ve|limited|sirketi|anonim|insaat|muh|paz|dis)\b/g, ' ').replace(/\s+/g, ' ').trim();
 
+const SUP_COLS = 'id,name,phone,contact,email,note,mikro_code,street,lane,postal_code,district,province,tax_office,tax_no';
+const rowToSup = (r: Row): PoSupplier => ({
+  id: r.id, name: r.name, phone: r.phone ?? undefined, contact: r.contact ?? undefined, email: r.email ?? undefined, note: r.note ?? undefined,
+  mikroCode: r.mikro_code ?? undefined, street: r.street ?? undefined, lane: r.lane ?? undefined, postalCode: r.postal_code ?? undefined,
+  district: r.district ?? undefined, province: r.province ?? undefined, taxOffice: r.tax_office ?? undefined, taxNo: r.tax_no ?? undefined,
+});
+const t = (v?: string) => v?.trim() || null;
+const supToRow = (s: PoSupplier) => ({
+  name: s.name.trim(), phone: t(s.phone), contact: t(s.contact), email: t(s.email), note: t(s.note), mikro_code: t(s.mikroCode),
+  street: t(s.street), lane: t(s.lane), postal_code: t(s.postalCode), district: t(s.district), province: t(s.province), tax_office: t(s.taxOffice), tax_no: t(s.taxNo),
+});
+
 export async function fetchPoSuppliers(): Promise<PoSupplier[]> {
-  const data = must(await supabase.from('po_suppliers').select('id,name,phone,contact,email,note').order('name').limit(3000));
-  return ((data || []) as Row[]).map(r => ({ id: r.id, name: r.name, phone: r.phone ?? undefined, contact: r.contact ?? undefined, email: r.email ?? undefined, note: r.note ?? undefined }));
+  // Supabase tek sorguda en fazla 1000 satır verir: sayfa sayfa çekilir (1285+ tedarikçi)
+  const all: Row[] = [];
+  for (let from = 0; ; from += 1000) {
+    const data = (must(await supabase.from('po_suppliers').select(SUP_COLS).order('name').order('id').range(from, from + 999)) || []) as Row[];
+    all.push(...data);
+    if (data.length < 1000) break;
+  }
+  return all.map(rowToSup);
 }
 /** Yeni tedarikçiyi listeye ekler (varsa dokunmaz) */
 export async function ensurePoSupplier(name: string): Promise<void> {
@@ -230,9 +249,31 @@ export async function ensurePoSupplier(name: string): Promise<void> {
   await supabase.from('po_suppliers').insert({ name: n }).then(() => undefined, () => undefined);
 }
 export async function savePoSupplier(s: PoSupplier): Promise<PoSupplier> {
-  const row = { name: s.name.trim(), phone: s.phone?.trim() || null, contact: s.contact?.trim() || null, email: s.email?.trim() || null, note: s.note?.trim() || null, updated_at: new Date().toISOString() };
-  const r = must(await (s.id ? supabase.from('po_suppliers').update(row).eq('id', s.id) : supabase.from('po_suppliers').insert(row)).select('id,name,phone,contact,email,note').single()) as Row;
-  return { id: r.id, name: r.name, phone: r.phone ?? undefined, contact: r.contact ?? undefined, email: r.email ?? undefined, note: r.note ?? undefined };
+  const row = { ...supToRow(s), updated_at: new Date().toISOString() };
+  const r = must(await (s.id ? supabase.from('po_suppliers').update(row).eq('id', s.id) : supabase.from('po_suppliers').insert(row)).select(SUP_COLS).single()) as Row;
+  return rowToSup(r);
+}
+
+/** Mikro cari bilgi listesini tedarikçi kartlarına yazar: önce muhasebe kodu (kartta kayıtlı 320.01…), sonra Satıcı satırında ad.
+ *  Yeni tedarikçi açmaz; kayıtlı Mikro (muhasebe) kodu değiştirilmez, boşsa yazılır. */
+export async function applyCariInfoToSuppliers(rows: CariInfoRow[]): Promise<{ matched: number; updated: number }> {
+  const list = await fetchPoSuppliers();
+  const byCode = new Map(list.filter(s => s.mikroCode).map(s => [s.mikroCode!, s]));
+  const byName = new Map(list.map(s => [nameKey(s.name), s]));
+  const now = new Date().toISOString();
+  const ups: Row[] = [];
+  const seen = new Set<string>();
+  let matched = 0;
+  for (const r of rows) {
+    const s = (r.muhCode && byCode.get(r.muhCode)) || (r.supplier ? byName.get(nameKey(r.title)) : undefined);
+    if (!s || seen.has(s.id)) continue;
+    seen.add(s.id); matched++;
+    const next = mergeInfo({ ...s }, r);
+    const code = s.mikroCode || r.muhCode;
+    if (next || code !== s.mikroCode) ups.push({ id: s.id, ...supToRow({ ...(next || s), mikroCode: code }), updated_at: now });
+  }
+  for (let i = 0; i < ups.length; i += 300) must(await supabase.from('po_suppliers').upsert(ups.slice(i, i + 300), { onConflict: 'id' }));
+  return { matched, updated: ups.length };
 }
 
 /* ---- Belgeler (gizli 'purchases' kovası; yalnız sipariş açılınca) ---- */

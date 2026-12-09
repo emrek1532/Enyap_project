@@ -1363,6 +1363,13 @@ const SupplierEditor: React.FC<{ init: PoSupplier; canEdit: boolean; orders: Pur
         {f('contact', 'Yetkili', 'Ör. Ahmet Bey')}
         {f('phone', 'Telefon', '0532 …', 'tel')}
         {f('email', 'E-posta', 'ornek@firma.com', 'email')}
+        {f('street', 'Cadde', '')}
+        {f('lane', 'Sokak', '')}
+        {f('district', 'İlçe', '')}
+        {f('province', 'İl', '')}
+        {f('postalCode', 'Posta kodu', '')}
+        {f('taxOffice', 'Vergi dairesi', '')}
+        {f('taxNo', 'Vergi no', '')}
       </div>
       <div><label className={lbl}>Not</label><input value={s.note || ''} disabled={!canEdit} onChange={e => setS({ ...s, note: e.target.value })} placeholder="Ör. ödeme vadesi, hangi ürünler" className={inp} /></div>
       {ph && (
