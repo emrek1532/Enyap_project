@@ -1,7 +1,7 @@
 import { listCard, ctrl, theadCls, SearchBox, FilterBar, WideOnly, NarrowOnly, LastEdit, NewButton } from './ListUI';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Pencil, Trash2, X, Wallet, Receipt, ReceiptText, Send, Loader2, Camera } from 'lucide-react';
-import { Collection, Customer, Expense, UserRole } from '../types';
+import { Plus, Pencil, Trash2, X, Wallet, Receipt, ReceiptText, Send, Loader2, Camera, PackageX } from 'lucide-react';
+import { Collection, Customer, Expense, Quote, UserRole } from '../types';
 import { CURRENCY_LABEL, Currency } from '../lib/money';
 import { findCustomer } from '../lib/customers';
 import { DecimalInput } from './DecimalInput';
@@ -10,6 +10,7 @@ import { CityInput, TextSuggest } from './TextSuggest';
 import { PrintDoc, useReportSender } from './ReportPrint';
 import { SuggestInput } from './SuggestInput';
 import { CollectionReceipt } from './CollectionReceipt';
+import { ReturnFormModal } from './ReturnFormModal';
 
 const CEK_SENET = '__cek_senet';
 export const COLLECTION_METHODS = ['Çek', 'Nakit', 'Havale/EFT', 'Kredi Kartı', 'Senet', IADE];
@@ -39,6 +40,10 @@ interface LedgerPanelProps {
   onViewChange?: (v: { records: LedgerRecord[]; label: string } | null) => void;
   /** Makbuzda "Tahsil Eden" (giriş yapan kişi) */
   userName?: string;
+  /** İade formunda "Tekliften çek" için (yalnız tahsilatlar) */
+  quotes?: Quote[];
+  /** İade formuyla sunucuda açılan İade satırı yerel listeye eklenir (yeniden yazılmaz) */
+  onLocalAdd?: (c: Collection) => void;
 }
 
 const LIST_PAGE = 25;
@@ -92,7 +97,7 @@ const withExisting = (base: string[], values: (string | undefined)[]) => {
   return [...set];
 };
 
-export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, startDraft, onStartNewHandled, onViewChange, userName = '' }) => {
+export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, startDraft, onStartNewHandled, onViewChange, userName = '', quotes = [], onLocalAdd }) => {
   const isCollection = kind === 'collections';
   const t = isCollection
     ? { one: 'Tahsilat', party: 'Müşteri / Firma', Icon: Wallet, tone: 'text-[#008F79] bg-[#E6F7F4]' }
@@ -135,8 +140,20 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       : all.filter(x => receiptKey(x) === receiptKey(c) && !(x.receiptNo || issuedNos[x.id]));
     setReceiptFor(items.length ? items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [c]);
   };
+  // İade malzeme formu: İade satırında form (varsa açılır, yoksa o satıra bağlı yeni form); üstte "+ İade formu"
+  const [returnFor, setReturnFor] = useState<{ no?: string; link?: Collection } | null>(null);
+  const returnBtn = (c: Collection, cls: string) => {
+    const no = c.receiptNo || issuedNos[c.id];
+    return (
+      <button onClick={e => { e.stopPropagation(); setReturnFor(no ? { no } : { link: c }); }} title={no ? `İade formu ${no}` : 'İade formu'}
+        className={`${cls} gap-1 text-xs font-bold ${no ? 'bg-amber-50 text-amber-700 hover:bg-amber-100' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}>
+        <PackageX className="w-4 h-4" /> İade formu
+      </button>
+    );
+  };
   const receiptBtn = (r: LedgerRecord, cls: string) => {
-    if (!isCollection || r.method === IADE) return null;
+    if (!isCollection) return null;
+    if (r.method === IADE) return returnBtn(r as Collection, cls);
     const has = !!((r as Collection).receiptNo || issuedNos[r.id]);
     return (
       <button onClick={e => { e.stopPropagation(); openReceipt(r); }} title={has ? `Makbuz ${(r as Collection).receiptNo || issuedNos[r.id]}` : 'Makbuz'}
@@ -530,7 +547,12 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       {/* Filtreler */}
       <FilterBar className={`${listCard} p-3 sm:p-4 flex flex-col gap-3`}
         active={(methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
-        search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
+        search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{isCollection && canNew && (
+          <button type="button" onClick={() => setReturnFor({})} title="İade formu" aria-label="İade formu"
+            className="shrink-0 h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-slate-200 bg-white text-slate-700 hover:bg-slate-50 text-sm font-bold">
+            <PackageX className="w-5 h-5" /><span className="hidden sm:inline whitespace-nowrap">İade formu</span>
+          </button>
+        )}{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 [&>select]:h-10 [&>select]:rounded-xl">
           {isCollection && !dueView && (
             <select value={methodFilter} onChange={e => changed(setMethodFilter)(e.target.value)} className={ctrl}>
@@ -682,6 +704,16 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       </div>}
 
       {report.modal}
+      {returnFor && (
+        <ReturnFormModal no={returnFor.no} link={returnFor.link} customers={customers} quotes={quotes}
+          userName={userName} currentRole={currentRole} canSign={canNew !== false}
+          onIssued={(no, created, linkId) => {
+            if (created) onLocalAdd?.(created);
+            const id = created?.id || linkId;
+            if (id) setIssuedNos(m => ({ ...m, [id]: no }));
+          }}
+          onClose={() => setReturnFor(null)} />
+      )}
       {receiptFor && (
         <CollectionReceipt items={receiptFor} userName={userName} canSign={canNew !== false}
           knownNo={receiptFor.map(c => issuedNos[c.id]).find(Boolean)}

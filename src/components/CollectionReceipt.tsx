@@ -14,7 +14,7 @@ import { amountInWords, fetchReceipt, issueReceipt, ReceiptMeta, saveSignature, 
 const W = 760; // makbuz çizim genişliği (px); A5 yatay oranında
 const H = 535;
 
-const COMPANY = [
+export const COMPANY = [
   'İ.O.S.B. Sefaköy San. Sit. 4. Blok',
   'No: 21  Başakşehir / İSTANBUL',
   'Tel.  : (0.212) 510 25 36 - 37',
@@ -129,7 +129,7 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
 });
 
 /** Parmakla imza alanı */
-const SignaturePad: React.FC<{ onChange: (empty: boolean) => void; padRef: React.MutableRefObject<HTMLCanvasElement | null> }> = ({ onChange, padRef }) => {
+export const SignaturePad: React.FC<{ onChange: (empty: boolean) => void; padRef: React.MutableRefObject<HTMLCanvasElement | null> }> = ({ onChange, padRef }) => {
   const drawing = useRef(false);
   useEffect(() => {
     const cv = padRef.current!;
@@ -149,7 +149,7 @@ const SignaturePad: React.FC<{ onChange: (empty: boolean) => void; padRef: React
 };
 
 /** Çizimi boş kenarlarından kırpıp PNG yapar */
-function trimmedPng(cv: HTMLCanvasElement): Promise<Blob> {
+export function trimmedPng(cv: HTMLCanvasElement): Promise<Blob> {
   const ctx = cv.getContext('2d')!;
   const { width, height } = cv;
   const px = ctx.getImageData(0, 0, width, height).data;
@@ -165,9 +165,9 @@ function trimmedPng(cv: HTMLCanvasElement): Promise<Blob> {
   return new Promise((res, rej) => out.toBlob(b => (b ? res(b) : rej(new Error('imza'))), 'image/png'));
 }
 
-const blobToDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = rej; r.readAsDataURL(b); });
+export const blobToDataUrl = (b: Blob) => new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result as string); r.onerror = rej; r.readAsDataURL(b); });
 
-async function buildPdf(node: HTMLElement, fileName: string): Promise<File> {
+export async function buildPdf(node: HTMLElement, fileName: string): Promise<File> {
   const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
   // Ölçekli önizleme yerine tam boy kopya çizilir
   const holder = document.createElement('div');
