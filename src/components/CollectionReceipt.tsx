@@ -188,10 +188,10 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
         <div style={{ width: 210, textAlign: 'center' }}>
           <div style={{ fontSize: 11 }}>Tahsil Eden</div>
+          <div style={{ fontSize: 11, fontWeight: 700 }}>{collector}</div>
           <div style={{ height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
             {signature && <img src={signature} alt="İmza" style={{ maxHeight: 56, maxWidth: 200 }} />}
           </div>
-          <div style={{ fontSize: 11, fontWeight: 700 }}>{collector}</div>
         </div>
       </div>
     </div>
