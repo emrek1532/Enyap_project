@@ -1225,7 +1225,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {/* Malzemeler (fiyat kataloğu) */}
         {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? setEditingQuote : undefined} />}
 
-        {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} activities={data.activities} newRequest={newRequest} />}
+        {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} newRequest={newRequest} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
 
         {/* Rapor */}
         {activeTab === 'reports' && (

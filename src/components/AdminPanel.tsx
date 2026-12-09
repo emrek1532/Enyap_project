@@ -1,8 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, Clock, Copy, KeyRound, Loader2, Pause, Play, ShieldCheck, Trash2, UserPlus, UserRound, X } from 'lucide-react';
-import { ActivityLog } from '../types';
+import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, ShieldCheck, Trash2, UserPlus, UserRound, Users, X } from 'lucide-react';
+import { ActivityLog, Quote } from '../types';
 import { FLAGS, Level, MODULES, PRESETS, Profile, createUser, levelOf, listProfiles, removeUser, renameUser, setUserPassword, updateProfile } from '../lib/access';
-import { listCard, NewButton } from './ListUI';
+import { ChipRow, ctrl, listCard, StatusPill, UnderlineTabs } from './ListUI';
+import { AuditRow, ENTITY, FIELD, NotifRow, OP, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
+import { trMoney } from '../lib/num';
 
 type Perms = Profile['perms'];
 
@@ -237,19 +239,320 @@ const UserDetail: React.FC<{ u: Profile; me: boolean; busy: boolean; run: (fn: (
   );
 };
 
-/** Yönetim: kişi ekleme, onay, ayrıntılı yetkiler ve hareket kaydı (sadece yönetici görür) */
-export const AdminPanel: React.FC<{ meId: string; activities: ActivityLog[]; newRequest?: number; demoUsers?: Profile[] }> = ({ meId, activities, newRequest, demoUsers }) => {
+
+/* ---------- Hareketler ve bildirimler ---------- */
+
+const ENTITY_CHIPS: { key: string; label: string }[] = [
+  { key: '', label: 'Hepsi' }, { key: 'quotes', label: 'Teklif' }, { key: 'customers', label: 'Müşteri' }, { key: 'collections', label: 'Tahsilat' },
+  { key: 'expenses', label: 'Harcama' }, { key: 'quote_requests', label: 'Talep' }, { key: 'purchase_orders', label: 'Sipariş' }, { key: 'notes', label: 'Not' },
+  { key: 'return_forms', label: 'İade' }, { key: 'collection_receipts', label: 'Makbuz' }, { key: 'po_suppliers', label: 'Tedarikçi' },
+];
+const OP_CLS: Record<AuditRow['op'], string> = {
+  ekle: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  degistir: 'bg-sky-50 text-sky-700 border-sky-200',
+  sil: 'bg-rose-50 text-rose-700 border-rose-200',
+};
+const dayLabel = (iso: string) => {
+  const d = new Date(iso); const t = new Date(); t.setHours(0, 0, 0, 0);
+  const diff = Math.round((t.getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 864e5);
+  return diff === 0 ? 'Bugün' : diff === 1 ? 'Dün' : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+};
+const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const changeSummary = (a: AuditRow, names: Map<string, string>) => {
+  const c = a.changes || {};
+  if (a.op === 'degistir' && c.status) return `Durum: ${showVal('status', c.status[0], names)} → ${showVal('status', c.status[1], names)}`;
+  const ks = Object.keys(c).filter(k => a.op !== 'ekle' || ['items', 'total_amount', 'amount', 'status', 'assigned_to'].includes(k));
+  if (a.op === 'ekle') return ks.map(k => `${FIELD[k] || k}: ${showVal(k, c[k][1], names)}`).join(' · ');
+  return ks.slice(0, 4).map(k => FIELD[k] || k).join(', ') + (ks.length > 4 ? ` +${ks.length - 4}` : '');
+};
+
+/** Günlere bölünmüş liste */
+function byDay<T extends { at: string }>(rows: T[]) {
+  const out: { day: string; rows: T[] }[] = [];
+  rows.forEach(r => { const d = dayLabel(r.at); const last = out[out.length - 1]; if (last && last.day === d) last.rows.push(r); else out.push({ day: d, rows: [r] }); });
+  return out;
+}
+
+const Empty: React.FC<{ text: string }> = ({ text }) => <p className="py-8 text-center text-sm text-slate-500">{text}</p>;
+const MoreBtn: React.FC<{ busy: boolean; onClick: () => void }> = ({ busy, onClick }) => (
+  <div className="p-3 flex justify-center">
+    <button type="button" disabled={busy} onClick={onClick} className="px-4 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-700 hover:bg-slate-50 disabled:opacity-50 inline-flex items-center gap-2">
+      {busy && <Loader2 className="w-4 h-4 animate-spin" />} Daha fazla göster
+    </button>
+  </div>
+);
+
+/** Tek hareket: dokununca eski → yeni alan tablosu ve o kaydın tüm geçmişi */
+const AuditItem: React.FC<{ a: AuditRow; names: Map<string, string>; showActor: boolean; onOpenQuote?: (id: string) => void }> = ({ a, names, showActor, onOpenQuote }) => {
+  const [open, setOpen] = useState(false);
+  const [hist, setHist] = useState<AuditRow[] | null>(null);
+  const who = (a.actor && names.get(a.actor)) || a.actorName || 'Bilinmiyor';
+  const ch = Object.entries(a.changes || {});
+  const sum = changeSummary(a, names);
+  return (
+    <div className={open ? 'bg-slate-50/70' : ''}>
+      <button type="button" onClick={() => setOpen(!open)} className="w-full text-left px-4 py-2.5 flex items-start gap-3 hover:bg-brand-50/40">
+        {showActor && <span className="mt-0.5 w-8 h-8 rounded-full bg-brand-50 text-brand-700 text-xs font-black flex items-center justify-center shrink-0">{initials(who)}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-sm">
+            {showActor && <span className="font-bold text-slate-900">{who}</span>}
+            <span className={`px-1.5 py-px rounded-md border text-[11px] font-bold ${OP_CLS[a.op]}`}>{ENTITY[a.entity] || a.entity} {OP[a.op]}</span>
+          </span>
+          <span className="block text-sm text-slate-800 break-words">{a.title || '—'}</span>
+          {sum && <span className="block text-xs text-slate-500 break-words">{sum}</span>}
+        </span>
+        <span className="text-xs text-slate-500 tabular-nums shrink-0 mt-0.5">{hhmm(a.at)}</span>
+      </button>
+      {open && (
+        <div className="px-4 pb-3 space-y-2">
+          {ch.length > 0 ? (
+            <div className="rounded-xl border border-slate-200 bg-white overflow-hidden">
+              <table className="w-full text-xs">
+                <thead className="bg-slate-50 text-slate-600"><tr><th className="text-left px-3 py-1.5 font-bold w-1/4">Alan</th>{a.op !== 'ekle' && <th className="text-left px-3 py-1.5 font-bold">Eski</th>}<th className="text-left px-3 py-1.5 font-bold">{a.op === 'ekle' ? 'Değer' : 'Yeni'}</th></tr></thead>
+                <tbody className="divide-y divide-slate-100">
+                  {ch.map(([k, [o, n]]) => (
+                    <tr key={k} className="align-top">
+                      <td className="px-3 py-1.5 font-semibold text-slate-700">{FIELD[k] || k}</td>
+                      {a.op !== 'ekle' && <td className="px-3 py-1.5 text-rose-700/80 line-through decoration-rose-300 break-words">{showVal(k, o, names)}</td>}
+                      <td className="px-3 py-1.5 text-emerald-800 break-words">{showVal(k, n, names)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          ) : <p className="text-xs text-slate-500">Alan ayrıntısı yok.</p>}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <span className="text-slate-500">{new Date(a.at).toLocaleString('tr-TR')}</span>
+            {a.entity === 'quotes' && a.recordId && a.op !== 'sil' && onOpenQuote && (
+              <button type="button" onClick={() => onOpenQuote(a.recordId!)} className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white font-bold"><ExternalLink className="w-3.5 h-3.5" /> Teklifi aç</button>
+            )}
+            {a.recordId && hist === null && (
+              <button type="button" onClick={() => { setHist([]); fetchAudit({ entity: a.entity, record: a.recordId!, limit: 50 }).then(setHist).catch(() => setHist([])); }}
+                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-slate-200 bg-white font-bold text-slate-700"><History className="w-3.5 h-3.5" /> Bu kaydın geçmişi</button>
+            )}
+          </div>
+          {hist && hist.length > 0 && (
+            <ol className="rounded-xl border border-slate-200 bg-white divide-y divide-slate-100">
+              {hist.map(h => (
+                <li key={h.id} className={`px-3 py-1.5 text-xs flex gap-2 ${h.id === a.id ? 'bg-brand-50/60' : ''}`}>
+                  <span className="text-slate-500 tabular-nums shrink-0">{when(h.at)}</span>
+                  <span className="min-w-0"><b className="text-slate-800">{(h.actor && names.get(h.actor)) || h.actorName}</b> {OP[h.op]}{h.op !== 'ekle' && changeSummary(h, names) ? ` · ${changeSummary(h, names)}` : ''}</span>
+                </li>
+              ))}
+            </ol>
+          )}
+        </div>
+      )}
+    </div>
+  );
+};
+
+/** Hareket listesi: kişi + tür süzgeci, sayfa sayfa (her sayfa tek sorgu) */
+const AuditList: React.FC<{ actor?: string; names: Map<string, string>; users?: Profile[]; onOpenQuote?: (id: string) => void; compact?: boolean }> = ({ actor: fixedActor, names, users, onOpenQuote, compact }) => {
+  const [actor, setActor] = useState('');
+  const [entity, setEntity] = useState('');
+  const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const who = fixedActor || actor || undefined;
+  useEffect(() => {
+    setRows(null); setErr('');
+    fetchAudit({ actor: who, entity: entity || undefined }).then(r => { setRows(r); setMore(r.length >= 80); }).catch(e => { setErr(e?.message || 'Hareketler alınamadı.'); setRows([]); });
+  }, [who, entity]);
+  const loadMore = () => {
+    if (!rows?.length) return;
+    setBusy(true);
+    fetchAudit({ actor: who, entity: entity || undefined, before: rows[rows.length - 1].id }).then(r => { setRows([...rows, ...r]); setMore(r.length >= 80); }).finally(() => setBusy(false));
+  };
+  return (
+    <div>
+      <div className={`flex flex-col sm:flex-row gap-2 ${compact ? 'px-0 pb-2' : 'px-4 py-3 border-b border-slate-100'}`}>
+        {!fixedActor && users && (
+          <select value={actor} onChange={e => setActor(e.target.value)} className={`${ctrl} sm:w-56`} aria-label="Kişi">
+            <option value="">Herkes</option>
+            {users.map(u => <option key={u.id} value={u.id}>{u.fullName || u.email}</option>)}
+          </select>
+        )}
+        <div className="min-w-0 flex-1"><ChipRow items={ENTITY_CHIPS} value={entity} onChange={setEntity} /></div>
+      </div>
+      {err && <div className="m-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+      {!rows && <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>}
+      {rows && rows.length === 0 && !err && <Empty text="Henüz hareket yok. Bugünden itibaren yapılan her ekleme, değişiklik ve silme burada görünür." />}
+      {rows && byDay(rows).map(g => (
+        <div key={g.day}>
+          <div className="sticky top-0 z-[1] px-4 py-1.5 bg-[#f2f6fc] text-[11px] font-black uppercase tracking-wide text-[#173F73] border-y border-slate-100">{g.day} · {g.rows.length}</div>
+          <div className="divide-y divide-slate-100">{g.rows.map(a => <AuditItem key={a.id} a={a} names={names} showActor={!fixedActor} onOpenQuote={onOpenQuote} />)}</div>
+        </div>
+      ))}
+      {rows && more && <MoreBtn busy={busy} onClick={loadMore} />}
+    </div>
+  );
+};
+
+/** Gönderilen bildirimler: kime, ne, kaç cihaza ulaştı */
+const NotifList: React.FC<{ user?: string; names: Map<string, string>; users?: Profile[]; onOpenQuote?: (id: string) => void; compact?: boolean }> = ({ user: fixedUser, names, users, onOpenQuote, compact }) => {
+  const [user, setUser] = useState('');
+  const [rows, setRows] = useState<NotifRow[] | null>(null);
+  const [more, setMore] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const who = fixedUser || user || undefined;
+  useEffect(() => {
+    setRows(null); setErr('');
+    fetchNotifications({ user: who }).then(r => { setRows(r); setMore(r.length >= 80); }).catch(e => { setErr(e?.message || 'Bildirimler alınamadı.'); setRows([]); });
+  }, [who]);
+  const loadMore = () => {
+    if (!rows?.length) return;
+    setBusy(true);
+    fetchNotifications({ user: who, before: rows[rows.length - 1].id }).then(r => { setRows([...rows, ...r]); setMore(r.length >= 80); }).finally(() => setBusy(false));
+  };
+  const quoteOf = (url: string | null) => /open-quote=([^&]+)/.exec(url || '')?.[1];
+  return (
+    <div>
+      {!fixedUser && users && (
+        <div className={`flex gap-2 ${compact ? 'pb-2' : 'px-4 py-3 border-b border-slate-100'}`}>
+          <select value={user} onChange={e => setUser(e.target.value)} className={`${ctrl} sm:w-56`} aria-label="Kişi">
+            <option value="">Herkese giden</option>
+            {users.map(u => <option key={u.id} value={u.id}>{u.fullName || u.email}</option>)}
+          </select>
+        </div>
+      )}
+      {err && <div className="m-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+      {!rows && <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>}
+      {rows && rows.length === 0 && !err && <Empty text="Henüz bildirim kaydı yok. Bugünden itibaren gönderilen her bildirim burada görünür." />}
+      {rows && byDay(rows).map(g => (
+        <div key={g.day}>
+          <div className="sticky top-0 z-[1] px-4 py-1.5 bg-[#f2f6fc] text-[11px] font-black uppercase tracking-wide text-[#173F73] border-y border-slate-100">{g.day} · {g.rows.length}</div>
+          <div className="divide-y divide-slate-100">
+            {g.rows.map(n => {
+              const qid = quoteOf(n.url);
+              const to = (n.userId && names.get(n.userId)) || 'Bilinmiyor';
+              return (
+                <div key={n.id} className="px-4 py-2.5 flex items-start gap-3">
+                  <span className={`mt-0.5 w-8 h-8 rounded-full flex items-center justify-center shrink-0 ${n.devices ? 'bg-amber-50 text-amber-600' : 'bg-slate-100 text-slate-400'}`}>{n.devices ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="flex flex-wrap items-center gap-x-1.5 text-sm">
+                      <span className="font-bold text-slate-900 break-words">{n.title}</span>
+                      {!fixedUser && <span className="text-xs text-slate-500">→ {to}</span>}
+                    </span>
+                    <span className="block text-sm text-slate-700 break-words whitespace-pre-line">{n.body}</span>
+                    <span className="flex flex-wrap items-center gap-2 mt-0.5 text-[11px]">
+                      {n.devices ? <span className="text-slate-500">{n.devices} cihaza gönderildi</span> : <span className="px-1.5 py-px rounded bg-slate-100 text-slate-600 font-bold">Telefona ulaşmadı (bildirim kapalı)</span>}
+                      {qid && onOpenQuote && <button type="button" onClick={() => onOpenQuote(qid)} className="font-bold text-brand-700 hover:underline">Teklifi aç</button>}
+                    </span>
+                  </span>
+                  <span className="text-xs text-slate-500 tabular-nums shrink-0 mt-0.5">{hhmm(n.at)}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      ))}
+      {rows && more && <MoreBtn busy={busy} onClick={loadMore} />}
+    </div>
+  );
+};
+
+/** Kişinin girişleri (son 30 gün) */
+const VisitList: React.FC<{ userId: string }> = ({ userId }) => {
+  const [rows, setRows] = useState<string[] | null>(null);
+  useEffect(() => { fetchVisits(userId).then(setRows).catch(() => setRows([])); }, [userId]);
+  if (!rows) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>;
+  if (!rows.length) return <Empty text="Son 30 günde giriş kaydı yok." />;
+  const days = byDay(rows.map(at => ({ at })));
+  return (
+    <div className="divide-y divide-slate-100 rounded-2xl border border-slate-200 bg-white">
+      {days.map(d => (
+        <div key={d.day} className="px-3 py-2 flex items-baseline gap-3 text-sm">
+          <span className="font-bold text-slate-800 w-40 shrink-0">{d.day}</span>
+          <span className="text-slate-600 tabular-nums break-words">{d.rows.map(r => hhmm(r.at)).reverse().join(' · ')}</span>
+        </div>
+      ))}
+    </div>
+  );
+};
+
+/** Kişinin teklifleri (cihazdaki veriden; ek sorgu yok) */
+const QuoteList: React.FC<{ quotes: Quote[]; onOpenQuote?: (id: string) => void }> = ({ quotes, onOpenQuote }) => {
+  const [n, setN] = useState(30);
+  if (!quotes.length) return <Empty text="Bu kişinin açtığı teklif yok." />;
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
+      {quotes.slice(0, n).map(q => (
+        <button key={q.id} type="button" onClick={() => onOpenQuote?.(q.id)} className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-brand-50/40">
+          <span className="text-xs text-slate-500 tabular-nums w-20 shrink-0">{new Date(q.createdAt).toLocaleDateString('tr-TR')}</span>
+          <span className="min-w-0 flex-1">
+            <span className="block text-sm font-bold text-slate-900 break-words">{q.customerName}</span>
+            <span className="block text-xs text-slate-500">No {q.quoteNumber || '—'}</span>
+          </span>
+          <span className="text-sm font-bold text-slate-800 tabular-nums shrink-0">{trMoney(q.totalAmount || 0)} {q.currency}</span>
+          <StatusPill status={q.status} />
+        </button>
+      ))}
+      {quotes.length > n && <MoreBtn busy={false} onClick={() => setN(n + 30)} />}
+    </div>
+  );
+};
+
+type PTab = 'perms' | 'acts' | 'notifs' | 'visits' | 'quotes';
+
+/** Kişi ayrıntısı: yetkiler, hareketleri, aldığı bildirimler, girişleri, teklifleri */
+const PersonDetail: React.FC<{ u: Profile; me: boolean; busy: boolean; tab: PTab; setTab: (t: PTab) => void; run: (fn: () => Promise<unknown>, ok?: string) => Promise<boolean>; names: Map<string, string>; quotes: Quote[]; onOpenQuote?: (id: string) => void }> = ({ u, me, busy, tab, setTab, run, names, quotes, onOpenQuote }) => {
+  const mine = useMemo(() => quotes.filter(q => q.ownerId === u.id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes, u.id]);
+  const month = new Date(); month.setDate(1); month.setHours(0, 0, 0, 0);
+  const thisMonth = mine.filter(q => new Date(q.createdAt) >= month);
+  const approved = thisMonth.filter(q => q.status === 'onaylandi').length;
+  return (
+    <div className="border-t border-slate-100 bg-slate-50/60">
+      <div className="px-4 pt-3 grid grid-cols-3 gap-2">
+        {[
+          { l: 'Bu ay teklif', v: thisMonth.length },
+          { l: 'Bu ay onay', v: approved },
+          { l: 'Toplam teklif', v: mine.length },
+        ].map(s => (
+          <div key={s.l} className="rounded-xl bg-white border border-slate-200 px-3 py-2">
+            <div className="text-[11px] font-bold text-slate-500">{s.l}</div>
+            <div className="text-lg font-black text-slate-900 tabular-nums">{s.v}</div>
+          </div>
+        ))}
+      </div>
+      <div className="px-2 pt-2">
+        <UnderlineTabs<PTab> small value={tab} onChange={setTab} items={[
+          { key: 'perms', label: 'Yetkiler' }, { key: 'acts', label: 'Hareketleri' }, { key: 'notifs', label: 'Bildirimleri' },
+          { key: 'visits', label: 'Girişleri' }, { key: 'quotes', label: `Teklifleri (${mine.length})` },
+        ]} />
+      </div>
+      {tab === 'perms' && <UserDetail u={u} me={me} busy={busy} run={run} />}
+      {tab !== 'perms' && (
+        <div className="p-3">
+          {tab === 'acts' && <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden max-h-[32rem] overflow-y-auto"><AuditList actor={u.id} names={names} onOpenQuote={onOpenQuote} /></div>}
+          {tab === 'notifs' && <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden max-h-[32rem] overflow-y-auto"><NotifList user={u.id} names={names} onOpenQuote={onOpenQuote} /></div>}
+          {tab === 'visits' && <VisitList userId={u.id} />}
+          {tab === 'quotes' && <QuoteList quotes={mine} onOpenQuote={onOpenQuote} />}
+        </div>
+      )}
+    </div>
+  );
+};
+
+type MainTab = 'people' | 'acts' | 'notifs';
+
+/** Yönetim: kişiler (yetki, hareket, bildirim, giriş, teklif), tüm hareketler ve tüm bildirimler (sadece yönetici görür) */
+export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; newRequest?: number; demoUsers?: Profile[]; quotes?: Quote[]; onOpenQuote?: (id: string) => void }> = ({ meId, newRequest, demoUsers, quotes = [], onOpenQuote }) => {
   const [users, setUsers] = useState<Profile[] | null>(demoUsers || null);
+  const [main, setMain] = useState<MainTab>('people');
   const [open, setOpen] = useState<string | null>(null);
+  const [ptab, setPtab] = useState<PTab>('perms');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [msg, setMsg] = useState('');
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
-  const [actor, setActor] = useState('');
+  const [today, setToday] = useState<{ visits: number; audit: number; notifs: number } | null>(null);
 
   const load = () => listProfiles().then(setUsers).catch(e => setErr(e.message || 'Kullanıcılar alınamadı.'));
-  useEffect(() => { if (!demoUsers) load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!demoUsers) { load(); fetchTodayCounts().then(setToday).catch(() => undefined); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (newRequest) setAdding(true); }, [newRequest]);
 
   const runFor = (id: string) => async (fn: () => Promise<unknown>, ok?: string) => {
@@ -265,103 +568,115 @@ export const AdminPanel: React.FC<{ meId: string; activities: ActivityLog[]; new
   }, [users]);
   const names = useMemo(() => new Map((users || []).map(u => [u.id, u.fullName || u.email])), [users]);
   const pending = sorted.filter(u => u.status === 'pending').length;
-  const acts = useMemo(() => (actor ? activities.filter(a => a.actor === actor) : activities).slice(0, 200), [activities, actor]);
+  const active = sorted.filter(u => u.status === 'active').length;
+  const onlineNow = sorted.filter(u => u.lastSeen && Date.now() - new Date(u.lastSeen).getTime() < 15 * 60e3).length;
+  const openPerson = (id: string, t: PTab) => { if (open === id && ptab === t) setOpen(null); else { setOpen(id); setPtab(t); } };
+
+  const stats = [
+    { l: 'Aktif kişi', v: active, sub: pending ? `${pending} onay bekliyor` : `${sorted.filter(u => u.isAdmin).length} yönetici`, I: Users, c: 'bg-brand-50 text-brand-600', go: 'people' as MainTab },
+    { l: 'Şu an açık', v: onlineNow, sub: today ? `bugün ${today.visits} giriş` : 'son 15 dk', I: Activity, c: 'bg-emerald-50 text-emerald-600', go: 'people' as MainTab },
+    { l: 'Bugün hareket', v: today?.audit ?? '…', sub: 'ekleme · değişiklik', I: History, c: 'bg-sky-50 text-sky-600', go: 'acts' as MainTab },
+    { l: 'Bugün bildirim', v: today?.notifs ?? '…', sub: 'gönderilen', I: Bell, c: 'bg-amber-50 text-amber-600', go: 'notifs' as MainTab },
+  ];
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_360px] items-start">
-      <div className="space-y-3 min-w-0">
-        {err && <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
-        {msg && <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold">{msg}</div>}
-
-        <section className={`${listCard} overflow-hidden`}>
-          <header className="flex flex-wrap items-center gap-2 px-4 py-3 border-b border-slate-100">
-            <span className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><UserRound className="w-4 h-4" /></span>
-            <h2 className="font-black text-slate-900">Kullanıcılar</h2>
-            <span className="text-xs font-bold text-slate-500">{users?.length ?? ''}</span>
-            {pending > 0 && <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">{pending} onay bekliyor</span>}
-            <span className="ml-auto"><NewButton label="Kişi Ekle" onClick={() => setAdding(true)} /></span>
-          </header>
-          {!users && !err && <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>}
-          <div className="divide-y divide-slate-100">
-            {sorted.map(u => {
-              const me = u.id === meId;
-              const isOpen = open === u.id;
-              const nm = u.fullName || u.email.split('@')[0];
-              return (
-                <div key={u.id} className={u.status === 'pending' ? 'bg-amber-50/40' : ''}>
-                  <div className="flex flex-wrap items-center gap-3 px-4 py-3">
-                    <button onClick={() => setOpen(isOpen ? null : u.id)} className="min-w-0 basis-full sm:basis-0 flex-1 text-left flex items-center gap-3">
-                      <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black shrink-0 ${u.isAdmin ? 'bg-indigo-100 text-indigo-700' : 'bg-brand-50 text-brand-700'}`}>{initials(nm)}</span>
-                      <span className="min-w-0">
-                        <span className="flex items-center gap-2 flex-wrap">
-                          <span className="font-bold text-slate-900 truncate">{nm}{me ? ' (siz)' : ''}</span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${STATUS[u.status].cls}`}>{STATUS[u.status].label}</span>
-                          {u.isAdmin && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[11px] font-bold"><ShieldCheck className="w-3 h-3" /> Yönetici</span>}
-                        </span>
-                        <span className="block text-xs text-slate-500 truncate">{u.email} · son giriş {when(u.lastSeen)}</span>
-                      </span>
-                    </button>
-                    <div className="flex items-center gap-2 ml-auto">
-                    {busy === u.id && <Loader2 className="w-4 h-4 animate-spin text-slate-500" />}
-                    {!me && u.status !== 'active' && (
-                      <button onClick={() => runFor(u.id)(() => updateProfile(u.id, { status: 'active' }), 'Kullanıcı aktif.')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">
-                        {u.status === 'pending' ? <><Check className="w-3.5 h-3.5" /> Onayla</> : <><Play className="w-3.5 h-3.5" /> Aktif et</>}
-                      </button>
-                    )}
-                    {!me && u.status === 'active' && (
-                      <button onClick={() => runFor(u.id)(() => updateProfile(u.id, { status: 'suspended' }), 'Kullanıcı askıya alındı.')}
-                        className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-bold">
-                        <Pause className="w-3.5 h-3.5" /> Askıya al
-                      </button>
-                    )}
-                    {!me && (confirmDel === u.id ? (
-                      <span className="inline-flex items-center gap-1">
-                        <button onClick={() => { setConfirmDel(null); runFor(u.id)(() => removeUser(u.id), 'Kullanıcı silindi.'); }}
-                          className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Evet, sil</button>
-                        <button onClick={() => setConfirmDel(null)} className="px-2 py-1.5 text-xs text-slate-500">Vazgeç</button>
-                      </span>
-                    ) : (
-                      <button onClick={() => setConfirmDel(u.id)} title="Kullanıcıyı sil" aria-label="Kullanıcıyı sil" className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50">
-                        <Trash2 className="w-4 h-4" />
-                      </button>
-                    ))}
-                    <button onClick={() => setOpen(isOpen ? null : u.id)} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-brand-700 hover:bg-brand-50">
-                      Yetkiler <ChevronDown className={`w-4 h-4 transition ${isOpen ? 'rotate-180' : ''}`} />
-                    </button>
-                    </div>
-                  </div>
-                  {isOpen && <UserDetail u={u} me={me} busy={busy === u.id} run={runFor(u.id)} />}
-                </div>
-              );
-            })}
-          </div>
-        </section>
-        <p className="text-xs text-slate-500 px-1">Yetkiler veritabanında da uygulanır: bir bölümü göremeyen kişiye o kayıtlar hiç gönderilmez. Değişiklik kişinin uygulamasında bir sonraki açılışta geçerli olur.</p>
+    <div className="space-y-4">
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+        {stats.map(s => (
+          <button key={s.l} type="button" onClick={() => setMain(s.go)} className={`${listCard} p-3 sm:p-4 text-left flex items-center gap-3 hover:ring-2 hover:ring-brand-200`}>
+            <span className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${s.c}`}><s.I className="w-5 h-5" /></span>
+            <span className="min-w-0">
+              <span className="block text-xs font-bold text-slate-500">{s.l}</span>
+              <span className="block text-xl font-black text-slate-900 tabular-nums leading-tight">{s.v}</span>
+              <span className="block text-[11px] text-slate-500">{s.sub}</span>
+            </span>
+          </button>
+        ))}
       </div>
 
-      <section className={`${listCard} overflow-hidden lg:sticky lg:top-4`}>
-        <header className="flex items-center gap-2 px-4 py-3 border-b border-slate-100">
-          <span className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><Clock className="w-4 h-4" /></span>
-          <h2 className="font-black text-slate-900">Hareket kaydı</h2>
-          <select value={actor} onChange={e => setActor(e.target.value)} className="ml-auto h-8 px-2 rounded-lg border border-slate-200 text-xs font-semibold text-slate-700 max-w-[10rem]" aria-label="Kişi">
-            <option value="">Herkes</option>
-            {(users || []).map(u => <option key={u.id} value={u.id}>{u.fullName || u.email}</option>)}
-          </select>
+      {err && <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+      {msg && <div className="px-3 py-2 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-800 text-sm font-semibold">{msg}</div>}
+
+      <section className={`${listCard} overflow-hidden`}>
+        <header className="flex flex-wrap items-end gap-2 px-2 sm:px-3 pt-2 border-b border-slate-100">
+          <div className="min-w-0 flex-1 -mb-px">
+            <UnderlineTabs<MainTab> value={main} onChange={setMain} items={[
+              { key: 'people', label: <span className="inline-flex items-center gap-1.5"><UserRound className="w-4 h-4" /> Kişiler <span className="text-xs text-slate-500">{users?.length ?? ''}</span></span> },
+              { key: 'acts', label: <span className="inline-flex items-center gap-1.5"><History className="w-4 h-4" /> Hareketler</span> },
+              { key: 'notifs', label: <span className="inline-flex items-center gap-1.5"><Bell className="w-4 h-4" /> Bildirimler</span> },
+            ]} />
+          </div>
         </header>
-        <div className="divide-y divide-slate-100 max-h-[32rem] lg:max-h-[calc(100vh-10rem)] overflow-y-auto">
-          {acts.length === 0 && <p className="py-6 text-center text-sm text-slate-500">Kayıt yok.</p>}
-          {acts.map(a => (
-            <div key={a.id} className="px-4 py-2.5 text-xs">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-bold text-slate-800">{(a.actor && names.get(a.actor)) || (a.author === 'istanbul' ? 'İstanbul' : 'Isparta')}</span>
-                <span className="text-slate-500 tabular-nums shrink-0">{when(a.timestamp)}</span>
-              </div>
-              <div className="text-slate-700">{a.action}</div>
-              {a.description && <div className="text-slate-500 break-words">{a.description}</div>}
+
+        {main === 'people' && (
+          <>
+            {!users && !err && <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>}
+            <div className="divide-y divide-slate-100">
+              {sorted.map(u => {
+                const me = u.id === meId;
+                const isOpen = open === u.id;
+                const nm = u.fullName || u.email.split('@')[0];
+                const online = u.lastSeen && Date.now() - new Date(u.lastSeen).getTime() < 15 * 60e3;
+                return (
+                  <div key={u.id} className={u.status === 'pending' ? 'bg-amber-50/40' : ''}>
+                    <div className="flex flex-wrap items-center gap-3 px-4 py-3">
+                      <button onClick={() => openPerson(u.id, isOpen ? ptab : 'acts')} className="min-w-0 basis-full sm:basis-0 flex-1 text-left flex items-center gap-3">
+                        <span className="relative shrink-0">
+                          <span className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-black ${u.isAdmin ? 'bg-indigo-100 text-indigo-700' : 'bg-brand-50 text-brand-700'}`}>{initials(nm)}</span>
+                          {online && <span className="absolute -right-0.5 -bottom-0.5 w-3 h-3 rounded-full bg-emerald-500 ring-2 ring-white" title="Şu an açık" />}
+                        </span>
+                        <span className="min-w-0">
+                          <span className="flex items-center gap-2 flex-wrap">
+                            <span className="font-bold text-slate-900 break-words">{nm}{me ? ' (siz)' : ''}</span>
+                            <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${STATUS[u.status].cls}`}>{STATUS[u.status].label}</span>
+                            {u.isAdmin && <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-indigo-100 text-indigo-700 text-[11px] font-bold"><ShieldCheck className="w-3 h-3" /> Yönetici</span>}
+                          </span>
+                          <span className="block text-xs text-slate-500 break-words">{u.email} · son görülme {when(u.lastSeen)}</span>
+                        </span>
+                      </button>
+                      <div className="flex items-center gap-2 ml-auto">
+                        {busy === u.id && <Loader2 className="w-4 h-4 animate-spin text-slate-500" />}
+                        {!me && u.status !== 'active' && (
+                          <button onClick={() => runFor(u.id)(() => updateProfile(u.id, { status: 'active' }), 'Kullanıcı aktif.')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">
+                            {u.status === 'pending' ? <><Check className="w-3.5 h-3.5" /> Onayla</> : <><Play className="w-3.5 h-3.5" /> Aktif et</>}
+                          </button>
+                        )}
+                        {!me && u.status === 'active' && (
+                          <button onClick={() => runFor(u.id)(() => updateProfile(u.id, { status: 'suspended' }), 'Kullanıcı askıya alındı.')}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 text-slate-600 text-xs font-bold">
+                            <Pause className="w-3.5 h-3.5" /> Askıya al
+                          </button>
+                        )}
+                        {!me && (confirmDel === u.id ? (
+                          <span className="inline-flex items-center gap-1">
+                            <button onClick={() => { setConfirmDel(null); runFor(u.id)(() => removeUser(u.id), 'Kullanıcı silindi.'); }}
+                              className="px-3 py-1.5 rounded-lg bg-rose-600 text-white text-xs font-bold">Evet, sil</button>
+                            <button onClick={() => setConfirmDel(null)} className="px-2 py-1.5 text-xs text-slate-500">Vazgeç</button>
+                          </span>
+                        ) : (
+                          <button onClick={() => setConfirmDel(u.id)} title="Kullanıcıyı sil" aria-label="Kullanıcıyı sil" className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50">
+                            <Trash2 className="w-4 h-4" />
+                          </button>
+                        ))}
+                        <button onClick={() => openPerson(u.id, 'perms')} className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-bold text-brand-700 hover:bg-brand-50">
+                          Yetkiler
+                        </button>
+                        <button onClick={() => openPerson(u.id, isOpen ? ptab : 'acts')} aria-label="Ayrıntı" className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100">
+                          <ChevronDown className={`w-4 h-4 transition ${isOpen ? 'rotate-180' : ''}`} />
+                        </button>
+                      </div>
+                    </div>
+                    {isOpen && <PersonDetail u={u} me={me} busy={busy === u.id} tab={ptab} setTab={setPtab} run={runFor(u.id)} names={names} quotes={quotes} onOpenQuote={onOpenQuote} />}
+                  </div>
+                );
+              })}
             </div>
-          ))}
-        </div>
+            <p className="text-xs text-slate-500 px-4 py-3 border-t border-slate-100">Kişiye dokununca hareketleri, aldığı bildirimler, girişleri ve teklifleri açılır. Yetkiler veritabanında da uygulanır; değişiklik kişinin uygulamasında bir sonraki açılışta geçerli olur.</p>
+          </>
+        )}
+        {main === 'acts' && <AuditList names={names} users={sorted} onOpenQuote={onOpenQuote} />}
+        {main === 'notifs' && <NotifList names={names} users={sorted} onOpenQuote={onOpenQuote} />}
       </section>
 
       {adding && <AddUserModal onClose={() => setAdding(false)} onDone={load} />}

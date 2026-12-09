@@ -34,7 +34,7 @@ export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
   materials: 'Malzeme envanterinizi, stok durumunuzu ve firma fiyat listelerinizi yönetin.',
   reports: 'Satış, tahsilat ve harcama raporları.',
   notes: 'Notlarınız ve son hareketler.',
-  admin: 'Kullanıcılar ve yetkiler.',
+  admin: 'Kişiler, hareketler ve bildirimler.',
 };
 
 /** Özet kutusu renkleri: belirgin açık zemin + dolu renkli simge; yazılar sade (lacivert/gri); sağ altta hafif dalga */
