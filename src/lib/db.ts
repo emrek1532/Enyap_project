@@ -215,6 +215,7 @@ const rowToCollection = (r: Row): Collection => ({
   checkNo: r.check_no ?? undefined,
   dueDate: r.due_date ?? undefined,
   description: r.description ?? undefined,
+  receiptNo: r.receipt_no ?? undefined,
   createdBy: r.created_by,
   createdAt: r.created_at,
   updatedAt: r.updated_at,

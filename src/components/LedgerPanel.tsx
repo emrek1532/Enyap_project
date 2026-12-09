@@ -1,6 +1,6 @@
 import { listCard, ctrl, theadCls, SearchBox, FilterBar, WideOnly, NarrowOnly, LastEdit, NewButton } from './ListUI';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { Plus, Pencil, Trash2, X, Wallet, Receipt, Send, Loader2, Camera } from 'lucide-react';
+import { Plus, Pencil, Trash2, X, Wallet, Receipt, ReceiptText, Send, Loader2, Camera } from 'lucide-react';
 import { Collection, Customer, Expense, UserRole } from '../types';
 import { CURRENCY_LABEL, Currency } from '../lib/money';
 import { findCustomer } from '../lib/customers';
@@ -9,6 +9,7 @@ import { DateInput } from './DateInput';
 import { CityInput, TextSuggest } from './TextSuggest';
 import { PrintDoc, useReportSender } from './ReportPrint';
 import { SuggestInput } from './SuggestInput';
+import { CollectionReceipt } from './CollectionReceipt';
 
 const CEK_SENET = '__cek_senet';
 export const COLLECTION_METHODS = ['Çek', 'Nakit', 'Havale/EFT', 'Kredi Kartı', 'Senet', IADE];
@@ -36,6 +37,8 @@ interface LedgerPanelProps {
   onStartNewHandled?: () => void;
   /** Filtre değişince süzülen kayıtlar (sayfa başlığındaki rakamlar için); filtre yoksa null */
   onViewChange?: (v: { records: LedgerRecord[]; label: string } | null) => void;
+  /** Makbuzda "Tahsil Eden" (giriş yapan kişi) */
+  userName?: string;
 }
 
 const LIST_PAGE = 25;
@@ -89,7 +92,7 @@ const withExisting = (base: string[], values: (string | undefined)[]) => {
   return [...set];
 };
 
-export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, startDraft, onStartNewHandled, onViewChange }) => {
+export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, startDraft, onStartNewHandled, onViewChange, userName = '' }) => {
   const isCollection = kind === 'collections';
   const t = isCollection
     ? { one: 'Tahsilat', party: 'Müşteri / Firma', Icon: Wallet, tone: 'text-[#008F79] bg-[#E6F7F4]' }
@@ -119,6 +122,29 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   const [currencyFilter, setCurrencyFilter] = useState('all');
   const [limit, setLimit] = useState(LIST_PAGE);
   const [editing, setEditing] = useState<LedgerRecord | null>(null);
+  // Dijital makbuz: aynı firmadan aynı gün (aynı para birimi) alınan parçalar tek makbuzda (iade hariç)
+  const [receiptFor, setReceiptFor] = useState<Collection[] | null>(null);
+  const [issuedNos, setIssuedNos] = useState<Record<string, string>>({});
+  const receiptKey = (c: Collection) => `${fold(c.customerName || '')}|${c.date}|${c.currency}`;
+  const openReceipt = (r: LedgerRecord) => {
+    const c = r as Collection;
+    const no = c.receiptNo || issuedNos[c.id];
+    const all = (records as Collection[]).filter(x => x.method !== IADE);
+    const items = no
+      ? all.filter(x => (x.receiptNo || issuedNos[x.id]) === no)
+      : all.filter(x => receiptKey(x) === receiptKey(c) && !(x.receiptNo || issuedNos[x.id]));
+    setReceiptFor(items.length ? items.sort((a, b) => a.createdAt.localeCompare(b.createdAt)) : [c]);
+  };
+  const receiptBtn = (r: LedgerRecord, cls: string) => {
+    if (!isCollection || r.method === IADE) return null;
+    const has = !!((r as Collection).receiptNo || issuedNos[r.id]);
+    return (
+      <button onClick={e => { e.stopPropagation(); openReceipt(r); }} title={has ? `Makbuz ${(r as Collection).receiptNo || issuedNos[r.id]}` : 'Makbuz'}
+        className={`${cls} ${has ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}>
+        <ReceiptText className="w-4 h-4" />
+      </button>
+    );
+  };
 
   const todayStr = today();
   const methods = useMemo(() => withExisting(isCollection ? COLLECTION_METHODS : EXPENSE_METHODS, records.map(r => r.method)), [records, isCollection]);
@@ -364,6 +390,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                     )}
                   </div>
                   <div className="flex items-center gap-1">
+                    {receiptBtn(r, 'p-1.5 rounded-md border border-slate-200')}
                     <button onClick={() => setEditing(r)} title="Düzenle" className="p-1.5 rounded-md bg-slate-50 text-slate-600 border border-slate-200"><Pencil className="w-4 h-4" /></button>
                     <button onClick={() => handleDelete(r)} title="Sil" className="p-1.5 rounded-md bg-slate-50 text-slate-500 border border-slate-200"><Trash2 className="w-4 h-4" /></button>
                   </div>
@@ -410,6 +437,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                     <td className="py-2.5 px-3 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">{money(r.amount, r.currency)}</td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center justify-end gap-1">
+                        {receiptBtn(r, 'w-9 h-8 inline-flex items-center justify-center rounded-lg')}
                         <button onClick={() => setEditing(r)} title="Düzenle" className="w-9 h-8 inline-flex items-center justify-center rounded-lg bg-brand-50 text-brand-600 hover:bg-brand-100">
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -426,7 +454,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const open = openGroups.has(g.key);
     return (
       <div key={g.key} className={open ? 'bg-slate-50/60' : ''}>
-        <button onClick={() => toggleGroup(g.key)} className="w-full text-left p-3">
+        <div role="button" tabIndex={0} onClick={() => toggleGroup(g.key)} className="w-full text-left p-3 cursor-pointer">
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="font-bold text-slate-900 text-sm leading-snug">{partyOf(first) || '-'}</div>
@@ -437,8 +465,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
               <div className="text-[11px] font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</div>
             </div>
           </div>
-          <div className="text-xs text-slate-600 mt-1">{methods}{dues.length ? ` · vade ${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : ''}</div>
-        </button>
+          <div className="text-xs text-slate-600 mt-1 flex items-center justify-between gap-2"><span>{methods}{dues.length ? ` · vade ${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : ''}</span>{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'p-1.5 rounded-md border border-slate-200 shrink-0')}</div>
+        </div>
         {open && <div className="border-t border-dashed border-slate-200 divide-y divide-slate-100 pl-3">{g.items.map(mobileItem)}</div>}
       </div>
     );
@@ -459,7 +487,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-600 tabular-nums">{dues.length ? `${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : '-'}</td>
           <td className="hidden xl:table-cell py-2.5 px-3 text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</td>
           <td className="py-2.5 px-3 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">{money(total, first.currency)}</td>
-          <td />
+          <td className="py-2.5 px-3"><div className="flex justify-end">{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'w-9 h-8 inline-flex items-center justify-center rounded-lg')}</div></td>
         </tr>
         {open && g.items.map(tableRow)}
       </React.Fragment>
@@ -649,6 +677,12 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       </div>}
 
       {report.modal}
+      {receiptFor && (
+        <CollectionReceipt items={receiptFor} userName={userName} canSign={canNew !== false}
+          knownNo={receiptFor.map(c => issuedNos[c.id]).find(Boolean)}
+          onIssued={(no, ids) => setIssuedNos(m => { const n = { ...m }; ids.forEach(id => { n[id] = no; }); return n; })}
+          onClose={() => setReceiptFor(null)} />
+      )}
       {editing && isCollection && !records.some(r => r.id === editing.id) && (
         <MultiCollectionForm
           record={editing as Collection}

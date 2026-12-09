@@ -1176,6 +1176,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             startDraft={ledgerDraft}
             onStartNewHandled={() => { setLedgerStartNew(null); setLedgerDraft(null); }}
             onViewChange={setLedgerView}
+            userName={userName}
           />
         )}
 
