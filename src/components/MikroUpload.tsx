@@ -143,7 +143,7 @@ export const MikroUpload: React.FC<{
     if (infoChanged.length) onSave(infoChanged.map(c => ({ ...c, updatedAt: now })));
     let sup = '';
     try {
-      const r = await applyCariInfoToSuppliers(info.filter(x => x.supplier));
+      const r = await applyCariInfoToSuppliers(info);
       sup = `${r.matched} tedarikçi eşleşti, ${r.updated} kart güncellendi.`;
     } catch (e) {
       sup = 'Tedarikçiler güncellenemedi (Satın Alma düzenleme yetkisi gerekir).';
@@ -188,7 +188,7 @@ export const MikroUpload: React.FC<{
                 <span className="px-2.5 py-1 rounded-full bg-slate-100 font-bold text-slate-700">{info.filter(x => x.supplier).length} satıcı satırı</span>
               </div>
               <p className="text-xs text-slate-500 leading-relaxed">
-                Yalnız <b>cadde, sokak, posta kodu, ilçe, il, telefon, vergi dairesi ve vergi no</b> yazılır. Müşteriler Mikro cari koduyla, tedarikçiler adıyla eşleşir;
+                Yalnız <b>cadde, sokak, posta kodu, ilçe, il, telefon, vergi dairesi ve vergi no</b> yazılır. Müşteriler Mikro cari koduyla, tedarikçiler muhasebe kodu (320…) ya da adıyla eşleşir;
                 yeni müşteri ya da tedarikçi açılmaz, bakiyeler değişmez. Telefon yalnız boşsa doldurulur.
               </p>
               {infoChanged.length > 0 && (

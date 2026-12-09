@@ -7,7 +7,8 @@ import { readXlsxRows } from './xlsxRead';
 import { foldName } from './customerInsights';
 
 export interface CariInfo { street?: string; lane?: string; postalCode?: string; district?: string; province?: string; taxOffice?: string; taxNo?: string }
-export interface CariInfoRow extends CariInfo { code: string; title: string; supplier: boolean; phone?: string }
+/** code: Mikro cari kodu (KODU) · muhCode: muhasebe kodu (MUH.KODU, ör. 320.01.0897; tedarikçilerde kayıtlı olan) */
+export interface CariInfoRow extends CariInfo { code: string; muhCode?: string; title: string; supplier: boolean; phone?: string }
 
 export const CARI_FIELDS: (keyof CariInfo)[] = ['street', 'lane', 'postalCode', 'district', 'province', 'taxOffice', 'taxNo'];
 
@@ -29,12 +30,12 @@ export function readCariInfoXlsx(buf: ArrayBuffer): CariInfoRow[] | null {
   const h = rows[head].map(c => foldName(c).replace(/\s+/g, ' '));
   const col = (re: RegExp) => h.findIndex(c => re.test(c));
   const ix = {
-    code: col(/^kodu$/), title: col(/^unvani/), street: col(/^cadde/), lane: col(/^sokak/), pk: col(/^p\.? ?kodu|posta/),
+    code: col(/^kodu$/), muh: col(/^muh/), title: col(/^unvani/), street: col(/^cadde/), lane: col(/^sokak/), pk: col(/^p\.? ?kodu|posta/),
     district: col(/^ilce/), province: col(/^il$/), phone: col(/^tel/), vd: col(/^vd\.? ?adi|vergi dairesi/), vdno: col(/^vd\.? ?no|vergi no/), kind: col(/baglanti/),
   };
   const g = (r: string[], i: number) => (i >= 0 ? (r[i] || '').replace(/\s+/g, ' ').trim() : '') || undefined;
   return rows.slice(head + 1).map(r => ({
-    code: g(r, ix.code) || '', title: g(r, ix.title) || '', supplier: /satıcı|satici/i.test(g(r, ix.kind) || ''),
+    code: g(r, ix.code) || '', muhCode: g(r, ix.muh), title: g(r, ix.title) || '', supplier: /satıcı|satici/i.test(g(r, ix.kind) || ''),
     street: g(r, ix.street), lane: g(r, ix.lane), postalCode: g(r, ix.pk), district: g(r, ix.district), province: g(r, ix.province),
     phone: mikroPhone(g(r, ix.phone) || '') || undefined, taxOffice: g(r, ix.vd), taxNo: g(r, ix.vdno),
   })).filter(r => r.code && r.title);
