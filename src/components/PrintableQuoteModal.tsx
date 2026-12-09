@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
-import { Quote } from '../types';
+import { Customer, Quote } from '../types';
 
 interface PrintableQuoteModalProps {
   quote: Quote | null;
+  /** Teklifin müşterisi: teklifte telefon yoksa karttaki telefon yazılır */
+  customer?: Customer;
   onClose: () => void;
   /** PDF paylaşıldı / indirildi (müşteriye gönderildi) */
   onSent?: () => void;
@@ -73,6 +75,15 @@ const num = (v: number) =>
 
 const trDate = (d: Date) => d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
+/** Mikro'daki gibi telefon: alan kodu ve numara ayrı ("246", "210 21 00") */
+const splitPhone = (v: string): [string, string] => {
+  let d = (v || '').replace(/\D/g, '');
+  if (d.startsWith('90') && d.length === 12) d = d.slice(2);
+  if (d.startsWith('0')) d = d.slice(1);
+  if (d.length !== 10) return ['', (v || '').trim()];
+  return [d.slice(0, 3), `${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`];
+};
+
 const curOf = (c?: Quote['currency']): Cur => (c === 'USD' ? 'USD' : c === 'EUR' ? 'EUR' : 'TL');
 
 const emptyTotals = (): Totals => ({ gross: 0, discount: 0, net: 0, vat: 0, grand: 0 });
@@ -128,7 +139,7 @@ const T: React.FC<{
       right: r !== undefined ? `${210 - r}mm` : undefined,
       top: `${y}mm`,
       width: w !== undefined ? `${w}mm` : undefined,
-      whiteSpace: w !== undefined ? 'normal' : 'nowrap',
+      whiteSpace: w !== undefined ? 'pre-wrap' : 'pre',
       fontWeight: b ? 700 : 400,
       fontStyle: i ? 'italic' : 'normal',
       color: red ? '#e00000' : undefined,
@@ -166,7 +177,7 @@ const PAGE_CSS = `
 }
 `;
 
-export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote, onClose, onSent }) => {
+export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote, customer, onClose, onSent }) => {
   const printedAt = useMemo(() => new Date(), []);
   // Telefonda A4 sayfası ekrana sığsın diye önizleme küçültülür
   const fitZoom = () => Math.min(1, (window.innerWidth - 24) / 794);
@@ -290,7 +301,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   const giver = (quote.preparedBy || 'Emre Karakaya').toLocaleUpperCase('tr-TR');
   const quoteDate = trDate(new Date(quote.createdAt));
   const stamp = `${trDate(printedAt)} ${printedAt.toLocaleTimeString('tr-TR')}`;
-  const phone = (quote.customerPhone || '').trim();
+  const [area, phoneNo] = splitPhone((quote.customerPhone || '').trim() || customer?.phone || '');
   const paymentTerm = quote.paymentTerm ? quote.paymentTerm.toLocaleUpperCase('tr-TR') : '';
 
   const renderPage = (pi: number) => {
@@ -350,9 +361,10 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
 
         {/* Firma ve teklif bilgileri */}
         <T x={9} y={35.1} b>Firma</T><T x={26.6} y={35.1} b>:</T>
-        <T x={36.2} y={35.1} b w={98}>{quote.customerName.toLocaleUpperCase('tr-TR')}</T>
-        <T x={9} y={43.8} b>Tel</T><T x={26.6} y={43.8} b>:</T><T x={36.2} y={43.5} b>{phone}</T>
-        <T x={9} y={50.4} b>Faks</T><T x={26.6} y={50.4} b>:</T>
+        {/* Uzun ünvan Mikro'daki gibi tek satırda kalır, Teklif No'dan önce kesilir */}
+        <div className="rq-t" style={{ left: '36.2mm', top: '35.1mm', width: '86.4mm', overflow: 'hidden', whiteSpace: 'pre', fontWeight: 700 }}>{quote.customerName.toLocaleUpperCase('tr-TR')}</div>
+        <T x={9} y={43.8} b>Tel</T><T x={26.6} y={43.8} b>:</T><T x={36.2} y={43.5} b>{area}</T><T x={48} y={43.5} b>{phoneNo}</T>
+        <T x={9} y={50.4} b>Faks</T><T x={26.6} y={50.4} b>:</T><T x={36.2} y={50.4} b>{area}</T>
         <T x={136.5} y={35.1} b>Teklif No</T><T x={166.3} y={35.1} b>:</T><T x={175.2} y={35.1} b>{quote.quoteNumber}</T>
         <T x={136.5} y={43.5} b>Teklif Tarihi</T><T x={166.3} y={43.5} b>:</T><T x={175.2} y={43.5} b>{quoteDate}</T>
         <T x={136.5} y={50.4} b>Vade Tarihi</T><T x={174.4} y={50.4} b>{paymentTerm}</T>
