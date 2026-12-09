@@ -434,10 +434,12 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{r.method || '-'}</td>
                     )}
                     <td className="hidden xl:table-cell py-2.5 px-3 text-slate-600 max-w-[260px] truncate" title={r.description || ''}>{r.description || '-'}</td>
-                    <td className="py-2.5 px-3 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">{money(r.amount, r.currency)}</td>
+                    <td className="py-2.5 px-3 text-right whitespace-nowrap">
+                      <div className="font-black text-slate-900 tabular-nums">{money(r.amount, r.currency)}</div>
+                      {receiptBtn(r, 'mt-1 px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
+                    </td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center justify-end gap-1">
-                        {receiptBtn(r, 'px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
                         <button onClick={() => setEditing(r)} title="Düzenle" className="w-9 h-8 inline-flex items-center justify-center rounded-lg bg-brand-50 text-brand-600 hover:bg-brand-100">
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -486,8 +488,11 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           <td className="py-2.5 px-3 whitespace-nowrap text-slate-800">{methods || '-'}</td>
           <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-600 tabular-nums">{dues.length ? `${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : '-'}</td>
           <td className="hidden xl:table-cell py-2.5 px-3 text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</td>
-          <td className="py-2.5 px-3 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">{money(total, first.currency)}</td>
-          <td className="py-2.5 px-3"><div className="flex justify-end">{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}</div></td>
+          <td className="py-2.5 px-3 text-right whitespace-nowrap">
+            <div className="font-black text-slate-900 tabular-nums">{money(total, first.currency)}</div>
+            {receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'mt-1 px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
+          </td>
+          <td />
         </tr>
         {open && g.items.map(tableRow)}
       </React.Fragment>
