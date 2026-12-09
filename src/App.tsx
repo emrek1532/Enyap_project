@@ -66,6 +66,7 @@ const loaders = {
   newQuote: () => import('./components/NewQuoteModal'),
   customers: () => import('./components/CustomersPanel'),
   purchases: () => import('./components/PurchasesPanel'),
+  receipts: () => import('./components/ReceiptsPanel'),
 };
 const QuoteManager = lazy(() => loaders.quotes().then(m => ({ default: m.QuoteManager })));
 const QuickNotesPanel = lazy(() => loaders.notes().then(m => ({ default: m.QuickNotesPanel })));
@@ -78,6 +79,7 @@ const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.Report
 const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
 const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
 const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
+const ReceiptsPanel = lazy(() => loaders.receipts().then(m => ({ default: m.ReceiptsPanel })));
 const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
@@ -154,7 +156,7 @@ function Gate({ session }: { session: Session }) {
 }
 
 // Üstteki "Menü" sırası
-const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'materials', 'customers', 'collections', 'expenses', 'notes', 'reports', 'admin'];
+const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'materials', 'customers', 'collections', 'receipts', 'expenses', 'notes', 'reports', 'admin'];
 const MENU_TITLE: Partial<Record<ActiveTab, string>> = { collections: 'Tahsilat', expenses: 'Harcama' };
 
 // Kayıt türü → yetki bölümü (müşteriler ve hareketler tüm aktif kullanıcılara açık)
@@ -181,6 +183,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       case 'materials': return can(profile, 'materials') || can(profile, 'suppliers');
       case 'admin': return profile.isAdmin;
       case 'posuppliers': return can(profile, 'purchases');
+      case 'receipts': return can(profile, 'collections');
       default: return can(profile, tab as Module);
     }
   };
@@ -1087,6 +1090,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onOpenedId={() => setOpenPurchaseId(null)}
             newRequest={newRequest}
           />
+        )}
+
+        {activeTab === 'receipts' && (
+          <ReceiptsPanel collections={data.collections || []} userName={userName} canSign={can(profile, 'collections', 'edit')} />
         )}
 
         {activeTab === 'posuppliers' && (

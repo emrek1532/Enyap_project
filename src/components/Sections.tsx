@@ -1,9 +1,9 @@
 import { VersionButton } from './UpdateBanner';
 import React from 'react';
-import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins } from 'lucide-react';
+import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, ReceiptText } from 'lucide-react';
 
 /** Uygulamanın bölümleri */
-export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'collections' | 'expenses' | 'reports' | 'materials' | 'admin';
+export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'collections' | 'receipts' | 'expenses' | 'reports' | 'materials' | 'admin';
 
 export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; icon: React.ElementType; tone: string }> = {
   quotes: { title: 'Teklifler', icon: FileText, tone: 'bg-brand-50 text-brand-600' },
@@ -12,6 +12,7 @@ export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; i
   posuppliers: { title: 'Tedarikçiler', icon: Factory, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   customers: { title: 'Müşteriler', icon: Users, tone: 'bg-sky-50 text-sky-600' },
   collections: { title: 'Tahsilatlar', icon: Wallet, tone: 'bg-[#E6F7F4] text-[#008F79]' },
+  receipts: { title: 'Makbuzlar', icon: ReceiptText, tone: 'bg-[#E6F7F4] text-[#008F79]' },
   expenses: { title: 'Harcamalar', icon: Receipt, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   materials: { title: 'Malzemeler', icon: Package, tone: 'bg-violet-50 text-violet-600' },
   reports: { title: 'Rapor', icon: BarChart3, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
@@ -26,6 +27,7 @@ export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
   posuppliers: 'Satın Alma tedarikçileri: yetkili, telefon, sipariş geçmişi.',
   customers: 'Müşteri ilişkilerinizi ve cari hesaplarınızı tek yerden yönetin.',
   collections: '',
+  receipts: 'Verilen tahsilat makbuzları: kime, ne zaman, kim imzaladı.',
   expenses: '',
   materials: 'Malzeme envanterinizi, stok durumunuzu ve firma fiyat listelerinizi yönetin.',
   reports: 'Satış, tahsilat ve harcama raporları.',
