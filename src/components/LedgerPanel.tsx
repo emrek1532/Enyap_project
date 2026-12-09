@@ -140,8 +140,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const has = !!((r as Collection).receiptNo || issuedNos[r.id]);
     return (
       <button onClick={e => { e.stopPropagation(); openReceipt(r); }} title={has ? `Makbuz ${(r as Collection).receiptNo || issuedNos[r.id]}` : 'Makbuz'}
-        className={`${cls} ${has ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-slate-50 text-slate-600 hover:bg-slate-100'}`}>
-        <ReceiptText className="w-4 h-4" />
+        className={`${cls} gap-1 text-xs font-bold ${has ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100' : 'bg-brand-50 text-brand-700 hover:bg-brand-100'}`}>
+        <ReceiptText className="w-4 h-4" /> Makbuz
       </button>
     );
   };
@@ -390,7 +390,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                     )}
                   </div>
                   <div className="flex items-center gap-1">
-                    {receiptBtn(r, 'p-1.5 rounded-md border border-slate-200')}
+                    {receiptBtn(r, 'inline-flex items-center px-2 py-1.5 rounded-md border border-slate-200')}
                     <button onClick={() => setEditing(r)} title="Düzenle" className="p-1.5 rounded-md bg-slate-50 text-slate-600 border border-slate-200"><Pencil className="w-4 h-4" /></button>
                     <button onClick={() => handleDelete(r)} title="Sil" className="p-1.5 rounded-md bg-slate-50 text-slate-500 border border-slate-200"><Trash2 className="w-4 h-4" /></button>
                   </div>
@@ -437,7 +437,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                     <td className="py-2.5 px-3 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">{money(r.amount, r.currency)}</td>
                     <td className="py-2.5 px-3">
                       <div className="flex items-center justify-end gap-1">
-                        {receiptBtn(r, 'w-9 h-8 inline-flex items-center justify-center rounded-lg')}
+                        {receiptBtn(r, 'px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
                         <button onClick={() => setEditing(r)} title="Düzenle" className="w-9 h-8 inline-flex items-center justify-center rounded-lg bg-brand-50 text-brand-600 hover:bg-brand-100">
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -465,7 +465,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
               <div className="text-[11px] font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</div>
             </div>
           </div>
-          <div className="text-xs text-slate-600 mt-1 flex items-center justify-between gap-2"><span>{methods}{dues.length ? ` · vade ${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : ''}</span>{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'p-1.5 rounded-md border border-slate-200 shrink-0')}</div>
+          <div className="text-xs text-slate-600 mt-1 flex items-center justify-between gap-2"><span>{methods}{dues.length ? ` · vade ${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : ''}</span>{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'inline-flex items-center px-2 py-1.5 rounded-md border border-slate-200 shrink-0')}</div>
         </div>
         {open && <div className="border-t border-dashed border-slate-200 divide-y divide-slate-100 pl-3">{g.items.map(mobileItem)}</div>}
       </div>
@@ -487,7 +487,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-600 tabular-nums">{dues.length ? `${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : '-'}</td>
           <td className="hidden xl:table-cell py-2.5 px-3 text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</td>
           <td className="py-2.5 px-3 text-right font-black text-slate-900 whitespace-nowrap tabular-nums">{money(total, first.currency)}</td>
-          <td className="py-2.5 px-3"><div className="flex justify-end">{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'w-9 h-8 inline-flex items-center justify-center rounded-lg')}</div></td>
+          <td className="py-2.5 px-3"><div className="flex justify-end">{receiptBtn(g.items.find(x => x.method !== IADE) ?? first, 'px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}</div></td>
         </tr>
         {open && g.items.map(tableRow)}
       </React.Fragment>
@@ -716,6 +716,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           branches={branches}
           onCancel={() => setEditing(null)}
           onSave={rec => { onSave(rec); setEditing(null); }}
+          onReceipt={isCollection && editing.method !== IADE ? () => { const r = editing; setEditing(null); openReceipt(r); } : undefined}
+          receiptNo={isCollection ? ((editing as Collection).receiptNo || issuedNos[editing.id]) : undefined}
         />
       )}
     </div>
@@ -742,7 +744,10 @@ const LedgerForm: React.FC<{
   branches: { bank: string; branch: string }[];
   onCancel: () => void;
   onSave: (r: LedgerRecord) => void;
-}> = ({ kind, record, title, partyLabel, methods, categories, regions, customers, branches, onCancel, onSave }) => {
+  /** Tahsilat makbuzunu aç (kayıtlı tahsilatta) */
+  onReceipt?: () => void;
+  receiptNo?: string;
+}> = ({ kind, record, title, partyLabel, methods, categories, regions, customers, branches, onCancel, onSave, onReceipt, receiptNo }) => {
   const [form, setForm] = useState<LedgerRecord>(record);
   const isCollection = kind === 'collections';
   const col = form as Collection;
@@ -778,6 +783,12 @@ const LedgerForm: React.FC<{
         </div>
         <div className="p-4 space-y-3 overflow-y-auto text-sm">
           <LastEdit by={record.updatedBy} at={record.updatedAt} />
+          {onReceipt && (
+            <button type="button" onClick={onReceipt}
+              className={`w-full flex items-center justify-center gap-2 py-2.5 rounded-xl font-bold text-sm border ${receiptNo ? 'bg-emerald-50 border-emerald-200 text-emerald-700 hover:bg-emerald-100' : 'bg-brand-50 border-brand-200 text-brand-700 hover:bg-brand-100'}`}>
+              <ReceiptText className="w-4 h-4" /> {receiptNo ? `Tahsilat makbuzu · ${receiptNo}` : 'Tahsilat makbuzu ver'}
+            </button>
+          )}
           <div className="grid grid-cols-2 gap-3">
             <Field label="Tarih *">
               <DateInput required value={form.date} onChange={v => set({ date: v })} className={inputCls} />
