@@ -472,16 +472,17 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           {pageRows.map(quote => (
             <SwipeRow key={quote.id} actions={swipeActions(quote)}>
             <div className="p-3 space-y-2">
-              <div className="flex items-start justify-between gap-3">
-                <div className="min-w-0">
+              {/* Üst satır: no + tutar; ad altta tam genişlikte (en fazla 2 satır) */}
+              <div>
+                <div className="flex items-baseline justify-between gap-3">
                   <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}</button>
-                  <button onClick={() => setCustomerView(quote.customerName)} className="block font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5">{quote.customerName}</button>
-                  <div className="text-[11px] text-slate-500">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}</div>
+                  <button onClick={() => setSelectedQuote(quote)} className="text-right shrink-0 whitespace-nowrap">
+                    <span className="text-sm font-black text-slate-900 tabular-nums">{formatTl(netTry.get(quote.id) || 0)}</span>
+                    <span className="ml-1 text-[11px] text-slate-500">KDV dahil</span>
+                  </button>
                 </div>
-                <button onClick={() => setSelectedQuote(quote)} className="text-right shrink-0">
-                  <div className="text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatTl(netTry.get(quote.id) || 0)}</div>
-                  <div className="text-[11px] text-slate-500">KDV dahil</div>
-                </button>
+                <button onClick={() => setCustomerView(quote.customerName)} title={quote.customerName} className="block w-full font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5 line-clamp-2">{quote.customerName}</button>
+                <div className="text-[11px] text-slate-500">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}</div>
               </div>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 flex-wrap">
