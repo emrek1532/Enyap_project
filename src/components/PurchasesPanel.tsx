@@ -691,9 +691,6 @@ const OrderForm: React.FC<{
     }
   };
 
-  const pickedOrEmpty = picked.length ? `Seçilen ${picked.length} kaleme ata` : unassigned ? `Boş ${unassigned} kaleme ata` : 'Ata';
-  const cell = 'h-8 px-2 rounded-lg border text-[12.5px] min-w-0 w-full';
-  const supCls = (v: string) => `${cell} ${v.trim() ? 'border-sky-100 bg-sky-50/60 text-slate-700' : 'border-amber-200 bg-amber-50/50'}`;
   return (
     <Shell wide title="Sipariş gir" sub="Önce müşteri ve onaylı teklif; sonra kalemleri tedarikçilere dağıtın." onClose={onClose}
       footer={<div className="flex items-center gap-3">
@@ -741,80 +738,73 @@ const OrderForm: React.FC<{
       </Step>
 
       {ready && (<>
-      {/* 2) Kalemler */}
-      <Step title="Kalemler" right={items.length > 0 ? <span className="hidden sm:inline text-[12px] text-slate-400">İşaretleyip toplu tedarikçi atayabilirsiniz</span> : undefined}>
-        <div className={`${card} overflow-hidden`}>
-          {items.length > 0 && (
-            <>
-              <div className="flex flex-col sm:flex-row gap-2 p-2.5 bg-[#F8FAFC] border-b border-[#EEF2F7]">
-                <SupplierInput value={bulk} onChange={setBulk} list={supOptions} placeholder="Tedarikçi yazın ya da seçin" className={`${inp} h-9`} wrap="sm:flex-1" />
+      {/* 2) Kalemleri tedarikçilere dağıt: atanmamış kalemler + toplu atama */}
+      {(unassigned > 0 || items.length === 0) && (
+        <Step title={items.length ? `Tedarikçi seçin (${unassigned} kalem)` : 'Tedarikçi'}
+          right={items.length > 1 && unassigned > 0 ? <button type="button" onClick={() => setItems(l => l.map(i => (i.supplier.trim() ? i : { ...i, pick: !picked.length })))} className="text-[12.5px] font-semibold text-sky-700">{picked.length ? 'Seçimi kaldır' : 'Hepsini seç'}</button> : undefined}>
+          <div className={`${card} overflow-hidden`}>
+            <div className="flex flex-col sm:flex-row gap-2 p-2.5 bg-[#F8FAFC] border-b border-[#EEF2F7]">
+              <SupplierInput value={bulk} onChange={setBulk} list={supOptions} placeholder={items.length ? 'Tedarikçi yazın ya da seçin' : 'Tedarikçi *'} className={`${inp} h-10`} wrap="sm:flex-1" />
+              {items.length > 0 && (
                 <button type="button" onClick={applyBulk} disabled={!bulk.trim()}
-                  className="h-9 px-4 rounded-xl bg-sky-50 text-sky-700 border border-sky-100 text-[13px] font-semibold whitespace-nowrap hover:bg-sky-100 disabled:opacity-40">{pickedOrEmpty}</button>
-              </div>
-              <div className="hidden sm:grid grid-cols-[22px_110px_1fr_60px_56px_170px_26px] gap-1.5 px-3 py-2 text-[12px] text-slate-400 items-center">
-                <input type="checkbox" checked={picked.length === items.length} onChange={e => setItems(l => l.map(i => ({ ...i, pick: e.target.checked })))} aria-label="Tümünü seç" />
-                <span>Kod</span><span>Malzeme</span><span className="text-right">Adet</span><span>Birim</span><span>Tedarikçi</span><span />
-              </div>
-            </>
-          )}
-          {items.map(i => (
-            <div key={i.id} className={`grid grid-cols-[22px_1fr_60px_26px] sm:grid-cols-[22px_110px_1fr_60px_56px_170px_26px] gap-1.5 px-3 py-1.5 border-t border-[#F1F4F8] items-center ${i.pick ? 'bg-sky-50/50' : ''}`}>
-              <input type="checkbox" checked={i.pick} onChange={e => setItem(i.id, { pick: e.target.checked })} aria-label="Seç" />
-              <MatCell className="hidden sm:block" field="code" i={i} set={p => setItem(i.id, p)} />
-              <MatCell field="name" i={i} set={p => setItem(i.id, p)} />
-              <input inputMode="decimal" value={i.qty ? String(i.qty) : ''} onChange={e => setItem(i.id, { qty: parseNum(e.target.value) })} className="h-8 px-2 rounded-lg border border-[#E3E9F1] text-[13px] text-right tabular-nums min-w-0" />
-              <input value={i.unit} onChange={e => setItem(i.id, { unit: e.target.value })} className="hidden sm:block h-8 px-2 rounded-lg border border-[#E3E9F1] text-[12.5px] text-slate-600 min-w-0" />
-              <SupplierInput value={i.supplier} onChange={v => setItem(i.id, { supplier: v })} list={supOptions} className={supCls(i.supplier)} />
-              <button type="button" title="Kaldır" onClick={() => setItems(l => l.filter(x => x.id !== i.id))} className="w-6 h-7 rounded-lg text-slate-300 hover:text-rose-500 flex items-center justify-center"><X className="w-4 h-4" /></button>
-              {/* Telefonda kod ve tedarikçi satırın altında */}
-              <div className="sm:hidden col-start-2 col-span-2 grid grid-cols-[96px_1fr] gap-1.5">
-                <MatCell field="code" i={i} set={p => setItem(i.id, p)} />
-                <SupplierInput value={i.supplier} onChange={v => setItem(i.id, { supplier: v })} list={supOptions} className={supCls(i.supplier)} />
-              </div>
+                  className={`h-10 px-4 rounded-xl ${primary} text-[13px] font-semibold whitespace-nowrap disabled:opacity-40`}>{picked.length ? `Seçilen ${picked.length} kaleme ata` : `${unassigned} kalemin hepsine ata`}</button>
+              )}
             </div>
-          ))}
-          {items.length === 0 && (
-            <div className="p-3">
-              <SupplierInput value={bulk} onChange={setBulk} list={supOptions} placeholder="Tedarikçi *" className={inp} />
-              <p className="text-[12px] text-slate-400 mt-1.5">Kalem eklemeden de tek tedarikçiye sipariş girebilirsiniz.</p>
-            </div>
-          )}
-          <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: bulk.trim(), pick: false }])}
-            className="w-full px-3 py-2.5 border-t border-[#F1F4F8] text-[13px] font-medium text-sky-700 text-left hover:bg-[#F8FAFC] inline-flex items-center gap-1"><Plus className="w-4 h-4" /> Kalem ekle</button>
-        </div>
-        {skipped.length > 0 && (
-          <div className="mt-2 rounded-xl bg-amber-50/70 px-3 py-2 text-[12.5px] text-amber-800 flex items-start gap-2">
-            <span className="flex-1">Bu tekliften <b>{skipped.length} kalemin</b> siparişi zaten verilmiş ({[...new Set(skipped.map(i => i.supplier))].join(', ')}); listeye eklenmedi.</span>
-            <button type="button" onClick={() => { setItems(l => [...l, ...skipped.map(i => ({ ...i, supplier: '' }))]); setSkipped([]); }} className="font-semibold text-sky-700 whitespace-nowrap">Yine de ekle</button>
+            {items.filter(i => !i.supplier.trim()).map(i => (
+              <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItems(l => l.filter(x => x.id !== i.id))} pick />
+            ))}
+            {items.length === 0 && <p className="px-3 py-2 text-[12px] text-slate-400">Kalem eklemeden de tek tedarikçiye sipariş girebilirsiniz.</p>}
+            <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: '', pick: false }])}
+              className="w-full px-3 py-2.5 border-t border-[#F1F4F8] text-[13px] font-medium text-sky-700 text-left hover:bg-[#F8FAFC] inline-flex items-center gap-1"><Plus className="w-4 h-4" /> Kalem ekle</button>
           </div>
-        )}
-      </Step>
+          {skipped.length > 0 && (
+            <div className="mt-2 rounded-xl bg-amber-50/70 px-3 py-2 text-[12.5px] text-amber-800 flex items-start gap-2">
+              <span className="flex-1">Bu tekliften <b>{skipped.length} kalemin</b> siparişi zaten verilmiş ({[...new Set(skipped.map(i => i.supplier))].join(', ')}); listeye eklenmedi.</span>
+              <button type="button" onClick={() => { setItems(l => [...l, ...skipped.map(i => ({ ...i, supplier: '' }))]); setSkipped([]); }} className="font-semibold text-sky-700 whitespace-nowrap">Yine de ekle</button>
+            </div>
+          )}
+        </Step>
+      )}
 
-      {/* 3) Tedarikçi başına: sevk, termin (gün/hafta), tutar */}
+      {/* 3) Tedarikçi kartları: kendi kalemleri + termin (tek dokunuş) + tutar */}
       {supList.length > 0 && (
-        <Step title={supList.length > 1 ? `Termin ve tutar (${supList.length} tedarikçi)` : 'Termin ve tutar'}>
-          <div className="space-y-2.5">
+        <Step title={supList.length > 1 ? `Siparişler (${supList.length} tedarikçi)` : 'Sipariş'}>
+          <div className="space-y-3">
             {supList.map(g => {
               const d = grp(g.key);
               return (
-                <div key={g.key} className={`${card} p-3.5 space-y-3`}>
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-semibold text-slate-800">{g.name}</span>
-                    {g.items.length > 0 && <span className="text-[12px] text-slate-400">{g.items.length} kalem</span>}
-                    <span className="flex-1" />
-                    {!stock && <ShipToggle value={d.direct} onChange={v => setGrp(g.key, { direct: v })} />}
+                <div key={g.key} className={`${card} overflow-hidden`}>
+                  <div className="px-3.5 pt-3 pb-2 flex items-start gap-2">
+                    <span className="w-8 h-8 rounded-lg bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Factory className="w-4 h-4" /></span>
+                    <div className="min-w-0 flex-1">
+                      <div className="font-semibold text-slate-800 break-words leading-snug">{g.name}</div>
+                      <div className="text-[12px] text-slate-400">{g.items.length ? `${g.items.length} kalem` : 'Kalemsiz sipariş'}</div>
+                    </div>
                   </div>
-                  <div className="grid sm:grid-cols-2 gap-2.5">
-                    <div><label className={lbl}>Termin (kaç gün / hafta)</label><DueSpan base={orderDate || today} n={d.n} unit={d.unit} onChange={(n, unit) => setGrp(g.key, { n, unit })} /></div>
-                    <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} />
+                  {g.items.map(i => (
+                    <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItem(i.id, { supplier: '', pick: false })} removeTitle="Bu tedarikçiden çıkar" />
+                  ))}
+                  <div className="px-3.5 py-3 border-t border-[#EEF2F7] bg-[#FAFBFD] space-y-3">
+                    <div>
+                      <div className={lbl}>Termin</div>
+                      <DueQuick base={orderDate || today} n={d.n} unit={d.unit} onChange={(n, unit) => setGrp(g.key, { n, unit })} />
+                      {spanDays(d.n, d.unit) > 0 && (
+                        <label className="mt-1.5 inline-flex items-center gap-1.5 text-[12.5px] text-slate-500"><input type="checkbox" checked={d.confirmed} onChange={e => setGrp(g.key, { confirmed: e.target.checked })} />Tedarikçi teyit etti</label>
+                      )}
+                    </div>
+                    <div className="grid sm:grid-cols-2 gap-3 items-end">
+                      <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} />
+                      {!stock && <div><div className={lbl}>Teslim</div><ShipToggle value={d.direct} onChange={v => setGrp(g.key, { direct: v })} /></div>}
+                    </div>
                   </div>
-                  {spanDays(d.n, d.unit) > 0 && (
-                    <label className="inline-flex items-center gap-1.5 text-[12.5px] text-slate-500"><input type="checkbox" checked={d.confirmed} onChange={e => setGrp(g.key, { confirmed: e.target.checked })} />Tedarikçi bu termini teyit etti</label>
-                  )}
                 </div>
               );
             })}
           </div>
+          {unassigned === 0 && items.length > 0 && (
+            <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: '', pick: false }])}
+              className="mt-2 text-[13px] font-medium text-sky-700 inline-flex items-center gap-1"><Plus className="w-4 h-4" /> Kalem ekle</button>
+          )}
         </Step>
       )}
 
@@ -829,6 +819,47 @@ const OrderForm: React.FC<{
       </Step>
       </>)}
     </Shell>
+  );
+};
+
+/** Kalem satırı (telefon dostu): ad tam görünür; altında kod · adet · birim */
+const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRemove: () => void; pick?: boolean; removeTitle?: string }> = ({ i, set, onRemove, pick, removeTitle = 'Kaldır' }) => (
+  <div className={`px-3 py-2 border-t border-[#F1F4F8] flex gap-2 items-start ${i.pick ? 'bg-sky-50/50' : ''}`}>
+    {pick && <input type="checkbox" checked={i.pick} onChange={e => set({ pick: e.target.checked })} aria-label="Seç" className="mt-2.5 w-4 h-4 shrink-0" />}
+    <div className="min-w-0 flex-1 space-y-1.5">
+      <MatCell field="name" i={i} set={set} />
+      <div className="flex gap-1.5">
+        <MatCell field="code" i={i} set={set} className="flex-1 max-w-[150px]" />
+        <input inputMode="decimal" value={i.qty ? String(i.qty) : ''} onChange={e => set({ qty: parseNum(e.target.value) })} aria-label="Adet"
+          className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[13px] text-right tabular-nums" />
+        <input value={i.unit} onChange={e => set({ unit: e.target.value })} aria-label="Birim" className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[12.5px] text-slate-600" />
+      </div>
+    </div>
+    <button type="button" title={removeTitle} onClick={onRemove} className="w-7 h-8 rounded-lg text-slate-300 hover:text-rose-500 flex items-center justify-center shrink-0"><X className="w-4 h-4" /></button>
+  </div>
+);
+
+/** Termin: tek dokunuşla hazır seçenekler; "Diğer" gün/hafta yazdırır. Seçilen tarih altta görünür. */
+const DUE_PRESETS: { t: string; n: string; unit: DueUnit }[] = [
+  { t: 'Belli değil', n: '', unit: 'gun' }, { t: '2 gün', n: '2', unit: 'gun' }, { t: '3 gün', n: '3', unit: 'gun' },
+  { t: '1 hafta', n: '1', unit: 'hafta' }, { t: '2 hafta', n: '2', unit: 'hafta' },
+];
+const DueQuick: React.FC<{ base: string; n: string; unit: DueUnit; onChange: (n: string, u: DueUnit) => void }> = ({ base, n, unit, onChange }) => {
+  const preset = DUE_PRESETS.find(p => p.n === n && (p.n === '' || p.unit === unit));
+  const [other, setOther] = useState(() => !preset);
+  const days = spanDays(n, unit);
+  const chip = (on: boolean) => `h-9 px-3 rounded-xl text-[13px] font-semibold border ${on ? 'bg-sky-600 border-sky-600 text-white' : 'bg-white border-[#E3E9F1] text-slate-600 hover:bg-slate-50'}`;
+  return (
+    <div>
+      <div className="flex flex-wrap gap-1.5">
+        {DUE_PRESETS.map(p => (
+          <button key={p.t} type="button" onClick={() => { setOther(false); onChange(p.n, p.unit); }} className={chip(!other && p === preset)}>{p.t}</button>
+        ))}
+        <button type="button" onClick={() => { setOther(true); if (preset) onChange('', unit); }} className={chip(other)}>Diğer</button>
+      </div>
+      {other && <div className="mt-2 max-w-xs"><DueSpan base={base} n={n} unit={unit} hint="Kaç gün ya da hafta sonra?" onChange={onChange} /></div>}
+      {!other && <div className="mt-1 text-[12px] text-slate-400 h-4">{days ? <>→ <b className="font-semibold text-slate-600">{fmt(addDays(base, days))}</b> {dayName(addDays(base, days))}</> : 'Termin girilmezse "Onay bekliyor" olur'}</div>}
+    </div>
   );
 };
 
