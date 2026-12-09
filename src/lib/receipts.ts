@@ -86,3 +86,22 @@ export function amountInWords(v: number, currency = 'TRY'): string {
   const cap = (x: string) => x.charAt(0).toLocaleUpperCase('tr') + x.slice(1);
   return `${cap(intToWords(whole))}${u}${frac ? ` ${cap(intToWords(frac))}${s}` : ''}`;
 }
+
+/* ---- Makbuzlar sayfası (Finans → Makbuzlar): sayfa açılınca tek sorgu ---- */
+export interface ReceiptRow extends ReceiptMeta { seq: number; collectionIds: string[]; customerName: string }
+
+export async function fetchReceipts(): Promise<ReceiptRow[]> {
+  const out: ReceiptRow[] = [];
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase.from('collection_receipts')
+      .select('no, seq, collection_ids, customer_name, issued_by, issued_at, signed_by, signed_at, signature_path')
+      .order('seq', { ascending: false }).range(from, from + 999);
+    if (error) throw error;
+    for (const r of data || []) out.push({
+      no: r.no, seq: r.seq, collectionIds: r.collection_ids || [], customerName: r.customer_name,
+      issuedBy: r.issued_by ?? undefined, issuedAt: r.issued_at,
+      signedBy: r.signed_by ?? undefined, signedAt: r.signed_at ?? undefined, signaturePath: r.signature_path ?? undefined,
+    });
+    if (!data || data.length < 1000) return out;
+  }
+}

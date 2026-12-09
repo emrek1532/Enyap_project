@@ -58,7 +58,7 @@ export const Sidebar: React.FC<{
         {([
           { label: 'SATIN ALMA', ids: ['purchases', 'posuppliers'] },
           { label: 'SATIŞ İŞLEMLERİ', ids: ['quotes', 'requests', 'materials', 'customers'] },
-          { label: 'FİNANS', ids: ['collections', 'expenses', 'returns'] },
+          { label: 'FİNANS', ids: ['collections', 'receipts', 'expenses', 'returns'] },
           { label: 'DİĞER', ids: ['notes', 'reports'] },
           { label: 'YÖNETİM', ids: ['admin'] },
         ] as const).map(group => {
