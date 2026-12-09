@@ -1341,6 +1341,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       {printableQuote && (
         <PrintableQuoteModal
           quote={printableQuote}
+          customer={(data.customers || []).find(c => c.name.trim().toLocaleLowerCase('tr') === printableQuote.customerName.trim().toLocaleLowerCase('tr'))}
           onClose={() => setPrintableQuote(null)}
           onSent={() => markReviewed(printableQuote)}
         />
