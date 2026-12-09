@@ -1,4 +1,4 @@
-// Dijital tahsilat makbuzu: sıralı no (D.000001 …) ve tahsil edenin imzası.
+// Dijital tahsilat makbuzu: sıralı no (B.000001 …) ve tahsil edenin imzası.
 // Makbuz bilgisi yalnız makbuz açılınca çekilir; imza gizli 'receipts' kovasında durur.
 import { supabase } from './supabase';
 

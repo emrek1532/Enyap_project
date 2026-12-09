@@ -51,7 +51,7 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   return (
     <div ref={ref} style={{ width: W, minHeight: H, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '22px 26px', boxSizing: 'border-box', position: 'relative' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
-        <div style={{ flex: 1 }}>
+        <div>
           <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.3 }}>TAHSİLAT MAKBUZU</div>
           <div style={{ marginTop: 4, display: 'flex', alignItems: 'baseline', gap: 6 }}>
             <span style={{ fontSize: 11 }}>Sıra No.</span>
@@ -75,8 +75,8 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             </tbody>
           </table>
         </div>
-        <div style={{ width: 290, fontSize: 10.5, lineHeight: 1.45 }}>
-          <img src="/logo.png" alt="ENYAP" style={{ height: 40, display: 'block' }} />
+        <div style={{ marginLeft: 'auto', width: 'fit-content', fontSize: 10.5, lineHeight: 1.45 }}>
+          <img src="/logo.png" alt="ENYAP" style={{ height: 38, display: 'block' }} />
           <div style={{ fontWeight: 800, fontSize: 11.5, margin: '4px 0 3px' }}>ISI SİSTEMLERİ PAZARLAMA LTD. ŞTİ.</div>
           {COMPANY.map(t => <div key={t} style={{ whiteSpace: 'pre' }}>{t}</div>)}
         </div>
