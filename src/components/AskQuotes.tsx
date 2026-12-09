@@ -101,7 +101,7 @@ const PriceCard: React.FC<{ l: AskLine; tag?: string; strong?: boolean; onOpen?:
         <div className={`leading-snug ${strong ? 'font-bold text-slate-900' : 'font-semibold text-slate-800'} line-clamp-2`}>{l.item.productName}</div>
         <div className="mt-1 text-xs text-slate-600 flex items-center gap-1.5 min-w-0">
           <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[l.quote.status] || 'bg-slate-400'}`} title={statusLabel(l.quote.status)} />
-          <span className="font-semibold text-slate-700 truncate">{l.quote.customerName}</span>
+          <span className="font-semibold text-slate-700 break-words leading-snug">{l.quote.customerName}</span>
         </div>
         <div className="text-[11px] text-slate-500 tabular-nums">{fmtDay(l.quote.createdAt)} · No {l.quote.quoteNumber} · {statusLabel(l.quote.status)} · {l.item.quantity} {l.item.unit}</div>
       </div>
@@ -230,7 +230,7 @@ export const AskAnswer: React.FC<{ ans: Answer; onOpenQuote?: (q: Quote) => void
               <button key={`${l.quote.id}-${l.item.id}`} type="button" disabled={!onOpenQuote} onClick={() => onOpenQuote?.(l.quote)}
                 className="w-full text-left rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center gap-2 active:bg-violet-50 disabled:cursor-default">
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-slate-900 truncate">{l.quote.customerName}</div>
+                  <div className="font-semibold text-slate-900 break-words leading-snug">{l.quote.customerName}</div>
                   <div className="text-xs text-slate-600 truncate">{l.item.productName}</div>
                   <div className="text-[11px] text-slate-500 tabular-nums">{fmtDay(l.quote.createdAt)} · No {l.quote.quoteNumber} · {l.item.quantity} {l.item.unit}</div>
                 </div>
@@ -246,7 +246,7 @@ export const AskAnswer: React.FC<{ ans: Answer; onOpenQuote?: (q: Quote) => void
                 className="w-full text-left rounded-xl border border-slate-200 bg-white px-3 py-2 flex items-center gap-2 active:bg-violet-50 disabled:cursor-default">
                 <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[x.status] || 'bg-slate-400'}`} />
                 <div className="min-w-0 flex-1">
-                  <div className="font-semibold text-slate-900 truncate">{x.customerName}</div>
+                  <div className="font-semibold text-slate-900 break-words leading-snug">{x.customerName}</div>
                   <div className="text-[11px] text-slate-500 tabular-nums">{fmtDay(x.createdAt)} · No {x.quoteNumber}</div>
                 </div>
                 <div className="shrink-0 text-right">

@@ -604,7 +604,7 @@ const DecisionList: React.FC<{
                 <span className="w-10 h-10 rounded-2xl bg-slate-100 text-[#173F73] text-sm font-black flex items-center justify-center shrink-0">{(q.customerName || '?').trim().charAt(0).toLocaleUpperCase('tr')}</span>
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-2 min-w-0">
-                    <span className="text-[14px] font-bold text-[#17365D] truncate">{q.customerName}</span>
+                    <span className="text-[14px] font-bold text-[#17365D] break-words leading-snug">{q.customerName}</span>
                     {due && <span className="shrink-0 text-[11px] font-black px-1.5 py-0.5 rounded-md bg-[#E6F7F4] text-[#008F79]">Bugün ara</span>}
                     {!due && d2e !== null && d2e <= 3 && <span className="shrink-0 text-[11px] font-black px-1.5 py-0.5 rounded-md bg-[#EEF3F8] text-[#173F73]">{d2e < 0 ? 'Süre doldu' : `Süre ${d2e} gün`}</span>}
                   </span>
@@ -687,11 +687,11 @@ const PurchaseCard: React.FC<{ className?: string; orders: PurchaseOrder[]; meId
                   <span className={`shrink-0 w-[86px] text-center text-[11px] font-black px-1.5 py-1 rounded-md ${PO_TONE[laneOf(o, today)].chip}`}>{poLeft(d)}</span>
                   <span className="flex-1 min-w-0">
                     <span className="flex items-center gap-1.5 min-w-0">
-                      <span className="text-[13px] font-semibold text-[#17365D] truncate">{o.supplierName}</span>
+                      <span className="text-[13px] font-semibold text-[#17365D] break-words leading-snug">{o.supplierName}</span>
                       {o.shipDirect && <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">Direkt</span>}
                       {mine && <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded bg-[#E6F7F4] text-[#008F79]">Sende</span>}
                     </span>
-                    <span className="block text-[11px] text-[#5E7491] truncate">{o.customerName ? `→ ${o.customerName}` : 'Stok'}{qty ? ` · ${got}/${qty} geldi` : ''}</span>
+                    <span className="block text-[11px] text-[#5E7491] break-words leading-snug">{o.customerName ? `→ ${o.customerName}` : 'Stok'}{qty ? ` · ${got}/${qty} geldi` : ''}</span>
                   </span>
                   {qty > 0 && <span className="hidden sm:block w-12 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0"><span className="block h-full bg-[#006DBB]" style={{ width: `${Math.round(progressOf(o) * 100)}%` }} /></span>}
                   <ArrowRight className="w-4 h-4 shrink-0 text-[#006DBB]" />
@@ -954,7 +954,7 @@ const RecentQuotes: React.FC<{ quotes: Quote[]; rates: ReturnType<typeof useRate
             <button onClick={() => onOpen(q)} className="w-full flex items-center gap-3 px-2 py-2.5 text-left hover:bg-[#F1F6FC] rounded-xl">
               <span className="w-9 h-9 rounded-xl bg-slate-100 text-[#173F73] text-xs font-black flex items-center justify-center shrink-0">{(q.customerName || '?').trim().charAt(0).toLocaleUpperCase('tr')}</span>
               <span className="flex-1 min-w-0">
-                <span className="block text-[13px] font-semibold text-[#17365D] truncate">{q.customerName}</span>
+                <span className="block text-[13px] font-semibold text-[#17365D] break-words leading-snug">{q.customerName}</span>
                 <span className="block text-[11px] text-[#5E7491] tabular-nums truncate">{quoteNo(q)}{d ? ` · ${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ''}</span>
               </span>
               <span className="flex flex-col 2xl:flex-row-reverse items-end 2xl:items-center gap-1 2xl:gap-3 shrink-0">

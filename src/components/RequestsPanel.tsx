@@ -111,7 +111,7 @@ export const RequestsPanel: React.FC<{
               </span>
               <span className="flex-1 min-w-0">
                 <span className="flex items-center gap-2 flex-wrap">
-                  <span className="font-black text-slate-900 truncate">{r.customerName}</span>
+                  <span className="font-black text-slate-900 break-words leading-snug">{r.customerName}</span>
                   <RequestPill status={r.status} wa={isWaSent(r)} />
                 </span>
                 {(r.note || r.rawText) && <span className="block text-xs text-slate-600 line-clamp-1">{r.note || r.rawText}</span>}
@@ -227,7 +227,7 @@ const RequestForm: React.FC<{
           dataAttrs={{ 'data-req-customer': '1' }}
           renderItem={c => (
             <span className="flex items-center justify-between gap-2 text-sm">
-              <span className="font-semibold text-slate-800 truncate">{c.name}</span>
+              <span className="font-semibold text-slate-800 break-words leading-snug">{c.name}</span>
               <span className="text-xs text-slate-500 shrink-0">{c.city}</span>
             </span>
           )}

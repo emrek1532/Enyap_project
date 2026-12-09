@@ -860,7 +860,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                   inputClassName="qf"
                   renderItem={(c) => (
                     <span className="flex items-center justify-between gap-2 text-sm">
-                      <span className="font-semibold text-slate-800 truncate">{c.name}</span>
+                      <span className="font-semibold text-slate-800 break-words leading-snug">{c.name}</span>
                       <span className="text-xs text-slate-500 shrink-0">{c.city}</span>
                     </span>
                   )}
