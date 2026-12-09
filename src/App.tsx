@@ -1177,6 +1177,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onStartNewHandled={() => { setLedgerStartNew(null); setLedgerDraft(null); }}
             onViewChange={setLedgerView}
             userName={userName}
+            quotes={liveQuotes}
+            onLocalAdd={(c) => mutate(d => ({ ...d, collections: [c, ...(d.collections || []).filter(x => x.id !== c.id)] }))}
           />
         )}
 
