@@ -151,6 +151,8 @@ export interface Collection {
   bankName?: string;     // Çek / senet bilgileri
   bankBranch?: string;
   checkNo?: string;
+  /** Çek hesap no */
+  accountNo?: string;
   dueDate?: string;      // Vade (YYYY-MM-DD)
   description?: string;
   /** Dijital tahsilat makbuzu no (B.000001; veritabanı verir, kayıtta yazılmaz) */

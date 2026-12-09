@@ -49,7 +49,7 @@ const KIND_PHRASE: Record<Kind, string> = {
  * nakit / kart / havale → yalnız tutar (birden çok parça ya da açıklama varsa kısa döküm),
  * çek → çek dökümü, senet → senet dökümü; karışıkta üstte hepsi + toplam.
  */
-const ReceiptSheet = React.forwardRef<HTMLDivElement, {
+export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   items: Collection[]; no?: string; signature?: string; collector: string;
 }>(({ items, no, signature, collector }, ref) => {
   const first = items[0];
@@ -69,16 +69,16 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   const caption = (t: string) => <div style={{ fontSize: 11, fontWeight: 700, marginTop: 10, marginBottom: 3, letterSpacing: 0.3 }}>{t}</div>;
   return (
-    <div ref={ref} style={{ width: W, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '22px 26px', boxSizing: 'border-box', position: 'relative' }}>
+    <div ref={ref} style={{ width: W, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '16px 26px 20px', boxSizing: 'border-box', position: 'relative' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16 }}>
         <div>
-          <div style={{ fontSize: 22, fontWeight: 800, letterSpacing: 0.3 }}>TAHSİLAT MAKBUZU</div>
-          <div style={{ marginTop: 4, display: 'flex', alignItems: 'baseline', gap: 6 }}>
+          <div style={{ fontSize: 21, fontWeight: 800, letterSpacing: 0.3, lineHeight: 1.1 }}>TAHSİLAT MAKBUZU</div>
+          <div style={{ marginTop: 1, display: 'flex', alignItems: 'baseline', gap: 6, lineHeight: 1.1 }}>
             <span style={{ fontSize: 11 }}>Sıra No.</span>
-            <span style={{ fontSize: 24, color: '#C62828', fontWeight: 600, letterSpacing: 1 }}>{no || '—'}</span>
+            <span style={{ fontSize: 22, color: '#C62828', fontWeight: 600, letterSpacing: 1 }}>{no || '—'}</span>
           </div>
-          <div style={{ fontSize: 12, marginTop: 4 }}>Tarih: <b>{fmtDate(first.date)}</b></div>
-          <table style={{ borderCollapse: 'collapse', marginTop: 8, width: 330, fontSize: 12 }}>
+          <div style={{ fontSize: 12, marginTop: 12 }}>Tarih: <b>{fmtDate(first.date)}</b></div>
+          <table style={{ borderCollapse: 'collapse', marginTop: 10, width: 330, fontSize: 12 }}>
             <tbody>
               {kinds.map(k => (
                 <tr key={k}>
@@ -97,14 +97,25 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             </tbody>
           </table>
         </div>
-        <div style={{ marginLeft: 'auto', width: 'fit-content', fontSize: 10.5, lineHeight: 1.45 }}>
-          <img src="/logo.png" alt="ENYAP" style={{ height: 38, display: 'block' }} />
-          <div style={{ fontWeight: 800, fontSize: 11.5, margin: '4px 0 3px' }}>ISI SİSTEMLERİ PAZARLAMA LTD. ŞTİ.</div>
-          {COMPANY.map(t => <div key={t} style={{ whiteSpace: 'pre' }}>{t}</div>)}
+        <div style={{ marginLeft: 'auto', width: 'fit-content', fontSize: 10, lineHeight: 1.35 }}>
+          <img src="/logo.png" alt="ENYAP" style={{ height: 34, display: 'block' }} />
+          <div style={{ fontWeight: 800, fontSize: 11, margin: '3px 0 2px' }}>ISI SİSTEMLERİ PAZARLAMA LTD. ŞTİ.</div>
+          <div>İ.O.S.B. Sefaköy San. Sit. 4. Blok</div>
+          <div>No: 21&nbsp; Başakşehir / İSTANBUL</div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'auto auto', columnGap: 4, justifyContent: 'start' }}>
+            <span>Tel.</span><span>: (0.212) 510 25 36 - 37</span>
+            <span /><span>: (0.212) 665 25 38 - 39</span>
+            <span>Faks</span><span>: (0.212) 510 25 39</span>
+          </div>
+          <div>İkitelli V.D. : 336 056 1867</div>
+          <div>Ticaret Sicil No: 830097-0</div>
+          <div>Mersis No: 0336056186700016</div>
+          <div>E-mail: info@enyapisi.com</div>
+          <div>Web: www.enyapisi.com</div>
         </div>
       </div>
 
-      <div style={{ ...cell, marginTop: 12, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, height: 'auto', minHeight: 28, fontSize: 12 }}>
+      <div style={{ ...cell, marginTop: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, height: 'auto', minHeight: 28, fontSize: 12 }}>
         <span><span style={{ fontSize: 11 }}>Sayın </span><b style={{ fontSize: 13 }}>{first.customerName}</b></span>
         <span style={{ fontSize: 11, whiteSpace: 'nowrap' }}>{kinds.length === 1 ? KIND_PHRASE[kinds[0]] : "'den aşağıdaki ödemeler tahsil edilmiştir."}</span>
       </div>
@@ -134,7 +145,7 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
         <>
           {caption('ÇEK DÖKÜMÜ')}
           <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
-            <thead><tr>{['BORÇLU', 'BANKA ADI', 'BANKA ŞUBESİ', 'ÇEK NO', 'ÇEK TARİHİ', 'ÇEK TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
+            <thead><tr>{['BORÇLU', 'BANKA ADI', 'BANKA ŞUBESİ', 'ÇEK NO', 'HESAP NO', 'ÇEK TARİHİ', 'ÇEK TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
             <tbody>
               {cheques.map(c => (
                 <tr key={c.id}>
@@ -142,6 +153,7 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
                   <td style={cell}>{c.bankName || ''}</td>
                   <td style={cell}>{c.bankBranch || ''}</td>
                   <td style={cell}>{c.checkNo || ''}</td>
+                  <td style={cell}>{c.accountNo || ''}</td>
                   <td style={{ ...cell, textAlign: 'center' }}>{fmtDate(c.dueDate)}</td>
                   <td style={num}>{trMoney(c.amount)} {cur}</td>
                 </tr>
@@ -170,15 +182,15 @@ const ReceiptSheet = React.forwardRef<HTMLDivElement, {
         </>
       )}
 
-      <div style={{ display: 'flex', gap: 16, marginTop: 18, alignItems: 'flex-end' }}>
-        <div style={{ ...cell, flex: 1, height: 'auto', minHeight: 30, display: 'flex', alignItems: 'center', fontSize: 12 }}>
-          <span style={{ fontSize: 11, marginRight: 6 }}>Yalnız</span><b>#{amountInWords(total, first.currency)}#</b>
-        </div>
-        <div style={{ width: 200, textAlign: 'center' }}>
-          <div style={{ height: 62, display: 'flex', alignItems: 'flex-end', justifyContent: 'center' }}>
-            {signature && <img src={signature} alt="İmza" style={{ maxHeight: 62, maxWidth: 190 }} />}
+      <div style={{ ...cell, marginTop: 16, height: 'auto', minHeight: 30, display: 'flex', alignItems: 'center', fontSize: 12 }}>
+        <span style={{ fontSize: 11, marginRight: 6 }}>Yalnız</span><b>#{amountInWords(total, first.currency)}#</b>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 6 }}>
+        <div style={{ width: 210, textAlign: 'center' }}>
+          <div style={{ fontSize: 11 }}>Tahsil Eden</div>
+          <div style={{ height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            {signature && <img src={signature} alt="İmza" style={{ maxHeight: 56, maxWidth: 200 }} />}
           </div>
-          <div style={{ borderTop: `1px solid ${line}`, paddingTop: 2, fontSize: 11 }}>Tahsil Eden</div>
           <div style={{ fontSize: 11, fontWeight: 700 }}>{collector}</div>
         </div>
       </div>
