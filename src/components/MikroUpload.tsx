@@ -7,6 +7,8 @@ import { MikroRow, matchMikro, readMikroFile } from '../lib/mikroBalance';
 import { foldName } from '../lib/customerInsights';
 import { titleTr } from '../lib/pdfQuote';
 import { DateInput } from './DateInput';
+import { CariInfoRow, matchCariCustomers, mergeInfo, readCariInfoXlsx } from '../lib/cariInfo';
+import { applyCariInfoToSuppliers } from '../lib/purchases';
 
 const pad = (n: number) => String(n).padStart(2, '0');
 const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
@@ -45,13 +47,20 @@ export const MikroUpload: React.FC<{
   const [zeroMissing, setZeroMissing] = useState(true);
   /** müşteri id → uygulamadaki son tahsilat/iadeleri Mikro'ya henüz işlenmedi mi */
   const [unposted, setUnposted] = useState<Record<string, boolean>>({});
+  /** Cari bilgi listesi (adres, telefon, vergi): bakiye listesi yerine okunduysa */
+  const [info, setInfo] = useState<CariInfoRow[] | null>(null);
+  const [infoDone, setInfoDone] = useState('');
 
   const sorted = useMemo(() => [...customers].sort((a, b) => a.name.localeCompare(b.name, 'tr')), [customers]);
   const byId = useMemo(() => new Map(customers.map(c => [c.id, c])), [customers]);
 
   const read = async (f: File) => {
-    setBusy(true); setErr(''); setFileName(f.name);
+    setBusy(true); setErr(''); setFileName(f.name); setInfo(null); setInfoDone('');
     try {
+      if (!/\.pdf$/i.test(f.name)) {
+        const ci = readCariInfoXlsx(await f.arrayBuffer());
+        if (ci) { setInfo(ci); setRows(null); return; }
+      }
       const r = await readMikroFile(f);
       if (!r.length) throw new Error('Dosyada cari kodu, ünvan ve bakiye sütunları bulunamadı.');
       const ch: Record<string, Choice> = {};
@@ -125,6 +134,24 @@ export const MikroUpload: React.FC<{
     onClose();
   };
 
+  const infoMatches = useMemo(() => (info ? matchCariCustomers(info, customers) : []), [info, customers]);
+  const infoChanged = useMemo(() => infoMatches.map(m => mergeInfo(m.customer, m.row)).filter(Boolean) as Customer[], [infoMatches]);
+  const saveInfo = async () => {
+    if (!info) return;
+    setBusy(true); setErr('');
+    const now = new Date().toISOString();
+    if (infoChanged.length) onSave(infoChanged.map(c => ({ ...c, updatedAt: now })));
+    let sup = '';
+    try {
+      const r = await applyCariInfoToSuppliers(info.filter(x => x.supplier));
+      sup = `${r.matched} tedarikçi eşleşti, ${r.updated} kart güncellendi.`;
+    } catch (e) {
+      sup = 'Tedarikçiler güncellenemedi (Satın Alma düzenleme yetkisi gerekir).';
+    }
+    setInfoDone(`${infoChanged.length} müşteri güncellendi. ${sup}`);
+    setBusy(false);
+  };
+
   const total = rows?.reduce((s, r) => s + (choice[r.code] === 'skip' ? 0 : r.balance), 0) ?? 0;
   const newCount = rows ? rows.filter(r => choice[r.code] === 'new').length : 0;
 
@@ -152,9 +179,34 @@ export const MikroUpload: React.FC<{
             </div>
           </div>
           {err && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{err}</p>}
-          {!rows && !err && (
+          {info && (
+            <div className="space-y-3">
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 font-bold text-slate-700">Cari bilgi listesi · {info.length} satır</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 font-bold text-emerald-700">{infoMatches.length} müşteri eşleşti</span>
+                <span className="px-2.5 py-1 rounded-full bg-brand-50 font-bold text-brand-700">{infoChanged.length} müşteride bilgi değişecek</span>
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 font-bold text-slate-700">{info.filter(x => x.supplier).length} satıcı satırı</span>
+              </div>
+              <p className="text-xs text-slate-500 leading-relaxed">
+                Yalnız <b>cadde, sokak, posta kodu, ilçe, il, telefon, vergi dairesi ve vergi no</b> yazılır. Müşteriler Mikro cari koduyla, tedarikçiler adıyla eşleşir;
+                yeni müşteri ya da tedarikçi açılmaz, bakiyeler değişmez. Telefon yalnız boşsa doldurulur.
+              </p>
+              {infoChanged.length > 0 && (
+                <div className="rounded-xl border border-slate-200 divide-y divide-slate-100 max-h-72 overflow-y-auto">
+                  {infoChanged.slice(0, 200).map(c => (
+                    <div key={c.id} className="p-2.5 text-xs">
+                      <div className="font-bold text-slate-800">{c.name}</div>
+                      <div className="text-slate-500">{[c.street, c.lane, c.postalCode, c.district, c.province].filter(Boolean).join(', ')}{c.taxNo ? ` · VD ${c.taxOffice || ''} ${c.taxNo}` : ''}</div>
+                    </div>
+                  ))}
+                </div>
+              )}
+              {infoDone && <p className="text-sm text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg p-2.5">{infoDone}</p>}
+            </div>
+          )}
+          {!rows && !err && !info && (
             <p className="text-xs text-slate-500 leading-relaxed">
-              Mikro'dan alınan <b>cari bakiye listesini</b> (cari kodu, ünvan, bakiye) seçin. Firmalar sistemdeki müşterilerle otomatik eşleştirilir;
+              Mikro'dan alınan <b>cari bakiye listesini</b> (cari kodu, ünvan, bakiye) ya da <b>cari bilgiler listesini</b> (adres, telefon, vergi no) seçin. Firmalar sistemdeki müşterilerle otomatik eşleştirilir;
               eşleşmeyenleri aşağıda siz seçersiniz. Bir kez eşleşen firma Mikro cari koduyla hatırlanır.
             </p>
           )}
@@ -221,6 +273,12 @@ export const MikroUpload: React.FC<{
           )}
         </div>
 
+        {info && (
+          <div className="p-3 border-t border-slate-200 flex justify-end gap-2 pb-safe">
+            <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100">{infoDone ? 'Kapat' : 'Vazgeç'}</button>
+            {!infoDone && <button onClick={saveInfo} disabled={busy} className="px-5 py-2.5 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-sm font-bold inline-flex items-center gap-2 disabled:opacity-50">{busy && <Loader2 className="w-4 h-4 animate-spin" />}Bilgileri kaydet</button>}
+          </div>
+        )}
         {rows && (
           <div className="p-3 border-t border-slate-200 flex justify-end gap-2 pb-safe">
             <button onClick={onClose} className="px-4 py-2.5 rounded-xl text-sm font-bold text-slate-600 hover:bg-slate-100">Vazgeç</button>
