@@ -35,6 +35,24 @@ const kindOf = (m: string): Kind =>
   m === 'Nakit' ? 'nakit' : m === 'Çek' ? 'cek' : m === 'Senet' ? 'senet' : m.startsWith('Kredi Kart') ? 'kart' : 'havale';
 const KIND_LABEL: Record<Kind, string> = { nakit: 'NAKİT', kart: 'KREDİ KARTI', havale: 'HAVALE / EFT', cek: 'ÇEK', senet: 'SENET' };
 const KIND_ORDER: Kind[] = ['nakit', 'kart', 'havale', 'cek', 'senet'];
+/** Dökümlerde borçlu: firmanın kısa adı ("Murat Doğal Gaz Sıhhi Tes.İnş…" → "Murat Doğal Gaz"); şirket türü/iş kolu kelimesinde durur, en çok 3 kelime */
+const STOP = new Set(['sıhhi', 'tesisat', 'tes', 'tesisatı', 'inş', 'inşaat', 'taah', 'taahhüt', 'müh', 'mühendislik', 'san', 'sanayi', 'tic', 'ticaret',
+  've', 'ltd', 'şti', 'a.ş', 'aş', 'limited', 'şirketi', 'anonim', 'malzemeleri', 'malzeme', 'malz', 'mak', 'makina', 'makine', 'paz', 'pazarlama',
+  'ith', 'ihr', 'ithalat', 'ihracat', 'sistemleri', 'yapı.', 'ltd.şti', 'san.ve', 'tic.ltd.şti']);
+export function shortFirm(name: string): string {
+  const words = name.trim().split(/\s+/);
+  const out: string[] = [];
+  for (const w of words) {
+    const lw = w.toLocaleLowerCase('tr');
+    const core = lw.replace(/[.,]+$/, '');
+    if (out.length && (STOP.has(lw) || STOP.has(core) || /\.\S/.test(lw) || (lw.endsWith('.') && core.length <= 5))) break;
+    out.push(w.replace(/[.,]+$/, ''));
+    if (/\.\S/.test(w)) { out[0] = out[0].split('.')[0]; break; }
+    if (out.length === 3) break;
+  }
+  return out.join(' ') || name;
+}
+
 /** Tek ödeme şeklinde "Sayın … 'den" satırının sonu */
 const KIND_PHRASE: Record<Kind, string> = {
   nakit: "'den nakit olarak tahsil edilmiştir.",
@@ -64,8 +82,17 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   const showOthers = others.length > 1 || others.some(c => c.description);
   const descs = [...new Set(items.map(c => c.description).filter(Boolean))];
   const line = '#1d2b3a';
-  const cell: React.CSSProperties = { border: `1px solid ${line}`, padding: '3px 6px', height: 24 };
-  const head: React.CSSProperties = { ...cell, fontSize: 10, fontWeight: 600, textAlign: 'center', letterSpacing: 0.2 };
+  const cell: React.CSSProperties = { border: `1px solid ${line}`, padding: '3px 6px', height: 24, fontSize: 11, whiteSpace: 'nowrap' };
+  const head: React.CSSProperties = { ...cell, fontWeight: 700, textAlign: 'center' };
+  const dash = <div style={{ borderTop: `1px solid ${line}`, width: '60%', margin: '0 auto' }} />;
+  const hasSenet = notes.length > 0;
+  // Üstte hep aynı kutucuklar (kâğıttaki gibi); bu makbuzda olmayanlar düz çizgi. Havale yalnız varsa eklenir.
+  const boxes: [string, number][] = [
+    ['NAKİT', sum('nakit')],
+    [hasSenet ? 'ÇEK / SENET' : 'ÇEK', sum('cek') + sum('senet')],
+    ['KREDİ KARTI', sum('kart')],
+    ...(sum('havale') > 0 ? [['HAVALE / EFT', sum('havale')] as [string, number]] : []),
+  ];
   const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   const caption = (t: string) => <div style={{ fontSize: 11, fontWeight: 700, marginTop: 10, marginBottom: 3, letterSpacing: 0.3 }}>{t}</div>;
   return (
@@ -80,20 +107,18 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
           <div style={{ fontSize: 12, marginTop: 12 }}>Tarih: <b>{fmtDate(first.date)}</b></div>
           <table style={{ borderCollapse: 'collapse', marginTop: 10, width: 330, fontSize: 12 }}>
             <tbody>
-              {kinds.map(k => (
-                <tr key={k}>
-                  <td style={{ ...cell, width: 120, fontSize: 11, fontWeight: kinds.length === 1 ? 700 : 400 }}>{KIND_LABEL[k]}</td>
-                  <td style={{ ...num, fontWeight: kinds.length === 1 ? 700 : 400 }}>{trMoney(sum(k))}</td>
-                  <td style={{ ...cell, width: 34, textAlign: 'center', fontSize: 11 }}>{cur}</td>
+              {boxes.map(([l, v]) => (
+                <tr key={l}>
+                  <td style={{ ...cell, width: 120 }}>{l}</td>
+                  <td style={num}>{v ? trMoney(v) : dash}</td>
+                  <td style={{ ...cell, width: 34, textAlign: 'center' }}>{cur}</td>
                 </tr>
               ))}
-              {kinds.length > 1 && (
-                <tr>
-                  <td style={{ ...cell, fontSize: 11, fontWeight: 700 }}>TOPLAM</td>
-                  <td style={{ ...num, fontWeight: 700 }}>{trMoney(total)}</td>
-                  <td style={{ ...cell, textAlign: 'center', fontSize: 11 }}>{cur}</td>
-                </tr>
-              )}
+              <tr>
+                <td style={{ ...cell, fontWeight: 700 }}>TOPLAM</td>
+                <td style={{ ...num, fontWeight: 700 }}>{trMoney(total)}</td>
+                <td style={{ ...cell, textAlign: 'center' }}>{cur}</td>
+              </tr>
             </tbody>
           </table>
         </div>
@@ -149,7 +174,7 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {cheques.map(c => (
                 <tr key={c.id}>
-                  <td style={{ ...cell, fontSize: 10 }}>{c.customerName}</td>
+                  <td style={cell}>{shortFirm(c.customerName)}</td>
                   <td style={cell}>{c.bankName || ''}</td>
                   <td style={cell}>{c.bankBranch || ''}</td>
                   <td style={cell}>{c.checkNo || ''}</td>
@@ -171,7 +196,7 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
             <tbody>
               {notes.map(c => (
                 <tr key={c.id}>
-                  <td style={{ ...cell, fontSize: 10 }}>{c.customerName}</td>
+                  <td style={cell}>{shortFirm(c.customerName)}</td>
                   <td style={cell}>{c.checkNo || ''}</td>
                   <td style={{ ...cell, textAlign: 'center', width: 110 }}>{fmtDate(c.dueDate)}</td>
                   <td style={{ ...num, width: 140 }}>{trMoney(c.amount)} {cur}</td>
