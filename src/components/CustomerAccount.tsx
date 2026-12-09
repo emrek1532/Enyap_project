@@ -1,7 +1,7 @@
 import { trNum, trMoney } from '../lib/num';
 import React, { useMemo, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Building2, CalendarDays, ChevronRight, CircleCheck, Clock3, Database, FileText, Hash, History, IdCard, Mail, MapPin, Pencil, Phone, Search, StickyNote, Trash2, User, Wallet, X } from 'lucide-react';
+import { Building2, CalendarDays, ChevronRight, CircleCheck, Clock3, Database, FileText, Hash, History, IdCard, Landmark, Mail, MapPin, Pencil, Phone, Search, StickyNote, Trash2, User, Wallet, X } from 'lucide-react';
 import { DateInput } from './DateInput';
 import { Collection, Customer, CustomerStatus, Quote, QuoteStatus, UserRole } from '../types';
 import { CustomerInsights } from './CustomerInsights';
@@ -15,6 +15,7 @@ import { quoteNo, viewStatus } from '../lib/quoteRules';
 
 export { STATUS_LABEL } from '../lib/constants';
 import { STATUS_LABEL, isIade } from '../lib/constants';
+import { addressLine, taxLine } from '../lib/cariInfo';
 
 const isApproved = (q: Quote) => q.status === 'onaylandi';
 const isPending = (q: Quote) => isPendingQuote(q);
@@ -308,6 +309,8 @@ export const CustomerAccount: React.FC<{
                 {infoRow(User, 'Yetkili', customer.contactPerson)}
                 {infoRow(Phone, 'Telefon', phone && <a href={`tel:${phone}`} className="text-brand-700 hover:underline">{phone}</a>)}
                 {infoRow(Mail, 'E-posta', customer.email && <a href={`mailto:${customer.email}`} className="text-brand-700 hover:underline break-all">{customer.email}</a>)}
+                {addressLine(customer) && infoRow(MapPin, 'Adres', addressLine(customer))}
+                {taxLine(customer) && infoRow(Landmark, 'Vergi', taxLine(customer))}
                 {customer.mikroCode && infoRow(Hash, 'Mikro cari kodu', customer.mikroCode)}
                 {customer.updatedAt && infoRow(History, 'Son değişiklik', <>{customer.updatedBy ? `${customer.updatedBy} · ` : ''}{new Date(customer.updatedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</>)}
                 </>}

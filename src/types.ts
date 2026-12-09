@@ -123,6 +123,14 @@ export interface Customer {
   mikroBalanceDate?: string;
   /** Son uğrama tarihi (YYYY-MM-DD); boşsa uğranmadı */
   lastVisit?: string;
+  /** Adres ve vergi bilgisi (Mikro cari listesinden) */
+  street?: string;
+  lane?: string;
+  postalCode?: string;
+  district?: string;
+  province?: string;
+  taxOffice?: string;
+  taxNo?: string;
   createdAt: string;
   updatedAt: string;
   /** Son değiştiren (ad soyad; veritabanı yazar) */
