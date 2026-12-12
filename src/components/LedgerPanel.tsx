@@ -289,8 +289,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         title: 'Çek / Senet Vade Listesi', period, hideFooter: true,
         fileName: `Cek vadeleri ${period.replace(/[^\d.–… a-zA-ZçğıöşüÇĞİÖŞÜ]/g, '').trim()}`,
         sections: [{
-          heading: 'Vadesine göre',
-          columns: [{ label: 'Vade', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Banka / No' }, { label: 'Alım' }, { label: 'Tutar', align: 'right' as const }],
+          heading: 'Vadesine göre', compact: true,
+          columns: [{ label: 'Vade', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Banka / No', nowrap: true }, { label: 'Alım' }, { label: 'Tutar', align: 'right' as const }],
           rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.dueDate), c.customerName, c.method, [c.bankName, c.checkNo].filter(Boolean).join(' · '), fmtDate(c.date), money(c.amount, c.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, totalsText(filteredTotals)],
         }],
@@ -300,8 +300,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const tot = totalsText(filteredTotals);
     const detail = isCollection
       ? {
-          heading: 'Tahsilat Listesi',
-          columns: [{ label: 'Tarih', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Vade / Banka / No' }, { label: 'Açıklama' }, { label: 'Tutar', align: 'right' as const }],
+          heading: 'Tahsilat Listesi', compact: true,
+          columns: [{ label: 'Tarih', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Vade / Banka / No', nowrap: true }, { label: 'Açıklama' }, { label: 'Tutar', align: 'right' as const }],
           rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.date), c.customerName, c.method, [c.dueDate && fmtDate(c.dueDate), c.bankName, c.checkNo].filter(Boolean).join(' · '), c.description || '', money(c.amount, c.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, tot],
         }
