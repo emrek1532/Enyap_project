@@ -313,7 +313,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         }
       : {
           heading: 'Harcama Listesi', compact: true,
-          columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Kategori', width: 72, clip: true }, { label: 'Şehir', width: 92, clip: true }, { label: 'Ödeme', width: 100, clip: true }, { label: 'Açıklama', width: 300, clip: true }, { label: 'Tutar', align: 'right' as const }],
+          columns: [{ label: 'Tarih', width: 72, nowrap: true }, { label: 'Kategori', width: 124, clip: true }, { label: 'Şehir', width: 130, clip: true }, { label: 'Ödeme', width: 128, clip: true }, { label: 'Açıklama', width: 138, clip: true }, { label: 'Tutar', width: 100, align: 'right' as const }],
           rows: rows.map(r => { const e = r as Expense; return [fmtDate(e.date), e.category, e.region || '', e.method, e.description || '', money(e.amount, e.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, tot],
         };
