@@ -9,7 +9,7 @@ import { DateInput } from './DateInput';
 import { CityInput, TextSuggest } from './TextSuggest';
 import { PrintDoc, useReportSender } from './ReportPrint';
 import { SuggestInput } from './SuggestInput';
-import { CollectionReceipt, shortFirm } from './CollectionReceipt';
+import { CollectionReceipt } from './CollectionReceipt';
 import { ReturnFormModal } from './ReturnFormModal';
 
 const CEK_SENET = '__cek_senet';
@@ -290,8 +290,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         fileName: `Cek vadeleri ${period.replace(/[^\d.–… a-zA-ZçğıöşüÇĞİÖŞÜ]/g, '').trim()}`,
         sections: [{
           heading: 'Vadesine göre',
-          columns: [{ label: 'Vade', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Banka / No', nowrap: true }, { label: 'Alım' }, { label: 'Tutar', align: 'right' as const }],
-          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.dueDate), shortFirm(c.customerName), c.method, [c.bankName, c.checkNo].filter(Boolean).join(' · '), fmtDate(c.date), money(c.amount, c.currency)]; }),
+          columns: [{ label: 'Vade', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Banka / No' }, { label: 'Alım' }, { label: 'Tutar', align: 'right' as const }],
+          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.dueDate), c.customerName, c.method, [c.bankName, c.checkNo].filter(Boolean).join(' · '), fmtDate(c.date), money(c.amount, c.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, totalsText(filteredTotals)],
         }],
       };
@@ -301,8 +301,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const detail = isCollection
       ? {
           heading: 'Tahsilat Listesi',
-          columns: [{ label: 'Tarih', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Vade / Banka / No', nowrap: true }, { label: 'Açıklama' }, { label: 'Tutar', align: 'right' as const }],
-          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.date), shortFirm(c.customerName), c.method, [c.dueDate && fmtDate(c.dueDate), c.bankName, c.checkNo].filter(Boolean).join(' · '), c.description || '', money(c.amount, c.currency)]; }),
+          columns: [{ label: 'Tarih', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Vade / Banka / No' }, { label: 'Açıklama' }, { label: 'Tutar', align: 'right' as const }],
+          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.date), c.customerName, c.method, [c.dueDate && fmtDate(c.dueDate), c.bankName, c.checkNo].filter(Boolean).join(' · '), c.description || '', money(c.amount, c.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, tot],
         }
       : {
