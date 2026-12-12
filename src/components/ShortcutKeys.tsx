@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Copy, KeyRound, Loader2, Smartphone, X } from 'lucide-react';
 import { supabase } from '../lib/supabase';
 import { UploadToken, createUploadToken, fetchUploadTokens, inboxUrl, revokeUploadToken } from '../lib/uploadTokens';
@@ -69,9 +70,9 @@ export const ShortcutKeys: React.FC<{ variant: 'icon' | 'dark' | 'wide'; classNa
           <KeyRound className="w-4 h-4 text-brand-600" /> Kestirme anahtarı
         </button>
       )}
-      {open && (
+      {open && createPortal(
         <div className="fixed inset-0 z-[70] bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={() => setOpen(false)}>
-          <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-lg sm:rounded-3xl shadow-2xl flex flex-col h-full sm:h-auto sm:max-h-[90vh] overflow-hidden">
+          <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-xl sm:rounded-3xl shadow-2xl flex flex-col h-full sm:h-auto sm:max-h-[90vh] overflow-hidden">
             <div className="flex items-center gap-2 px-4 sm:px-6 py-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white pt-safe-4">
               <KeyRound className="w-5 h-5 text-sky-300" />
               <h3 className="flex-1 font-black text-lg tracking-tight">Kestirme anahtarı</h3>
@@ -126,7 +127,8 @@ export const ShortcutKeys: React.FC<{ variant: 'icon' | 'dark' | 'wide'; classNa
               </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </>
   );
