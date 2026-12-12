@@ -428,8 +428,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                       {r.description && <div className="xl:hidden text-xs text-slate-500 line-clamp-1 max-w-[16rem]" title={r.description}>{r.description}</div>}
                     </td>
                     {c ? (
-                      <td className="py-2.5 px-3 whitespace-nowrap">
-                        <div className="text-slate-800">{c.method || '-'}</div>
+                      <td className="py-2.5 px-3">
+                        <div className="text-slate-800 whitespace-nowrap">{c.method || '-'}</div>
                         {(c.bankName || c.checkNo) && (
                           <div className="text-xs text-slate-500">
                             {[c.bankName, c.bankBranch].filter(Boolean).join(' · ')}{c.checkNo ? ` · No ${c.checkNo}` : ''}
@@ -456,7 +456,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                       {receiptBtn(r, 'mt-1 px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
                     </td>
                     <td className="py-2.5 px-3">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex flex-col xl:flex-row items-end xl:items-center justify-end gap-1">
                         <button onClick={() => setEditing(r)} title="Düzenle" className="w-9 h-8 inline-flex items-center justify-center rounded-lg bg-brand-50 text-brand-600 hover:bg-brand-100">
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -503,7 +503,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             <div className="xl:hidden text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</div>
           </td>
           <td className="py-2.5 px-3 whitespace-nowrap text-slate-800">{methods || '-'}</td>
-          <td className="py-2.5 px-3 whitespace-nowrap text-xs text-slate-600 tabular-nums">{dues.length ? `${fmtDate(dues[0])}${dues.length > 1 ? ` – ${fmtDate(dues[dues.length - 1])}` : ''}` : '-'}</td>
+          <td className="py-2.5 px-3 text-xs text-slate-600 tabular-nums">{dues.length ? <><span className="whitespace-nowrap">{fmtDate(dues[0])}{dues.length > 1 ? ' –' : ''}</span>{dues.length > 1 && <> <span className="whitespace-nowrap">{fmtDate(dues[dues.length - 1])}</span></>}</> : '-'}</td>
           <td className="hidden xl:table-cell py-2.5 px-3 text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</td>
           <td className="py-2.5 px-3 text-right whitespace-nowrap">
             <div className="font-black text-slate-900 tabular-nums">{money(total, first.currency)}</div>
