@@ -25,7 +25,7 @@ const TONE: Record<Tone, { c: string; bg: string }> = {
 export interface PrintSection {
   heading: string;
   note?: string;
-  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez) */ nowrap?: boolean }[];
+  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez); 64 karakterden uzun yazı sayfaya sığmadığı için yine bölünür */ nowrap?: boolean }[];
   rows: string[][];
   foot?: string[];
   /** "%66,2" gibi oran sütunları renkli rozet olarak çizilir */
@@ -34,6 +34,8 @@ export interface PrintSection {
   rank?: boolean;
   /** Bölüm yeni sayfadan başlar */
   breakBefore?: boolean;
+  /** Sıkı tablo: küçük yazı, dar boşluk (tek satır kalan uzun sütunlar sığsın) */
+  compact?: boolean;
 }
 
 /** PDF'teki grafikler */
@@ -161,6 +163,8 @@ const CSS = `
 .rp-tb tbody tr:nth-child(even) td{background:#F7FAFD}
 .rp-tb .r{text-align:right;white-space:nowrap}
 .rp-tb .nw{white-space:nowrap}
+.rp-tb.sm th{padding:6px 5px}
+.rp-tb.sm td{padding:5px 5px;font-size:9.4px}
 .rp-tb tfoot td{background:#EAF5FC;font-weight:800;border-top:2px solid #006DBB;color:#0B2343}
 .rp-tb .rk{width:22px;color:#5E7491;font-weight:700}
 .rp-pill{display:inline-block;min-width:44px;text-align:center;border-radius:20px;padding:1px 6px;font-weight:800;font-size:9.5px}
@@ -314,13 +318,13 @@ function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; 
   const cell = (c: string, i: number) => {
     const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
     const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : esc(c);
-    return `<td${right(i) ? ' class="r"' : sec.columns[i]?.nowrap ? ' class="nw"' : ''}>${v}</td>`;
+    return `<td${right(i) ? ' class="r"' : sec.columns[i]?.nowrap && c.length <= 64 ? ' class="nw"' : ''}>${v}</td>`;
   };
   const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
   const th = `<thead><tr>${sec.rank ? '<th class="rk">#</th>' : ''}${sec.columns.map((c, i) => `<th${right(i) ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
   const body = rows.map((r, ri) => `<tr>${sec.rank ? `<td class="rk">${opts.offset + ri + 1}</td>` : ''}${r.map(cell).join('')}</tr>`).join('');
   const foot = opts.foot && sec.foot ? `<tfoot><tr>${sec.rank ? '<td></td>' : ''}${sec.foot.map((c, i) => `<td${right(i) ? ' class="r"' : ''}>${esc(c)}</td>`).join('')}</tr></tfoot>` : '';
-  return `${head}<table class="rp-tb">${th}<tbody>${body}</tbody>${foot}</table>`;
+  return `${head}<table class="rp-tb${sec.compact ? ' sm' : ''}">${th}<tbody>${body}</tbody>${foot}</table>`;
 }
 
 /** Raporun blokları: kapak, özet, öne çıkanlar, grafik satırları, tablolar */
