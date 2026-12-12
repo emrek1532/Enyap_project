@@ -139,6 +139,21 @@ export const priceDiffText = (d: PriceDiff) =>
     ? `Önceki listeye göre ${d.up ? `${d.up.toLocaleString('tr-TR')} üründe zam (ort. %${d.avgUp.toLocaleString('tr-TR')})` : 'zam yok'}${d.down ? `, ${d.down.toLocaleString('tr-TR')} üründe indirim` : ''} · ${d.compared.toLocaleString('tr-TR')} ürün karşılaştırıldı`
     : `Önceki listeye göre fiyat değişmedi (${d.compared.toLocaleString('tr-TR')} ürün)`;
 
+/** Ara · Sor zam sorusu için listelerin hafif özeti (logo yok); oturumda bir kez çekilir */
+export type ListDiffInfo = Pick<SupplierList, 'id' | 'name' | 'listDate' | 'updatedAt' | 'priceDiff'>;
+let listDiffs: Promise<ListDiffInfo[]> | null = null;
+export function fetchListDiffs(): Promise<ListDiffInfo[]> {
+  if (!listDiffs) {
+    const p: Promise<ListDiffInfo[]> = Promise.resolve(supabase.from('supplier_lists').select('id,name,list_date,updated_at,price_diff').order('name'))
+      .then(({ data, error }) => {
+        if (error) throw error;
+        return (data || []).map((r: any) => ({ id: r.id, name: r.name, listDate: r.list_date || '', updatedAt: r.updated_at || undefined, priceDiff: r.price_diff || null }));
+      });
+    listDiffs = p.catch(e => { listDiffs = null; throw e; });
+  }
+  return listDiffs;
+}
+
 /** Tırnak içindeki ayırıcıları bölmeden CSV satırını hücrelere ayırır ("1.234,56" ve "Vana, DN25" tek hücre kalır) */
 function splitCsvLine(line: string, sep: string): string[] {
   const out: string[] = [];
