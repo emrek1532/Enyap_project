@@ -7,7 +7,7 @@ import { Chip, PastList, ToolCard, pushPast, readPast, shortName, topRecent, wri
 import { Customer, Quote } from '../types';
 import { CURRENCY_LABEL } from '../lib/money';
 import { Material, foldTr, searchMaterials, splitSizes } from '../lib/materials';
-import { SupplierItem, searchCheapestItems, searchSupplierItems, supplierColor } from '../lib/suppliers';
+import { ListDiffInfo, SupplierItem, fetchListDiffs, priceDiffText, searchCheapestItems, searchSupplierItems, supplierColor } from '../lib/suppliers';
 import { useRates } from '../lib/rates';
 import { can, useAccess } from '../lib/access';
 import { dayOf } from '../lib/dates';
@@ -57,6 +57,20 @@ export const QuickPrice: React.FC<{
   const cheap = useMemo(() => /(^|\s)(en\s+(ucuz|uygun|dusuk)|ucuzdan)/.test(foldTr(q)), [q]);
   const listAsk = cheap && /(^|\s)liste/.test(foldTr(q));
   const rates = useRates(quotes);
+  // "Trakya Döküm önceki listesine göre % kaç zamlandı": son yüklemede kaydedilen karşılaştırmadan (liste özeti bir kez çekilir)
+  const zamAsk = useMemo(() => /(^|\s)(zam|fiyat\s+artis|ne\s+kadar\s+art)/.test(foldTr(q)), [q]);
+  const [diffs, setDiffs] = useState<ListDiffInfo[] | null>(null);
+  useEffect(() => { if (zamAsk && showSup && !diffs) fetchListDiffs().then(setDiffs, () => setDiffs([])); }, [zamAsk, showSup, diffs]);
+  const zam = useMemo(() => {
+    if (!zamAsk || !diffs) return null;
+    const qw = foldTr(q).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3);
+    const score = (l: ListDiffInfo) => foldTr(l.name).replace(/[^a-z0-9\s]/g, ' ').split(/\s+/).filter(w => w.length >= 3)
+      .filter(w => qw.some(x => x === w || (x.length >= 4 && w.length >= 4 && (x.startsWith(w) || w.startsWith(x))))).length;
+    const best = Math.max(0, ...diffs.map(score));
+    if (best) return { lists: diffs.filter(l => score(l) === best), all: false };
+    // Firma yazılmadıysa: karşılaştırması olan listeler, en çok zamlanandan
+    return { lists: diffs.filter(l => l.priceDiff).sort((a, b) => (b.priceDiff!.avgAll - a.priceDiff!.avgAll)), all: true };
+  }, [zamAsk, diffs, q]);
   const [cheapItems, setCheapItems] = useState<(SupplierItem & { netTry: number })[]>([]);
   const [cheapTotal, setCheapTotal] = useState(0);
   const [cheapMore, setCheapMore] = useState(false);
@@ -94,7 +108,7 @@ export const QuickPrice: React.FC<{
     if (!t) return;
     setQ(t); setAsked(t); setShowEx(false);
     // "… hangi listede" sorusunun cevabı fiyat listelerinden (aşağıda sıralı); eski tekliflere sorulmaz
-    if (/(^|\s)(en\s+(ucuz|uygun|dusuk)|ucuzdan)/.test(foldTr(t)) && /(^|\s)liste/.test(foldTr(t))) { ask.clear(); setHist(pushPast(HIST_KEY, t)); return; }
+    if ((/(^|\s)(en\s+(ucuz|uygun|dusuk)|ucuzdan)/.test(foldTr(t)) && /(^|\s)liste/.test(foldTr(t))) || /(^|\s)(zam|fiyat\s+artis)/.test(foldTr(t))) { ask.clear(); setHist(pushPast(HIST_KEY, t)); return; }
     const a = await ask.run(t);
     setHist(pushPast(HIST_KEY, t, a?.found ? (a.local ? TAG_LOCAL : TAG_AI) : undefined));
   };
@@ -128,7 +142,7 @@ export const QuickPrice: React.FC<{
   }, [cheap, catalogTerm, showSup, rates]);
 
   useEffect(() => {
-    if (catalogTerm.length < 2 || /^[\d\s/-]+$/.test(catalogTerm)) { setOwn([]); setSup([]); return; }
+    if (zamAsk || catalogTerm.length < 2 || /^[\d\s/-]+$/.test(catalogTerm)) { setOwn([]); setSup([]); return; }
     let live = true;
     const t = window.setTimeout(async () => {
       setBusy(true);
@@ -141,7 +155,7 @@ export const QuickPrice: React.FC<{
       setOwn(o as Material[]); setSup(s as SupplierItem[]); setBusy(false);
     }, 300);
     return () => { live = false; window.clearTimeout(t); };
-  }, [catalogTerm, showOwn, showSup, cheap]);
+  }, [catalogTerm, showOwn, showSup, cheap, zamAsk]);
 
   // Bu ürünü en son kime kaçtan verdik (teklif kalemlerinden, yeniden eskiye)
   const history = useMemo(() => {
@@ -195,7 +209,7 @@ export const QuickPrice: React.FC<{
       .slice(0, 5);
   }, [term, parsed, customers, quotes]);
 
-  const empty = term.length >= 2 && !busy && !cheapBusy && !ask.busy && !firms.length && !own.length && !sup.length && !cheapItems.length && !history.length && !byNo.length && !answer?.found;
+  const empty = term.length >= 2 && !busy && !cheapBusy && !ask.busy && !firms.length && !own.length && !sup.length && !cheapItems.length && !zam?.lists.length && !history.length && !byNo.length && !answer?.found;
   // Cevapta kaynak satırlar varsa "en son kime kaçtan" listesi tekrar gösterilmez
   const showHistory = history.length > 0 && !(answer && answer.lines.length);
 
@@ -267,6 +281,37 @@ export const QuickPrice: React.FC<{
       {term.length >= 2 && !answer && !ask.busy && !listAsk && q.trim().split(/\s+/).length > 1 && (
         <p className="text-[11px] text-slate-500 px-1">Eski tekliflerden cevap için <Send className="inline w-3 h-3" /> düğmesine basın.</p>
       )}
+      {zam && zam.lists.length > 0 && (
+        <Group title={zam.all ? 'Fiyat listeleri · önceki listeye göre değişim' : 'Önceki listeye göre zam'}>
+          {zam.lists.slice(0, zam.all ? 15 : 3).map(l => {
+            const d = l.priceDiff;
+            return (
+              <div key={l.id} className="px-3 py-2.5 text-sm">
+                <div className="flex items-start justify-between gap-3">
+                  <span className="min-w-0"><span className="inline-block text-[11px] font-black text-white rounded px-1.5 py-0.5 mr-1.5 align-middle" style={{ background: supplierColor(l.name) }}>{l.name}</span>{l.listDate && <span className="text-[11px] text-slate-500">{l.listDate}</span>}</span>
+                  {d && <span className={`shrink-0 text-right font-black tabular-nums ${d.avgAll > 0 ? 'text-rose-700' : d.avgAll < 0 ? 'text-emerald-700' : 'text-slate-700'}`}>{d.avgAll > 0 ? '+' : ''}%{d.avgAll.toLocaleString('tr-TR')}<span className="block text-[10px] font-normal text-slate-500">ortalama</span></span>}
+                </div>
+                {d ? (
+                  <>
+                    <div className="mt-1 text-xs text-slate-600">{priceDiffText(d)} · yükleme {trDay(d.at)}</div>
+                    {!zam.all && d.top.length > 0 && (
+                      <ul className="mt-1.5 space-y-0.5">
+                        {d.top.map(t => (
+                          <li key={t.name} className="flex justify-between gap-3 text-xs"><span className="min-w-0 text-slate-700">{t.name}</span><span className="shrink-0 tabular-nums text-slate-500">{trMoney(t.old)} → {trMoney(t.now)} <b className="text-rose-700">+%{t.pct.toLocaleString('tr-TR')}</b></span></li>
+                        ))}
+                      </ul>
+                    )}
+                  </>
+                ) : (
+                  <div className="mt-1 text-xs text-slate-500">Önceki listeyle karşılaştırma yok: bu liste yüklendiğinde sistemde eski listesi yoktu. Yeni liste yüklenince bununla karşılaştırılıp burada görünür.</div>
+                )}
+              </div>
+            );
+          })}
+        </Group>
+      )}
+      {zam && !zam.lists.length && <p className="text-xs text-slate-500 px-1">Henüz önceki listesiyle karşılaştırılmış fiyat listesi yok.</p>}
+
       {answer && <AskAnswer ans={answer} onOpenQuote={q2 => { remember(); onOpenQuote(q2); }} />}
 
       {empty && <p className="text-xs text-slate-500 px-1">Sonuç bulunamadı.</p>}
