@@ -108,6 +108,8 @@ quotes.forEach((x: any) => { const l = sup.get(x.id); if (l) olderVersions.set(l
 const liveQ = quotes.filter((x: any) => !sup.has(x.id));
 if (q.get('view')) localStorage.setItem('enyap-quote-view', JSON.stringify(q.get('view')));
 const TITLE: any = { collections: 'Tahsilat', expenses: 'Harcama' };
+// &personal=1: ilk 3 harcama şahsi (biri şirkete ödendi) — Şahsi etiketi/filtre/kalan borç denemesi
+const demoExp = new URLSearchParams(location.search).get('personal') ? expenses.map((e, i) => (i < 3 ? { ...e, personal: true, personalPaidAt: i === 0 ? e.date : undefined } : e)) : expenses;
 const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'posuppliers', 'collections', 'expenses', 'notes', 'reports', 'admin'] as const).map(id => ({ id, ...SECTION_META[id], title: TITLE[id] || SECTION_META[id].title, badge: id === 'requests' ? 2 : id === 'quotes' ? 1 : 0 }));
 const App = () => {
   const [qs, setQs] = React.useState<any[]>(liveQ);
@@ -135,7 +137,7 @@ const App = () => {
       p === 'quotes' && h(QuoteManager, { requests: q.get('files') ? [{ ...reqs[0], quoteId: demo?.id, files: [{ path: 'x/teklif.xlsx', name: 'AFYON MEKANIK teklif.xlsx', type: 'application/vnd.ms-excel', size: 9000 }] }] : [], quotes: qs, onMarkReviewed: (x: any) => patch(x.id, { reviewPending: false }), focusQuote: q.get('open') ? { id: q.get('open') === 'review' ? rv[0]?.id : q.get('open') === '2' ? base?.id + '-r1' : demo?.id, n: 1 } : null, onPatchQuote: patch, olderVersions, currentRole: 'isparta' as any, onOpenNewQuote: noop, onUpdateQuoteStatus: (id: string, status: any) => patch(id, { status }), onDeleteQuote: noop, onPrintQuote: noop, onEditQuote: noop, statusFilter: f, onStatusFilterChange: setF, onViewChange: setQv }),
       p === 'customers' && h(CustomersPanel, { customers, quotes, collections, showCollections: true, onSaveCollection: noop, onSaveCustomer: noop, onDeleteCustomer: noop, onCreateQuoteForCustomer: noop, currentRole: 'isparta' } as any),
       p === 'materials' && h(MaterialsPanel, { quotes, canAdd: true, onBack: () => setP('home') }),
-      (p === 'collections' || p === 'expenses') && h(LedgerPanel, { key: p, kind: p, records: p === 'collections' ? collections : expenses, customers, currentRole: 'isparta' as any, onSave: noop, onDelete: noop, onViewChange: setLv }),
+      (p === 'collections' || p === 'expenses') && h(LedgerPanel, { key: p, kind: p, records: p === 'collections' ? collections : demoExp, customers, currentRole: 'isparta' as any, onSave: noop, onDelete: noop, onViewChange: setLv }),
       p === 'notes' && h(QuickNotesPanel, { notes, activities, currentRole: 'isparta' as any, onSaveNote: noop, onDeleteNote: noop }),
       p === 'reports' && h(ReportsPanel, { quotes, collections, expenses, customers }),
       p === 'admin' && h(AdminPanel, { meId: 'x', activities, newRequest: q.get('modal') === 'adduser' ? 1 : 0, demoUsers: [

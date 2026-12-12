@@ -1,4 +1,4 @@
-import { notIade } from './constants';
+import { companyExpenses, notIade } from './constants';
 import { trNum, trMoney } from './num';
 import { AppData, Collection, Expense, Quote } from '../types';
 import { dayOf } from './dates';
@@ -95,7 +95,7 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
     ];
   }
   if (tab === 'expenses' && ledger) {
-    const r = ledger.records as Expense[];
+    const r = companyExpenses(ledger.records as Expense[]);
     const byCat = new Map<string, number>();
     r.forEach(x => { if ((x.currency || 'TRY') === 'TRY') byCat.set(x.category || '—', (byCat.get(x.category || '—') || 0) + (x.amount || 0)); });
     const top = [...byCat].sort((a, b) => b[1] - a[1])[0];
@@ -118,7 +118,7 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
     ];
   }
   if (tab === 'expenses') {
-    const e = d.expenses || [];
+    const e = companyExpenses(d.expenses || []);
     const month = e.filter(x => inR(x.date, mFrom)), prev = e.filter(x => inR(x.date, pFrom, pTo)), year = e.filter(x => inR(x.date, yFrom));
     return [
       { label: 'Bu ay', value: lira(sumTry(month)), sub: `${n(month.length)} kayıt` },

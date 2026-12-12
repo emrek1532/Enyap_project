@@ -176,6 +176,10 @@ export interface Expense {
   method: string;        // UTTS, Kredi Kartı, Şahsi, Şirket...
   region?: string;       // Bölge / gezi (ör. KONYA BÖLGE)
   description?: string;
+  /** Şahsi harcama: kullanıcının kendi kullanımı, parası şirkete ödenir; hiçbir toplama/rapora girmez */
+  personal?: boolean;
+  /** Şahsi harcamanın şirkete ödendiği gün (YYYY-MM-DD) */
+  personalPaidAt?: string;
   createdBy: UserRole;
   createdAt: string;
   updatedAt: string;
