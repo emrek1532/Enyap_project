@@ -155,6 +155,8 @@ export const HERO_IMG: Partial<Record<ActiveTab, Hero>> = {
   collections: { lg: '/hero-tahsilat.webp', sm: '/hero-tahsilat-sm.webp', center: true },
   receipts: { lg: '/hero-makbuz.webp', sm: '/hero-makbuz-sm.webp' },
   returns: { lg: '/hero-iade.webp', sm: '/hero-iade-sm.webp' },
+  purchases: { lg: '/hero-satinalma.webp', sm: '/hero-satinalma-sm.webp' },
+  posuppliers: { lg: '/hero-tedarikci.webp', sm: '/hero-tedarikci-sm.webp' },
   reports: { lg: '/hero-rapor.webp', sm: '/hero-rapor-sm.webp' },
   admin: { lg: '/hero-yonetim.webp', sm: '/hero-yonetim-sm.webp', center: true },
   notes: { lg: '/hero-notlar.webp', sm: '/hero-notlar-sm.webp' },
