@@ -5,7 +5,7 @@ import { QuoteRequest, ReqFile, fetchQuoteFiles, fileUrl } from '../lib/requests
 
 /**
  * Teklif penceresinde "Ekler": teklife bağlı talebin dosyaları (Excel teklif, talep fotoğrafı…).
- * Talep bellekteyse sorgu yok; değilse yalnız "Excel teklif" notlu tekliflerde bir kez sorulur.
+ * Talep bellekteyse sorgu yok; değilse yalnız "Excel teklif" ya da "Kestirme" notlu tekliflerde bir kez sorulur.
  */
 export const QuoteFiles: React.FC<{ quote: Quote; requests?: QuoteRequest[] }> = ({ quote, requests }) => {
   const known = requests?.find(r => r.quoteId === quote.id)?.files;
@@ -14,7 +14,7 @@ export const QuoteFiles: React.FC<{ quote: Quote; requests?: QuoteRequest[] }> =
   useEffect(() => {
     if (known) { setFiles(known); return; }
     setFiles(null);
-    if (!(quote.notes || '').includes('Excel teklif')) return;
+    if (!/Excel teklif|Kestirme/.test(quote.notes || '')) return;
     let off = false;
     fetchQuoteFiles(quote.id).then(f => { if (!off) setFiles(f); }, () => undefined);
     return () => { off = true; };

@@ -2,6 +2,7 @@ import { VersionButton } from './UpdateBanner';
 import React, { useEffect, useState } from 'react';
 import { RefreshCw, Bell, BellOff, Search, LogOut } from 'lucide-react';
 import { HelpGuide } from './HelpGuide';
+import { ShortcutKeys } from './ShortcutKeys';
 import { disablePush, enablePush, pushEnabled, pushSupported } from '../lib/push';
 import { BrandLogo } from './BrandLogo';
 import { initials } from './Sidebar';
@@ -58,6 +59,7 @@ export const Header: React.FC<HeaderProps> = ({ syncStatus, onTriggerSync, onHom
               {push ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
             </button>
           )}
+          <ShortcutKeys variant="icon" className="hidden md:flex" />
           <HelpGuide variant="icon" className="hidden md:block" />
           <div className="hidden lg:flex items-center gap-2.5 pl-2 ml-1 border-l border-slate-200">
             <span className="w-9 h-9 rounded-full bg-gradient-to-br from-sky-400 to-brand-600 text-white flex items-center justify-center text-xs font-black">{initials(userName)}</span>
@@ -99,6 +101,7 @@ export const BandTools: React.FC<{ syncStatus: SyncStatus; onSync: () => void; o
           {push ? <Bell className="w-4 h-4" /> : <BellOff className="w-4 h-4" />}
         </button>
       )}
+      <ShortcutKeys variant="dark" />
       <HelpGuide variant="dark" className="!bg-transparent !border-0 !text-slate-300 hover:!bg-white/10 hover:!text-white" />
       {onSignOut && <button onClick={onSignOut} className={btn} title="Çıkış yap" aria-label="Çıkış yap"><LogOut className="w-4 h-4" /></button>}
     </div>
