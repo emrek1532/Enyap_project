@@ -131,8 +131,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     try { localStorage.setItem(sortStore, v); } catch { /* */ }
   };
   const [currencyFilter, setCurrencyFilter] = useState('all');
-  // Harcama kapsamı: Tümü (şahsiler etiketli, toplama girmez) / Şirket / Şahsi (kendi toplamı ve kalan borç)
-  const [scope, setScope] = useState<'all' | 'company' | 'personal'>('all');
+  // Harcama kapsamı: Şirket (varsayılan) / Şahsi (kendi toplamı ve kalan borç)
+  const [scope, setScope] = useState<'company' | 'personal'>('company');
   const [limit, setLimit] = useState(LIST_PAGE);
   const [editing, setEditing] = useState<LedgerRecord | null>(null);
   // Dijital makbuz: aynı firmadan aynı gün (aynı para birimi) alınan parçalar tek makbuzda (iade hariç)
@@ -211,7 +211,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         if (categoryFilter !== 'all' && partyOf(r) !== categoryFilter) return false;
         if (regionFilter !== 'all' && (r as Expense).region !== regionFilter) return false;
         if (currencyFilter !== 'all' && r.currency !== currencyFilter) return false;
-        if (scope !== 'all' && !!(r as Expense).personal !== (scope === 'personal')) return false;
+        if (!isCollection && !!(r as Expense).personal !== (scope === 'personal')) return false;
         if (dueFilter !== 'all') {
           const due = (r as Collection).dueDate;
           if (!due) return false;
@@ -258,7 +258,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       {e.personalPaidAt ? `Ödendi · ${fmtDate(e.personalPaidAt).slice(0, 5)}` : 'Ödendi işaretle'}
     </button>
   ) : null;
-  const hasFilters = dueView || scope !== 'all' || !!(search || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
+  const hasFilters = dueView || scope === 'personal' || !!(search || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
   // Hızlı tarih aralığı (ör. seyahat dönüşü muhasebeye gönderilecek harcamalar)
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const setRange = (from: string, to: string) => { setDateFrom(from); setDateTo(to); setLimit(dueView ? 200 : LIST_PAGE); };
@@ -303,7 +303,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   // Sayfa başlığındaki rakamlar filtreyi izlesin (tarih ön ayarının adı ya da aralık; tarihsiz filtrede "Süzülen")
   const viewCb = useRef(onViewChange);
   viewCb.current = onViewChange;
-  const viewFiltering = dueView || scope !== 'all' || !!(deferredSearch.trim() || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
+  const viewFiltering = dueView || scope === 'personal' || !!(deferredSearch.trim() || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
   const trDay = (v: string) => v.split('-').reverse().slice(0, 2).join('.');
   const viewLabel = dueView
     ? `Vade ${dateFrom || dateTo ? (dateFrom === dateTo ? trDay(dateFrom) : `${dateFrom ? trDay(dateFrom) : '…'}–${dateTo ? trDay(dateTo) : '…'}`) : 'bugünden sonra'}`
@@ -361,7 +361,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
 
   const resetFilters = () => {
     setSearch(''); setDateFrom(''); setDateTo(''); setMethodFilter('all'); setCategoryFilter('all');
-    setRegionFilter('all'); setCurrencyFilter('all'); setDueFilter('all'); setScope('all'); setLimit(LIST_PAGE);
+    setRegionFilter('all'); setCurrencyFilter('all'); setDueFilter('all'); setScope('company'); setLimit(LIST_PAGE);
   };
   const changed = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); setLimit(LIST_PAGE); };
 
@@ -589,7 +589,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       )}
       {/* Filtreler */}
       <FilterBar className={`${listCard} p-3 sm:p-4 flex flex-col gap-3`}
-        active={(scope !== 'all' ? 1 : 0) + (methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
+        active={(scope === 'personal' ? 1 : 0) + (methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
         search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 sm:[&>select]:flex-1 [&>select]:h-10 [&>select]:rounded-xl">
           {isCollection && !dueView && (
@@ -608,9 +608,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           )}
           {!isCollection && (
             <select value={scope} onChange={e => changed(setScope)(e.target.value as typeof scope)} className={ctrl} aria-label="Şirket / Şahsi">
-              <option value="all">Şirket + Şahsi</option>
-              <option value="company">Yalnız şirket</option>
-              <option value="personal">Yalnız şahsi</option>
+              <option value="company">Şirket</option>
+              <option value="personal">Şahsi</option>
             </select>
           )}
           {!dueView && <select value={sortMode} onChange={e => setSortMode(e.target.value as 'added' | 'date')} className={ctrl} aria-label="Sıralama">
@@ -678,7 +677,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         {hasFilters && scope !== 'personal' && (
           <div className="text-sm text-slate-600">
             Filtrelenen: <b className="text-slate-900 tabular-nums">{totalsText(filteredTotals)}</b>
-            <span className="text-slate-500"> · {printable.length} kayıt{printable.length !== filtered.length ? ` (+${filtered.length - printable.length} şahsi, toplama girmez)` : ''}</span>
+            <span className="text-slate-500"> · {printable.length} kayıt</span>
           </div>
         )}
         <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
