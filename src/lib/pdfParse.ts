@@ -310,27 +310,3 @@ export function reviewReasons(q: PdfQuote): string[] {
   return out;
 }
 
-// Firma kısa adı: genel kelimeler (San., Tic., Ltd., Şti., Sıhhi, Tes., İnş., Isı…) başlayınca durulur, en çok 2 kelime
-const GENERIC_WORD = /^(san|sanayi|tic|ticaret|ltd|şti|sti|şirketi|limited|ve|a\.?ş|as|ins|inş|inşaat|taah|taahhüt|müh|mühendislik|imalat|tes|tesisat|sıhhi|enerji|yapı|mekanik|isı|ısı|ısıtma|sistemleri|sistem|pazarlama|dış|ith|ihr|mak|makina|elektrik|otomasyon)$/i;
-
-/** "Murat Doğal Gaz Sıhhi Tes.İnş…" → "Murat Doğalgaz" (ek dosya adı için) */
-export function shortFirmName(name: string): string {
-  const words = name.replace(/doğal\s*gaz/gi, m => (m[0] === 'D' ? 'Doğalgaz' : 'doğalgaz'))
-    .split(/[\s.,;:()/-]+/).filter(Boolean);
-  const out: string[] = [];
-  for (const w of words) {
-    if (GENERIC_WORD.test(w.toLocaleLowerCase('tr'))) break;
-    out.push(w);
-    if (out.length === 2) break;
-  }
-  return (out.length ? out : words.slice(0, 1)).join(' ') || 'Teklif';
-}
-
-/** Kestirmeyle gelen PDF ekinin adı: "Murat Doğalgaz 70131 11-12-2026.pdf" */
-export function inboxFileName(customer: string, quoteNo: string, isoDate: string | null): string {
-  const d = isoDate && /^\d{4}-\d{2}-\d{2}$/.test(isoDate) ? isoDate
-    : new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Istanbul' });
-  const [y, m, g] = d.split('-');
-  const no = quoteNo && quoteNo !== '-' ? ` ${quoteNo}` : '';
-  return `${shortFirmName(customer)}${no} ${g}-${m}-${y}.pdf`.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ');
-}
