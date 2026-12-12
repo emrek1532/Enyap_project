@@ -25,7 +25,9 @@ const TONE: Record<Tone, { c: string; bg: string }> = {
 export interface PrintSection {
   heading: string;
   note?: string;
-  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez); 64 karakterden uzun yazı kelime sonunda kesilir (…) */ nowrap?: boolean }[];
+  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez) */ nowrap?: boolean;
+    /** Sabit sütun genişliği (px; sayfa 718 px). Biri verilirse tablo sabit düzende çizilir, genişliksiz sütunlar kalanı paylaşır */ width?: number;
+    /** Tek satır; sütuna sığmayan yazı sütunun sonunda kesilip "…" eklenir (width ile) */ clip?: boolean }[];
   rows: string[][];
   foot?: string[];
   /** "%66,2" gibi oran sütunları renkli rozet olarak çizilir */
@@ -162,7 +164,7 @@ const CSS = `
 .rp-tb td{padding:5px 7px;border-top:1px solid #EEF2F7;font-size:10.3px;vertical-align:top}
 .rp-tb tbody tr:nth-child(even) td{background:#F7FAFD}
 .rp-tb .r{text-align:right;white-space:nowrap}
-.rp-tb .nw{white-space:nowrap}
+.rp-tb .nw{white-space:nowrap;overflow:hidden}
 .rp-tb.sm th{padding:6px 5px}
 .rp-tb.sm td{padding:5px 5px;font-size:9.4px}
 .rp-tb tfoot td{background:#EAF5FC;font-weight:800;border-top:2px solid #006DBB;color:#0B2343}
@@ -313,20 +315,36 @@ function coverHtml(doc: PrintDoc): string {
 }
 const runHtml = (doc: PrintDoc) => `<div class="rp-run"><img src="/teklif-logo.jpg" alt="Enyap"/><div><b>${esc(doc.title)}</b><span>${esc(doc.period)}</span></div></div>`;
 
+const FONT = "Arial,Arimo,'Liberation Sans',Helvetica,sans-serif";
+let measureCtx: CanvasRenderingContext2D | null = null;
+/** Yazıyı verilen genişliğe sığdırır; sığmazsa sonunu kesip "…" ekler */
+function fitText(text: string, maxW: number, font: string): string {
+  if (typeof document === 'undefined') return text;
+  measureCtx ??= document.createElement('canvas').getContext('2d');
+  if (!measureCtx) return text;
+  measureCtx.font = font;
+  if (measureCtx.measureText(text).width <= maxW) return text;
+  let lo = 0, hi = text.length;
+  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (measureCtx.measureText(`${text.slice(0, m).trimEnd()}…`).width <= maxW) lo = m; else hi = m - 1; }
+  return `${text.slice(0, lo).replace(/[\s.,·]+$/, '')}…`;
+}
+
 function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
   const right = (i: number) => sec.columns[i]?.align === 'right';
   const cell = (c: string, i: number) => {
-    // Tek satır sütunda sayfaya sığmayan uzun yazı (ör. 120 harflik ünvan) kelime sonunda kesilip "…" eklenir
-    if (sec.columns[i]?.nowrap && c.length > 64) { const cut = c.slice(0, 63); c = `${cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : 63).replace(/[\s.,·]+$/, '')}…`; }
+    const col = sec.columns[i];
+    if (col?.clip && col.width) c = fitText(c, col.width - (sec.compact ? 10 : 14) - 3, `${sec.compact ? 9.4 : 10.3}px ${FONT}`);
     const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
     const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : esc(c);
-    return `<td${right(i) ? ' class="r"' : sec.columns[i]?.nowrap ? ' class="nw"' : ''}>${v}</td>`;
+    return `<td${right(i) ? ' class="r"' : col?.nowrap || col?.clip ? ' class="nw"' : ''}>${v}</td>`;
   };
   const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
   const th = `<thead><tr>${sec.rank ? '<th class="rk">#</th>' : ''}${sec.columns.map((c, i) => `<th${right(i) ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
   const body = rows.map((r, ri) => `<tr>${sec.rank ? `<td class="rk">${opts.offset + ri + 1}</td>` : ''}${r.map(cell).join('')}</tr>`).join('');
   const foot = opts.foot && sec.foot ? `<tfoot><tr>${sec.rank ? '<td></td>' : ''}${sec.foot.map((c, i) => `<td${right(i) ? ' class="r"' : ''}>${esc(c)}</td>`).join('')}</tr></tfoot>` : '';
-  return `${head}<table class="rp-tb${sec.compact ? ' sm' : ''}">${th}<tbody>${body}</tbody>${foot}</table>`;
+  const fixed = sec.columns.some(c => c.width);
+  const cols = fixed ? `<colgroup>${sec.rank ? '<col style="width:26px"/>' : ''}${sec.columns.map(c => `<col${c.width ? ` style="width:${c.width}px"` : ''}/>`).join('')}</colgroup>` : '';
+  return `${head}<table class="rp-tb${sec.compact ? ' sm' : ''}"${fixed ? ' style="table-layout:fixed"' : ''}>${cols}${th}<tbody>${body}</tbody>${foot}</table>`;
 }
 
 /** Raporun blokları: kapak, özet, öne çıkanlar, grafik satırları, tablolar */

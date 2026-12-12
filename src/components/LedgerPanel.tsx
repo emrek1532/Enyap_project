@@ -290,7 +290,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         fileName: `Cek vadeleri ${period.replace(/[^\d.–… a-zA-ZçğıöşüÇĞİÖŞÜ]/g, '').trim()}`,
         sections: [{
           heading: 'Vadesine göre', compact: true,
-          columns: [{ label: 'Vade', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Banka / No', nowrap: true }, { label: 'Alım' }, { label: 'Tutar', align: 'right' as const }],
+          columns: [{ label: 'Vade', width: 64, nowrap: true }, { label: 'Firma', width: 270, clip: true }, { label: 'Ödeme', width: 56, clip: true }, { label: 'Banka / No', width: 162, clip: true }, { label: 'Alım', width: 64, nowrap: true }, { label: 'Tutar', align: 'right' as const }],
           rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.dueDate), c.customerName, c.method, [c.bankName, c.checkNo].filter(Boolean).join(' · '), fmtDate(c.date), money(c.amount, c.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, totalsText(filteredTotals)],
         }],
@@ -301,13 +301,13 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const detail = isCollection
       ? {
           heading: 'Tahsilat Listesi', compact: true,
-          columns: [{ label: 'Tarih', nowrap: true }, { label: 'Firma', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Vade / Banka / No', nowrap: true }, { label: 'Açıklama' }, { label: 'Tutar', align: 'right' as const }],
+          columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 240, clip: true }, { label: 'Ödeme', width: 62, clip: true }, { label: 'Vade / Banka / No', width: 192, clip: true }, { label: 'Açıklama', width: 68, clip: true }, { label: 'Tutar', width: 92, align: 'right' as const }],
           rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.date), c.customerName, c.method, [c.dueDate && fmtDate(c.dueDate), c.bankName, c.checkNo].filter(Boolean).join(' · '), c.description || '', money(c.amount, c.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, tot],
         }
       : {
           heading: 'Harcama Listesi', compact: true,
-          columns: [{ label: 'Tarih', nowrap: true }, { label: 'Kategori', nowrap: true }, { label: 'Şehir', nowrap: true }, { label: 'Ödeme', nowrap: true }, { label: 'Açıklama', nowrap: true }, { label: 'Tutar', align: 'right' as const }],
+          columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Kategori', width: 72, clip: true }, { label: 'Şehir', width: 92, clip: true }, { label: 'Ödeme', width: 100, clip: true }, { label: 'Açıklama', width: 300, clip: true }, { label: 'Tutar', align: 'right' as const }],
           rows: rows.map(r => { const e = r as Expense; return [fmtDate(e.date), e.category, e.region || '', e.method, e.description || '', money(e.amount, e.currency)]; }),
           foot: ['Toplam', '', '', '', `${rows.length} kayıt`, tot],
         };
