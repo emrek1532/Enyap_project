@@ -36,8 +36,25 @@ export const Sidebar: React.FC<{
       </button>
     );
   };
+  // Menü üzerindeyken sayfa kaymasın: menü listesi sonuna gelince kaydırma sayfaya geçmez (overscroll-contain);
+  // logo / kullanıcı kartı gibi kaymayan yerlerde tekerlek ve parmak hareketi hiç sayfaya gitmez.
+  const asideRef = React.useRef<HTMLElement>(null);
+  React.useEffect(() => {
+    const el = asideRef.current;
+    if (!el) return;
+    const block = (e: Event) => {
+      for (let n = e.target as HTMLElement | null; n && n !== el; n = n.parentElement) {
+        const oy = getComputedStyle(n).overflowY;
+        if ((oy === 'auto' || oy === 'scroll') && n.scrollHeight > n.clientHeight) return;
+      }
+      if (e.cancelable) e.preventDefault();
+    };
+    el.addEventListener('wheel', block, { passive: false });
+    el.addEventListener('touchmove', block, { passive: false });
+    return () => { el.removeEventListener('wheel', block); el.removeEventListener('touchmove', block); };
+  }, []);
   return (
-    <aside className="hidden md:flex fixed inset-y-0 left-0 z-40 w-60 flex-col overflow-hidden bg-gradient-to-b from-[#0A1E3D] via-[#0C2850] to-[#0B2343] text-white pt-safe border-r border-white/5">
+    <aside ref={asideRef} className="hidden md:flex fixed inset-y-0 left-0 z-40 w-60 flex-col overflow-hidden bg-gradient-to-b from-[#0A1E3D] via-[#0C2850] to-[#0B2343] text-white pt-safe border-r border-white/5">
       {/* Süs (tıklanmaz): sağ alt yarıda kavisli, yumuşak mavi parlama */}
       <svg aria-hidden viewBox="0 0 240 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 w-full h-full">
         <defs>
@@ -53,7 +70,7 @@ export const Sidebar: React.FC<{
         <img src="/logo-dark.png" alt="ENYAP" draggable={false} className="w-full max-w-[190px] h-auto select-none" />
         <span className="text-[13px] font-medium text-white/90">Isı Sistemleri · Teklif & Satış</span>
       </button>
-      <nav className="relative flex-1 overflow-y-auto no-scrollbar px-3 pb-2 space-y-1">
+      <nav className="relative flex-1 overflow-y-auto overscroll-contain no-scrollbar px-3 pb-2 space-y-1">
         {item('home', 'Ana Sayfa', Home, onHome)}
         {([
           { label: 'SATIN ALMA', ids: ['purchases', 'posuppliers'] },
