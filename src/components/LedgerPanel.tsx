@@ -738,7 +738,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-slate-100">
           {filtered.length === 0 && (
             <p className="py-8 text-center text-sm text-slate-500">
-              {records.length === 0 ? `Henüz ${t.one.toLocaleLowerCase('tr')} kaydı yok.` : 'Filtrelere uygun kayıt bulunamadı.'}
+              {scope === 'personal' && !records.some(r => (r as Expense).personal) ? 'Henüz şahsi işaretli harcama yok. Bir harcamayı kalemle açıp "Şahsi harcama" kutusunu işaretleyin; yeni harcamada kutu formun altında.' : records.length === 0 ? `Henüz ${t.one.toLocaleLowerCase('tr')} kaydı yok.` : 'Filtrelere uygun kayıt bulunamadı.'}
             </p>
           )}
           {groups.map(g => (g.items.length === 1 || !merge ? g.items.map(mobileItem) : mobileGroup(g)))}
@@ -761,7 +761,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
               {filtered.length === 0 && (
                 <tr>
                   <td colSpan={colCount} className="py-10 text-center text-slate-500 text-sm">
-                    {records.length === 0 ? `Henüz ${t.one.toLocaleLowerCase('tr')} kaydı yok. üstteki "Yeni ${t.one}" ile başlayın.` : 'Filtrelere uygun kayıt bulunamadı.'}
+                    {scope === 'personal' && !records.some(r => (r as Expense).personal) ? 'Henüz şahsi işaretli harcama yok. Bir harcamayı kalemle açıp "Şahsi harcama" kutusunu işaretleyin; yeni harcamada kutu formun altında.' : records.length === 0 ? `Henüz ${t.one.toLocaleLowerCase('tr')} kaydı yok. üstteki "Yeni ${t.one}" ile başlayın.` : 'Filtrelere uygun kayıt bulunamadı.'}
                   </td>
                 </tr>
               )}
