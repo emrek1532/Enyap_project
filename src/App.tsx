@@ -1060,7 +1060,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             statsLine
             statsRow={activeTab === 'collections' || activeTab === 'expenses' || activeTab === 'quotes'}
             hero={HERO_IMG[activeTab]}
-            compact={activeTab === 'reports'}
           />
         )}
         
