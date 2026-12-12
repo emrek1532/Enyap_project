@@ -1,7 +1,7 @@
 {
   "name": "enyap-isi-portal",
   "private": true,
-  "version": "1.39.17",
+  "version": "1.40.0",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
@@ -26,6 +26,7 @@
     "react-dom": "^19.0.1",
     "read-excel-file": "^5.8.8",
     "tesseract.js": "^5.1.1",
+    "unpdf": "^3.1.0",
     "write-excel-file": "^2.3.10"
   },
   "devDependencies": {

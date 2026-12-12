@@ -1,11 +1,14 @@
 /**
  * Enyap Worker: statik siteyi sunar, /api/* isteklerini burada karşılar.
  * POST /api/ai/voice — kaydedilen sesi Whisper ile yazıya çevirir, sonra yapılandırılmış taslağa çevirir.
+ * POST /api/inbox/quote-pdf — iPhone/iPad Kestirmeler'den teklif PDF'i (kişiye özel anahtarla); teklif olarak kaydeder.
  * POST /api/ai/request — müşteri talebini (el yazısı fotoğrafı ya da yazı) ürün satırlarına ayırır.
  * Anlama: ANTHROPIC_API_KEY tanımlıysa Claude, değilse Cloudflare Workers AI (ücretsiz kota) kullanılır.
  * Anahtarlar tarayıcıya hiç gitmez.
  */
 import Anthropic from '@anthropic-ai/sdk';
+import { getDocumentProxy } from 'unpdf';
+import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, quoteTotals, reviewReasons, titleTr } from '../src/lib/pdfParse';
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
@@ -356,6 +359,18 @@ Görevin TÜM malzeme kalemlerini sırasıyla çıkarmak. Her kalem için:
 Başlık, toplam, KDV, açıklama satırlarını kalem sayma. Sayfa başlıkları tekrar ediyorsa yok say. Kalemleri tekrarlama.
 Sadece JSON döndür.`;
 
+/** Kurallarla okunamayan teklif PDF'i metninden kalemleri Llama ile çıkarır */
+async function pdfItemsWithLlama(env: Env, text: string): Promise<any[]> {
+  const r = await env.AI!.run(LLAMA, {
+    messages: [{ role: 'system', content: PDF_PROMPT }, { role: 'user', content: text.slice(0, 30000) }],
+    response_format: { type: 'json_schema', json_schema: PDF_SCHEMA },
+    max_tokens: 6000,
+    temperature: 0,
+  });
+  const out = typeof r?.response === 'string' ? JSON.parse(r.response) : r?.response;
+  return Array.isArray(out?.items) ? out.items : [];
+}
+
 async function handlePdf(req: Request, env: Env): Promise<Response> {
   if (!env.AI) return json({ error: 'no_ai', items: [] }, 503);
   if (!(await isLoggedIn(req, env))) return json({ error: 'unauthorized' }, 401);
@@ -363,14 +378,7 @@ async function handlePdf(req: Request, env: Env): Promise<Response> {
   const text = String(body?.text || '').slice(0, 30000);
   if (!text.trim()) return json({ items: [] });
   try {
-    const r = await env.AI.run(LLAMA, {
-      messages: [{ role: 'system', content: PDF_PROMPT }, { role: 'user', content: text }],
-      response_format: { type: 'json_schema', json_schema: PDF_SCHEMA },
-      max_tokens: 6000,
-      temperature: 0,
-    });
-    const out = typeof r?.response === 'string' ? JSON.parse(r.response) : r?.response;
-    return json({ items: Array.isArray(out?.items) ? out.items : [] });
+    return json({ items: await pdfItemsWithLlama(env, text) });
   } catch (err) {
     return json({ error: 'ai', message: String((err as Error)?.message || err).slice(0, 200), items: [] }, 502);
   }
@@ -685,6 +693,132 @@ caches.open('enyap-share')
   .then(()=>location.replace(r?'/?shared-request=1':'/?shared-pdf=1'),()=>location.replace('/?shared-pdf=0'));
 </script>`;
   return new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+// ---- Kestirme (iPhone/iPad paylaş menüsü): teklif PDF'ini anahtarla yükle ----
+const text = (body: string, status = 200) =>
+  new Response(body, { status, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' } });
+
+const trMoney = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const CUR_LABEL: Record<string, string> = { TRY: 'TL', USD: 'USD', EUR: 'EUR' };
+
+/** Supabase RPC'yi genel (anon) anahtarla çağırır; yetkiyi RPC kişiye özel anahtardan doğrular */
+async function rpc(env: Env, name: string, args: Record<string, unknown>): Promise<any> {
+  const res = await fetch(`${env.SUPABASE_URL || SUPABASE_URL}/rest/v1/rpc/${name}`, {
+    method: 'POST',
+    headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_KEY, 'content-type': 'application/json' },
+    body: JSON.stringify(args),
+  });
+  const body = await res.json().catch(() => null);
+  if (!res.ok) throw new Error(body?.message || `veritabanı ${res.status}`);
+  return body;
+}
+
+/** PDF'i sunucuda satırlara çevirir (uygulamadaki "PDF'ten doldur" ile aynı yerleşim kuralı) */
+async function pdfTextLines(bytes: Uint8Array): Promise<string[]> {
+  const doc = await getDocumentProxy(bytes);
+  const lines: string[] = [];
+  try {
+    for (let p = 1; p <= Math.min(doc.numPages, 30); p++) {
+      const page = await doc.getPage(p);
+      const content = await page.getTextContent();
+      const items = (content.items as any[])
+        .map(it => ({ s: fixGlyphs(String(it.str ?? '')), x: it.transform?.[4] as number, y: it.transform?.[5] as number, h: Math.abs(it.transform?.[3] as number) || 8 }))
+        .filter(it => it.s.trim());
+      lines.push(...layoutLines(items, page.view?.[2] ?? 595));
+      page.cleanup();
+    }
+  } finally {
+    await (doc as any).destroy?.();
+  }
+  return lines;
+}
+
+/** Gövdeden PDF'i alır: doğrudan dosya, multipart form ya da {pdf: base64} JSON */
+async function readPdfBody(req: Request): Promise<{ bytes: Uint8Array; name: string } | null> {
+  const type = req.headers.get('content-type') || '';
+  const qName = new URL(req.url).searchParams.get('name') || '';
+  if (type.includes('multipart/form-data')) {
+    const form = await req.formData();
+    let file: File | null = null;
+    form.forEach(v => { if (!file && typeof v !== 'string' && (v as File).size > 0) file = v as File; });
+    if (!file) return null;
+    const f = file as File;
+    return { bytes: new Uint8Array(await f.arrayBuffer()), name: f.name || qName || 'teklif.pdf' };
+  }
+  if (type.includes('application/json')) {
+    const b = await req.json().catch(() => null) as { pdf?: string; name?: string } | null;
+    if (!b?.pdf) return null;
+    const bin = atob(String(b.pdf).replace(/^data:[^,]*,/, '').replace(/\s+/g, ''));
+    return { bytes: Uint8Array.from(bin, c => c.charCodeAt(0)), name: b.name || qName || 'teklif.pdf' };
+  }
+  const buf = new Uint8Array(await req.arrayBuffer());
+  return buf.length ? { bytes: buf, name: qName || 'teklif.pdf' } : null;
+}
+
+async function handleInboxPdf(req: Request, env: Env): Promise<Response> {
+  const auth = req.headers.get('authorization') || '';
+  const token = (/^Bearer\s+(\S+)$/i.exec(auth)?.[1] || req.headers.get('x-enyap-key') || '').trim();
+  if (!/^eny_[0-9a-f]{48}$/.test(token)) return text('❌ Anahtar yok ya da hatalı. Enyap\'ta "Kestirme anahtarı" oluşturup kestirmeye yapıştırın.', 401);
+  if (Number(req.headers.get('content-length') || 0) > 15_000_000) return text('❌ PDF çok büyük (en fazla 15 MB).', 413);
+
+  let file: { bytes: Uint8Array; name: string } | null;
+  try { file = await readPdfBody(req); } catch { file = null; }
+  if (!file) return text('❌ PDF gelmedi. Kestirmede "URL içeriğini al" → İstek gövdesi: Dosya, dosya: Kestirme Girdisi olmalı.', 400);
+  if (file.bytes.length > 15_000_000) return text('❌ PDF çok büyük (en fazla 15 MB).', 413);
+  if (String.fromCharCode(...file.bytes.subarray(0, 5)) !== '%PDF-') return text('❌ Gönderilen dosya PDF değil.', 415);
+  const name = /\.pdf$/i.test(file.name) ? file.name : `${file.name.replace(/\.[^.]*$/, '') || 'teklif'}.pdf`;
+
+  let lines: string[];
+  try { lines = await pdfTextLines(file.bytes.slice()); } catch (e) {
+    return text(`❌ PDF açılamadı: ${String((e as Error)?.message || e).slice(0, 120)}`, 422);
+  }
+  if (!lines.some(l => l.trim())) return text('❌ PDF\'te yazı yok (taranmış/resim PDF). Teklifi uygulamadan elle girin.', 422);
+
+  const q: PdfQuote = parseQuoteLines(lines, name);
+  if (!q.items.length && env.AI) {
+    try {
+      const items = aiRowsToItems(await pdfItemsWithLlama(env, lines.join('\n')));
+      if (items.length) { q.items = items; q.viaAi = true; }
+    } catch { /* kalemsiz kalır, kontrol bekliyor olur */ }
+  }
+  if (!q.items.length && !q.quoteNumber) return text('❌ Bu PDF bir teklif gibi okunamadı (firma/teklif no/kalem yok).', 422);
+
+  const t = quoteTotals(q.items);
+  const payload = {
+    quoteNumber: q.quoteNumber, customerName: q.customerName, customerTitle: q.customerName ? titleTr(q.customerName) : null,
+    phone: q.phone, city: q.city, date: q.date, paymentTerm: q.paymentTerm, preparedBy: q.preparedBy,
+    items: q.items.map((it, i) => ({ ...it, id: `it-pdf-${Date.now()}-${i + 1}` })),
+    amountTry: t.gross.TRY, amountUsd: t.gross.USD, amountEur: t.gross.EUR, totalAmount: t.total, currency: t.currency,
+    reasons: reviewReasons(q), fileName: name,
+  };
+  let r: any;
+  try { r = await rpc(env, 'inbox_quote_pdf', { p_token: token, p: payload }); } catch (e) {
+    return text(`❌ Kaydedilemedi: ${String((e as Error)?.message || e).slice(0, 150)}`, 502);
+  }
+  const money = (n: unknown, c: unknown) => `${trMoney(Number(n) || 0)} ${CUR_LABEL[String(c)] || String(c || 'TL')}`;
+  if (r?.status === 'unauthorized') return text('❌ Anahtar geçersiz ya da iptal edilmiş (veya teklif ekleme yetkiniz yok).', 401);
+  if (r?.status === 'duplicate') {
+    return text(`⚠️ ${r.quote_number} zaten kayıtlı: ${r.customer} · ${money(r.total, r.currency)}. Yeni kayıt açılmadı.`, 200);
+  }
+  if (r?.status !== 'created') return text('❌ Beklenmeyen cevap, teklif kaydedilmedi.', 502);
+
+  // PDF'i teklife bağlı talebe ekle (tek kullanımlık izinle)
+  let attached = false;
+  try {
+    const up = await fetch(`${env.SUPABASE_URL || SUPABASE_URL}/storage/v1/object/requests/${String(r.upload_path).split('/').map(encodeURIComponent).join('/')}`, {
+      method: 'POST',
+      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_KEY, 'content-type': 'application/pdf', 'x-upsert': 'false' },
+      body: new Blob([file.bytes as BlobPart], { type: "application/pdf" }),
+    });
+    if (up.ok) attached = await rpc(env, 'inbox_attach_pdf', { p_token: token, p_path: r.upload_path, p_name: name, p_size: file.bytes.length }) === true;
+  } catch { attached = false; }
+
+  const reasons: string[] = Array.isArray(r.reasons) ? r.reasons : [];
+  let msg = `✅ Kaydedildi: ${r.customer} · ${r.quote_number} · ${money(r.total, r.currency)} (KDV dahil)`;
+  if (r.review) msg += `\n⚠️ Kontrol bekliyor: ${reasons.join('; ')}`;
+  if (!attached) msg += '\n📎 PDF teklife eklenemedi.';
+  return text(msg, 200);
 }
 
 // ---- RAG: veritabanının bulduğu adaylardan doğru malzemeyi seçme ve teklif geçmişine soru sorma ----
@@ -1023,6 +1157,7 @@ export default {
     if (url.pathname === '/api/ai/match' && req.method === 'POST') return handleMatch(req, env);
     if (url.pathname === '/api/ai/ask' && req.method === 'POST') return handleAsk(req, env);
     if (url.pathname === '/api/ai/agent' && req.method === 'POST') return handleAgent(req, env);
+    if (url.pathname === '/api/inbox/quote-pdf' && req.method === 'POST') return handleInboxPdf(req, env);
     if (url.pathname === '/api/push/send' && req.method === 'POST') return handlePushSend(req);
     if (url.pathname === '/api/rates') return handleRates();
     if (url.pathname === '/share-target') return handleShare(req, url);
