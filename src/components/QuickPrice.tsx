@@ -7,7 +7,8 @@ import { Chip, PastList, ToolCard, pushPast, readPast, shortName, topRecent, wri
 import { Customer, Quote } from '../types';
 import { CURRENCY_LABEL } from '../lib/money';
 import { Material, foldTr, searchMaterials, splitSizes } from '../lib/materials';
-import { SupplierItem, searchSupplierItems, supplierColor } from '../lib/suppliers';
+import { SupplierItem, searchCheapestItems, searchSupplierItems, supplierColor } from '../lib/suppliers';
+import { useRates } from '../lib/rates';
 import { can, useAccess } from '../lib/access';
 import { dayOf } from '../lib/dates';
 import { hasWord, searchTerm, stemsTr } from '../lib/askQuery';
@@ -52,6 +53,14 @@ export const QuickPrice: React.FC<{
   const [busy, setBusy] = useState(false);
   const [own, setOwn] = useState<Material[]>([]);
   const [sup, setSup] = useState<SupplierItem[]>([]);
+  // "en ucuz / en uygun / ucuzdan pahalıya … (hangi listede)": fiyat listeleri net fiyata (TL karşılığı) göre sıralı
+  const cheap = useMemo(() => /(^|\s)(en\s+(ucuz|uygun|dusuk)|ucuzdan)/.test(foldTr(q)), [q]);
+  const listAsk = cheap && /(^|\s)liste/.test(foldTr(q));
+  const rates = useRates(quotes);
+  const [cheapItems, setCheapItems] = useState<(SupplierItem & { netTry: number })[]>([]);
+  const [cheapTotal, setCheapTotal] = useState(0);
+  const [cheapMore, setCheapMore] = useState(false);
+  const [cheapBusy, setCheapBusy] = useState(false);
   const names = useMemo(() => customers.map(c => c.name), [customers]);
   const cleaned = useMemo(() => searchTerm(q, names), [q, names]);
   const term = cleaned.length >= 2 ? cleaned : q.trim();
@@ -84,6 +93,8 @@ export const QuickPrice: React.FC<{
     const t = text.trim();
     if (!t) return;
     setQ(t); setAsked(t); setShowEx(false);
+    // "… hangi listede" sorusunun cevabı fiyat listelerinden (aşağıda sıralı); eski tekliflere sorulmaz
+    if (/(^|\s)(en\s+(ucuz|uygun|dusuk)|ucuzdan)/.test(foldTr(t)) && /(^|\s)liste/.test(foldTr(t))) { ask.clear(); setHist(pushPast(HIST_KEY, t)); return; }
     const a = await ask.run(t);
     setHist(pushPast(HIST_KEY, t, a?.found ? (a.local ? TAG_LOCAL : TAG_AI) : undefined));
   };
@@ -105,6 +116,18 @@ export const QuickPrice: React.FC<{
   };
 
   useEffect(() => {
+    setCheapMore(false);
+    if (!cheap || !showSup || catalogTerm.length < 2 || /^[\d\s/-]+$/.test(catalogTerm)) { setCheapItems([]); setCheapTotal(0); return; }
+    let live = true;
+    setCheapBusy(true);
+    const t = window.setTimeout(async () => {
+      const r = await searchCheapestItems(catalogTerm, rates, 30).catch(() => ({ items: [], total: 0 }));
+      if (live) { setCheapItems(r.items); setCheapTotal(r.total); setCheapBusy(false); }
+    }, 300);
+    return () => { live = false; window.clearTimeout(t); setCheapBusy(false); };
+  }, [cheap, catalogTerm, showSup, rates]);
+
+  useEffect(() => {
     if (catalogTerm.length < 2 || /^[\d\s/-]+$/.test(catalogTerm)) { setOwn([]); setSup([]); return; }
     let live = true;
     const t = window.setTimeout(async () => {
@@ -112,13 +135,13 @@ export const QuickPrice: React.FC<{
       const [o, s] = await Promise.all([
         showOwn ? searchMaterials(catalogTerm, { limit: 5 }).then(r => r.items, () => []) : Promise.resolve([]),
         // Her firmadan en fazla 2 kalem: liste adına göre sıralı ilk 6'da hep aynı firmalar kalmasın
-        showSup ? searchSupplierItems(catalogTerm, { limit: 60 }).then(r => perList(r.items, 2, 10), () => []) : Promise.resolve([]),
+        showSup && !cheap ? searchSupplierItems(catalogTerm, { limit: 60 }).then(r => perList(r.items, 2, 10), () => []) : Promise.resolve([]),
       ]);
       if (!live) return;
       setOwn(o as Material[]); setSup(s as SupplierItem[]); setBusy(false);
     }, 300);
     return () => { live = false; window.clearTimeout(t); };
-  }, [catalogTerm, showOwn, showSup]);
+  }, [catalogTerm, showOwn, showSup, cheap]);
 
   // Bu ürünü en son kime kaçtan verdik (teklif kalemlerinden, yeniden eskiye)
   const history = useMemo(() => {
@@ -172,7 +195,7 @@ export const QuickPrice: React.FC<{
       .slice(0, 5);
   }, [term, parsed, customers, quotes]);
 
-  const empty = term.length >= 2 && !busy && !ask.busy && !firms.length && !own.length && !sup.length && !history.length && !byNo.length && !answer?.found;
+  const empty = term.length >= 2 && !busy && !cheapBusy && !ask.busy && !firms.length && !own.length && !sup.length && !cheapItems.length && !history.length && !byNo.length && !answer?.found;
   // Cevapta kaynak satırlar varsa "en son kime kaçtan" listesi tekrar gösterilmez
   const showHistory = history.length > 0 && !(answer && answer.lines.length);
 
@@ -183,7 +206,7 @@ export const QuickPrice: React.FC<{
           <Search className="w-4 h-4 text-slate-500 absolute left-4 top-1/2 -translate-y-1/2" />
           <input value={q} onChange={e => setQ(e.target.value)} placeholder="Ör. sarı dübel kaç para?" enterKeyHint="search"
             className="w-full pl-10 pr-10 py-3 rounded-full border border-sky-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-200" />
-          {busy ? <Loader2 className="w-4 h-4 text-slate-500 absolute right-4 top-1/2 -translate-y-1/2 animate-spin" />
+          {busy || cheapBusy ? <Loader2 className="w-4 h-4 text-slate-500 absolute right-4 top-1/2 -translate-y-1/2 animate-spin" />
             : q && <button type="button" onClick={() => { setQ(''); ask.clear(); }} className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-slate-500" aria-label="Temizle"><X className="w-4 h-4" /></button>}
         </div>
         <button type="submit" disabled={ask.busy || !q.trim()} aria-label="Sor"
@@ -241,7 +264,7 @@ export const QuickPrice: React.FC<{
         </>
       )}
 
-      {term.length >= 2 && !answer && !ask.busy && q.trim().split(/\s+/).length > 1 && (
+      {term.length >= 2 && !answer && !ask.busy && !listAsk && q.trim().split(/\s+/).length > 1 && (
         <p className="text-[11px] text-slate-500 px-1">Eski tekliflerden cevap için <Send className="inline w-3 h-3" /> düğmesine basın.</p>
       )}
       {answer && <AskAnswer ans={answer} onOpenQuote={q2 => { remember(); onOpenQuote(q2); }} />}
@@ -276,6 +299,22 @@ export const QuickPrice: React.FC<{
             <Row key={m.code} left={<><b className="tabular-nums text-[11px] text-slate-500 mr-1">{m.code}</b>{m.name}</>}
               right={m.price > 0 ? money(m.price, m.currency) : '—'} />
           ))}
+        </Group>
+      )}
+
+      {cheapItems.length > 0 && (
+        <Group title={`En ucuzdan pahalıya · fiyat listeleri (net)${cheapTotal > cheapItems.length ? ` · ${cheapTotal} kalemden ilk ${cheapItems.length}` : ''}`}>
+          {(cheapMore ? cheapItems : cheapItems.slice(0, 10)).map((s, i) => {
+            const net = s.price * (1 - (s.discount || 0) / 100);
+            return (
+              <Row key={s.id}
+                left={<span className="flex items-start gap-2"><span className="w-5 shrink-0 pt-0.5 text-[11px] font-black text-slate-400 tabular-nums">{i + 1}.</span><span className="min-w-0"><span className="inline-block text-[11px] font-black text-white rounded px-1.5 py-0.5 mr-1.5 align-middle" style={{ background: supplierColor(s.listName) }}>{s.listName}</span>{s.name}{s.code && <span className="block text-[11px] text-slate-500 tabular-nums">{s.code}</span>}</span></span>}
+                right={<>{money(net, s.currency)}{s.currency !== 'TRY' && <span className="block text-[11px] font-normal text-slate-500">≈ {money(s.netTry, 'TRY')}</span>}{s.discount > 0 && <span className="block text-[11px] font-normal text-slate-500">liste {money(s.price, s.currency)} · %{s.discount}</span>}</>} />
+            );
+          })}
+          {!cheapMore && cheapItems.length > 10 && (
+            <button type="button" onClick={() => setCheapMore(true)} className="w-full px-3 py-2 text-xs font-bold text-brand-700 hover:bg-slate-50">Daha fazla göster ({cheapItems.length - 10})</button>
+          )}
         </Group>
       )}
 
