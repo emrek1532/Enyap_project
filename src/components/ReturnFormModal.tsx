@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Download, Eraser, FileText, Loader2, Paperclip, Plus, Send, Signature, X } from 'lucide-react';
 import { Collection, Customer, Quote, UserRole } from '../types';
 import { trMoney } from '../lib/num';
+import { fitText } from '../lib/fitText';
 import { amountInWords, signatureDataUrl } from '../lib/receipts';
 import {
   fetchReturnForm, issueReturnForm, itemsNet, openReturnFile, RETURN_CONDITIONS, RETURN_REASONS,
@@ -37,6 +38,8 @@ const ReturnSheet = React.forwardRef<HTMLDivElement, { f: ReturnForm; signature?
   const rows = Math.max(4, f.items.length);
   const line = '#1d2b3a';
   const cell: React.CSSProperties = { border: `1px solid ${line}`, padding: '3px 6px', height: 24 };
+  // Sütun genişlikleri sabit; sığmayan yazı sütunun sonunda "…" ile kesilir (makbuzdaki gibi)
+  const fit = (t: string | undefined, w: number, size = 11, bold = false) => fitText(t || '', w - 15, `${bold ? '700 ' : ''}${size}px Arial, Helvetica, sans-serif`);
   const head: React.CSSProperties = { ...cell, fontSize: 10, fontWeight: 600, textAlign: 'center', letterSpacing: 0.2 };
   const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   const info: [string, string | undefined][] = [['İADE NEDENİ', f.reason], ['SATIŞ FATURA NO', f.saleInvoiceNo], ['İADE FATURA NO', f.returnInvoiceNo]];
@@ -50,12 +53,13 @@ const ReturnSheet = React.forwardRef<HTMLDivElement, { f: ReturnForm; signature?
             <span style={{ fontSize: 24, color: '#C62828', fontWeight: 600, letterSpacing: 1 }}>{f.no || '—'}</span>
           </div>
           <div style={{ fontSize: 12, marginTop: 4 }}>Tarih: <b>{fmtDate(f.date)}</b></div>
-          <table style={{ borderCollapse: 'collapse', marginTop: 8, width: 330, fontSize: 12 }}>
+          <table style={{ borderCollapse: 'collapse', marginTop: 8, width: 330, fontSize: 12, tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
+            <colgroup><col style={{ width: 130 }} /><col /></colgroup>
             <tbody>
               {info.map(([l, v]) => (
                 <tr key={l}>
-                  <td style={{ ...cell, width: 130, fontSize: 11 }}>{l}</td>
-                  <td style={{ ...cell, fontWeight: l === 'İADE NEDENİ' ? 700 : 400 }}>{v || ''}</td>
+                  <td style={{ ...cell, fontSize: 11 }}>{l}</td>
+                  <td style={{ ...cell, fontWeight: l === 'İADE NEDENİ' ? 700 : 400 }}>{fit(v, 200, 12, l === 'İADE NEDENİ')}</td>
                 </tr>
               ))}
             </tbody>
@@ -74,7 +78,8 @@ const ReturnSheet = React.forwardRef<HTMLDivElement, { f: ReturnForm; signature?
       </div>
       {f.note && <div style={{ fontSize: 10.5, marginTop: 3, color: '#444' }}>Açıklama: {f.note}</div>}
 
-      <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 8, fontSize: 11 }}>
+      <table style={{ borderCollapse: 'collapse', width: '100%', marginTop: 8, fontSize: 11, tableLayout: 'fixed', whiteSpace: 'nowrap' }}>
+        <colgroup>{[24, undefined, 92, 56, 76, 86, 104].map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}</colgroup>
         <thead>
           <tr>{['#', 'MALZEME', 'KOD', 'ADET', 'DURUM', 'BİRİM FİYAT', 'TUTAR'].map(h => <th key={h} style={head}>{h}</th>)}</tr>
         </thead>
@@ -83,11 +88,11 @@ const ReturnSheet = React.forwardRef<HTMLDivElement, { f: ReturnForm; signature?
             const it = f.items[i];
             return (
               <tr key={i}>
-                <td style={{ ...cell, textAlign: 'center', width: 22 }}>{it ? i + 1 : ''}</td>
-                <td style={cell}>{it?.name || ''}</td>
-                <td style={{ ...cell, fontSize: 10 }}>{it?.code || ''}</td>
-                <td style={{ ...cell, textAlign: 'center' }}>{it ? `${it.qty}${it.unit && it.unit !== 'Adet' ? ` ${it.unit}` : ''}` : ''}</td>
-                <td style={{ ...cell, fontSize: 10 }}>{it?.condition || ''}</td>
+                <td style={{ ...cell, textAlign: 'center' }}>{it ? i + 1 : ''}</td>
+                <td style={cell}>{fit(it?.name, 270)}</td>
+                <td style={{ ...cell, fontSize: 10 }}>{fit(it?.code, 92, 10)}</td>
+                <td style={{ ...cell, textAlign: 'center' }}>{it ? fit(`${it.qty}${it.unit && it.unit !== 'Adet' ? ` ${it.unit}` : ''}`, 56) : ''}</td>
+                <td style={{ ...cell, fontSize: 10 }}>{fit(it?.condition, 76, 10)}</td>
                 <td style={num}>{it?.price ? trMoney(it.price) : ''}</td>
                 <td style={num}>{it?.price ? `${trMoney(it.qty * it.price)} ${cur}` : ''}</td>
               </tr>
