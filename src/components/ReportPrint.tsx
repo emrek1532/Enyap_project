@@ -1,4 +1,5 @@
 import { trMoney } from '../lib/num';
+import { fitText } from '../lib/fitText';
 import React, { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Send, X } from 'lucide-react';
@@ -316,19 +317,6 @@ function coverHtml(doc: PrintDoc): string {
 const runHtml = (doc: PrintDoc) => `<div class="rp-run"><img src="/teklif-logo.jpg" alt="Enyap"/><div><b>${esc(doc.title)}</b><span>${esc(doc.period)}</span></div></div>`;
 
 const FONT = "Arial,Arimo,'Liberation Sans',Helvetica,sans-serif";
-let measureCtx: CanvasRenderingContext2D | null = null;
-/** Yazıyı verilen genişliğe sığdırır; sığmazsa sonunu kesip "…" ekler */
-function fitText(text: string, maxW: number, font: string): string {
-  if (typeof document === 'undefined') return text;
-  measureCtx ??= document.createElement('canvas').getContext('2d');
-  if (!measureCtx) return text;
-  measureCtx.font = font;
-  if (measureCtx.measureText(text).width <= maxW) return text;
-  let lo = 0, hi = text.length;
-  while (lo < hi) { const m = (lo + hi + 1) >> 1; if (measureCtx.measureText(`${text.slice(0, m).trimEnd()}…`).width <= maxW) lo = m; else hi = m - 1; }
-  return `${text.slice(0, lo).replace(/[\s.,·]+$/, '')}…`;
-}
-
 function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
   const right = (i: number) => sec.columns[i]?.align === 'right';
   const cell = (c: string, i: number) => {
