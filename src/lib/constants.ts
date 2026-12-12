@@ -6,6 +6,8 @@ import type { QuoteStatus } from '../types';
 export const IADE = 'İade';
 export const isIade = (c: { method?: string }) => c.method === IADE;
 export const notIade = <T extends { method?: string }>(list: T[]) => list.filter(c => !isIade(c));
+/** Şahsi harcamalar (kullanıcının kendi kullanımı) hiçbir toplama, rapora, ana sayfaya ve dışa aktarıma girmez */
+export const companyExpenses = <T extends { personal?: boolean }>(list: T[]) => list.filter(e => !e.personal);
 
 export const EXPENSE_METHODS = ['Kredi Kartı **9973', 'UTTS', 'Şahsi', 'Şirket', 'Nakit', 'Havale/EFT'];
 // Harcama türleri (Google Sheet "Harcamalar" ile aynı); ayrıntı (şehir, gece, otopark…) açıklamaya yazılır

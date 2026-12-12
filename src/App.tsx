@@ -53,6 +53,7 @@ import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen
 import { PendingScreen } from './components/PendingScreen';
 import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
+import { companyExpenses } from './lib/constants';
 import { UpdateBanner } from './components/UpdateBanner';
 import { releasePushOwner, syncPushOwner } from './lib/push';
 
@@ -964,6 +965,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const rates = useRates(data.quotes);
   const [quoteView, setQuoteView] = useState<QuoteView | null>(null);
   const [ledgerView, setLedgerView] = useState<LedgerView | null>(null);
+  // Şahsi harcamalar ana sayfaya ve rapora girmez
+  const companyExp = useMemo(() => companyExpenses(data.expenses || []), [data.expenses]);
   const headStats = useMemo(() => activeTab === 'home' ? [] : pageStats(activeTab, liveData, rates, undefined, activeTab === 'quotes' ? quoteView : null, ledgerView), [activeTab, liveData, rates, quoteView, ledgerView]);
   // "Yeni …" düğmeleri bandın altında değil, her listenin arama kutusunun yanında (NewButton)
 
@@ -1015,7 +1018,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               quotes={liveQuotes}
               customers={data.customers || []}
               collections={data.collections || []}
-              expenses={data.expenses || []}
+              expenses={companyExp}
               sections={MENU_ORDER.filter(tabAllowed)}
               onOpen={setActiveTab}
               onOpenQuotes={v => { setQuoteFilter(v.status); setQuoteRange(v.from || v.to ? { from: v.from, to: v.to } : null); setActiveTab('quotes'); }}
@@ -1238,7 +1241,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           <ReportsPanel
             quotes={liveQuotes}
             collections={data.collections || []}
-            expenses={data.expenses || []}
+            expenses={companyExp}
             customers={data.customers || []}
             onOpenQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }}
             onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
