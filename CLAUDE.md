@@ -7,7 +7,7 @@ Kullanıcı yazılım ve yapay zekâyı öğrenmek istiyor: her işte, yapılan 
 ## Yapı
 - React + Vite + Tailwind v4 (`src/`), Cloudflare Worker (`worker/index.ts`: /api/ai/voice, /api/ai/pdf, /api/ai/pricelist, /api/ai/match, /api/ai/ask, /api/ai/agent, /api/ai/request, /api/push/send, /share-target).
 - Supabase projesi `aaduhhdwemnyqhnttcat`. Şema değişiklikleri `supabase/migrations/` altında.
-- Veri eşitleme: `src/lib/db.ts`. Tam indirme günde bir; arada `synced_at` ile sadece değişenler (`fetchChanges`/`mergeChanges`). Kullanımı artıracak (sık/tam indirme yapan) değişiklik ekleme.
+- Veri eşitleme: `src/lib/db.ts`. Cihaz önbelleği IndexedDB'de (`lib/storage.ts`, `localDataReady`; eşitleme okunmasını bekler; localStorage'ın 5 MB sınırı iPad'de yetmiyordu, geri alma). Tam indirme günde bir; arada `synced_at` ile sadece değişenler (`fetchChanges`/`mergeChanges`). Kullanımı artıracak (sık/tam indirme yapan) değişiklik ekleme.
 - Google Sheets eşitleme: tetikleyiciler + Apps Script (`integrations/google-sheets/Code.gs`; gizli anahtar repoda yer tutucu).
 
 ## Dosya haritası (iş → bakılacak yer)
