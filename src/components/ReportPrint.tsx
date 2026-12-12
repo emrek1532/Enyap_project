@@ -321,19 +321,27 @@ const FONT = "Arial,Arimo,'Liberation Sans',Helvetica,sans-serif";
 // Tarihler sütunda kaymasın: PDF (html2canvas) tabular-nums'u uygulamıyor, her rakam sabit genişlikte kutuya konur
 const DATE_RE = /^\d{2}\.\d{2}\.\d{4}$/;
 const fixedDate = (d: string) => `<span class="rp-dt">${[...d].map(ch => `<i${ch === '.' ? ' class="p"' : ''}>${ch}</i>`).join('')}</span>`;
+// Tutarlar da (220.000,00 TL) aynı şekilde: rakamlar sabit genişlikte, sağa hizalı sütunda alt alta oturur
+const MONEY_RE = /^-?[\d.]+,\d{2}(\s+\D{1,4})?$/;
+const fixedMoney = (m: string) => {
+  const k = m.search(/\s/);
+  const num = k < 0 ? m : m.slice(0, k), unit = k < 0 ? '' : m.slice(k);
+  return `<span class="rp-dt">${[...num].map(ch => /\d/.test(ch) ? `<i>${ch}</i>` : `<i class="p">${esc(ch)}</i>`).join('')}${esc(unit)}</span>`;
+};
+const fixedCell = (c: string) => DATE_RE.test(c) ? fixedDate(c) : MONEY_RE.test(c) ? fixedMoney(c) : esc(c);
 function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
   const right = (i: number) => sec.columns[i]?.align === 'right';
   const cell = (c: string, i: number) => {
     const col = sec.columns[i];
     if (col?.clip && col.width) c = fitText(c, col.width - (sec.compact ? 10 : 14) - 3, `${sec.compact ? 9.4 : 10.3}px ${FONT}`);
     const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
-    const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : DATE_RE.test(c) ? fixedDate(c) : esc(c);
+    const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : fixedCell(c);
     return `<td${right(i) ? ' class="r"' : col?.nowrap || col?.clip ? ' class="nw"' : ''}>${v}</td>`;
   };
   const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
   const th = `<thead><tr>${sec.rank ? '<th class="rk">#</th>' : ''}${sec.columns.map((c, i) => `<th${right(i) ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
   const body = rows.map((r, ri) => `<tr>${sec.rank ? `<td class="rk">${opts.offset + ri + 1}</td>` : ''}${r.map(cell).join('')}</tr>`).join('');
-  const foot = opts.foot && sec.foot ? `<tfoot><tr>${sec.rank ? '<td></td>' : ''}${sec.foot.map((c, i) => `<td${right(i) ? ' class="r"' : ''}>${esc(c)}</td>`).join('')}</tr></tfoot>` : '';
+  const foot = opts.foot && sec.foot ? `<tfoot><tr>${sec.rank ? '<td></td>' : ''}${sec.foot.map((c, i) => `<td${right(i) ? ' class="r"' : ''}>${fixedCell(c)}</td>`).join('')}</tr></tfoot>` : '';
   const fixed = sec.columns.some(c => c.width);
   const cols = fixed ? `<colgroup>${sec.rank ? '<col style="width:26px"/>' : ''}${sec.columns.map(c => `<col${c.width ? ` style="width:${c.width}px"` : ''}/>`).join('')}</colgroup>` : '';
   return `${head}<table class="rp-tb${sec.compact ? ' sm' : ''}"${fixed ? ' style="table-layout:fixed"' : ''}>${cols}${th}<tbody>${body}</tbody>${foot}</table>`;
