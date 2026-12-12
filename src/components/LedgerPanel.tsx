@@ -428,10 +428,12 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                 return (
                   <tr key={r.id} className="hover:bg-slate-50 align-top">
                     <td className="hidden xl:table-cell py-3 px-3 pl-5 whitespace-nowrap font-semibold text-[#173F73] tabular-nums">{fmtDate(r.date)}</td>
-                    <td className="py-2.5 px-3 min-w-[140px]">
+                    <td className={`py-2.5 px-3 min-w-[140px]${c ? '' : ' w-[40%]'}`}>
                       <div className="font-bold text-slate-900">{partyOf(r) || '-'}</div>
                       <div className="text-xs text-slate-500"><span className="xl:hidden tabular-nums">{fmtDate(r.date)}{c?.city ? ' · ' : ''}</span>{c?.city}</div>
-                      {r.description && <div className="xl:hidden text-xs text-slate-500 line-clamp-1 max-w-[16rem]" title={r.description}>{r.description}</div>}
+                      {r.description && (c
+                        ? <div className="xl:hidden text-xs text-slate-500 line-clamp-1 max-w-[16rem]" title={r.description}>{r.description}</div>
+                        : <div className="mt-0.5 text-xs text-slate-600 line-clamp-2" title={r.description}>{r.description}</div>)}
                     </td>
                     {c ? (
                       <td className="py-2.5 px-3">
@@ -457,7 +459,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                     ) : (
                       <td className="py-2.5 px-3 text-slate-600 whitespace-nowrap">{r.method || '-'}</td>
                     )}
-                    <td className="hidden xl:table-cell py-2.5 px-3 text-slate-600 max-w-[260px] truncate" title={r.description || ''}>{r.description || '-'}</td>
+                    {c && <td className="hidden xl:table-cell py-2.5 px-3 text-slate-600 max-w-[260px] truncate" title={r.description || ''}>{r.description || '-'}</td>}
                     <td className="py-2.5 px-3 text-right whitespace-nowrap">
                       <div className="font-black text-slate-900 tabular-nums">{money(r.amount, r.currency)}</div>
                       {receiptBtn(r, 'mt-1 px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
@@ -523,7 +525,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     );
   };
 
-  const colCount = isCollection ? 7 : 7;
+  const colCount = isCollection ? 7 : 6;
 
   return (
     <div className="space-y-4">
@@ -681,7 +683,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                 <th className="py-3 px-3">{t.party}</th>
                 <th className="py-3 px-3 whitespace-nowrap">{isCollection ? 'Ödeme Şekli / Banka' : 'Şehir'}</th>
                 {isCollection ? <th className="py-3 px-3 whitespace-nowrap">Vade</th> : <th className="py-3 px-3 whitespace-nowrap">Ödeme Şekli</th>}
-                <th className="hidden xl:table-cell py-3 px-3">Açıklama</th>
+                {isCollection && <th className="hidden xl:table-cell py-3 px-3">Açıklama</th>}
                 <th className="py-3 px-3 text-right">Tutar</th>
                 <th className="py-3 px-3 text-right">İşlemler</th>
               </tr>
