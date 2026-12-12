@@ -415,6 +415,25 @@ export async function searchSupplierItems(q: string, opts: { list?: string | nul
   };
 }
 
+/**
+ * "En ucuz X hangi listede": tüm fiyat listelerinde X, net fiyatın (liste × (1 − iskonto)) TL karşılığına göre
+ * ucuzdan pahalıya (sunucuda sıralanır; dövizli kalemler verilen kurla TL'ye çevrilir).
+ */
+export async function searchCheapestItems(q: string, rates: { USD: number; EUR: number }, limit = 30) {
+  const { data, error } = await supabase.rpc('search_supplier_items_cheapest', { q, usd: rates.USD, eur: rates.EUR, lim: limit });
+  if (error) throw error;
+  const rows = (data || []) as any[];
+  return {
+    items: rows.map((r): SupplierItem & { netTry: number } => ({
+      id: Number(r.id), listId: r.list_id, listName: r.list_name, discount: Number(r.discount || 0),
+      code: r.code || '', name: r.name || '', price: Number(r.price || 0), currency: (r.currency || 'TRY') as Currency,
+      unit: r.unit || 'Adet', ourCode: r.our_code, ourName: r.our_name || undefined, grp: r.grp || undefined,
+      netTry: Number(r.net_try || 0),
+    })),
+    total: rows.length ? Number(rows[0].total) : 0,
+  };
+}
+
 /** Teklif kalemine aktarmak için malzeme biçimine çevir */
 export const supplierToMaterial = (s: SupplierItem): Material => ({
   code: s.code, name: s.name, price: s.price, currency: s.currency, unit: s.unit, vatRate: 20,

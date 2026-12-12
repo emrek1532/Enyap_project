@@ -160,6 +160,7 @@ const STOP = new Set(('ne neler kac kaca kactan hangi hangisi verdik verdim veri
   'gonderdik gonderdim gonderilen verilen verdigimiz yaptik yaptigimiz hazirladik kesildi kestik cikti sattigimiz satilan ' +
   'musteri musteriye musteriler cari kez defa kere metre takim paket set kilo icinde ucuz pahali dusuk yuksek son gun sene ' +
   'zaman zamandir ne zaman teklifimiz teklifleri tekliflerin tekliflerimiz teklifini teklife teklifleri urun urunu urunler urunleri ' +
+  'liste listede listeden listeler listelerde listelerden listesi listesinde listesinden uygun ucuzdan pahaliya sirala sirali ' +
   'malzeme malzemeler hangisi ettik etti ettigimiz edilen cok mi mu mı var varmi neydi oldu olan nelerdi kac').split(' '));
 
 const lineNet = (it: QuoteItem) => (it.unitPrice || 0) * (1 - (it.discount || 0) / 100);
