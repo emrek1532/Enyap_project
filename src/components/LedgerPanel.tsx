@@ -580,6 +580,10 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
               {CURRENCIES.map(c => <option key={c} value={c}>{CURRENCY_LABEL[c]}</option>)}
             </select>
           )}
+          {!isCollection && (
+            <input value={spender} onChange={e => setSpender(e.target.value)} placeholder="Harcamayı yapan (PDF'te yazar)"
+              title="PDF'te 'Harcamayı Yapan' olarak yazılır" className={`${ctrl} col-span-2 h-10 rounded-xl sm:flex-1 min-w-0`} />
+          )}
           {!dueView && <>
             <div className="hidden sm:block basis-full h-0" />
             <div className="col-span-2 flex items-center gap-1 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-36">
@@ -593,10 +597,6 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
               ))}
             </div>
           </>}
-          {!isCollection && (
-            <input value={spender} onChange={e => setSpender(e.target.value)} placeholder="Harcamayı yapan (PDF'te yazar)"
-              title="PDF'te 'Harcamayı Yapan' olarak yazılır" className={ctrl} />
-          )}
           {hasFilters && (
             <button onClick={resetFilters} className="px-2 py-2 rounded-lg border border-slate-200 sm:border-0 text-xs font-bold text-slate-500 hover:text-slate-800 sm:underline">Filtreleri temizle</button>
           )}
