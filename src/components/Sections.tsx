@@ -239,16 +239,17 @@ export const PageHeader: React.FC<{
       )}
       </>
     ) : (
-    <section className="relative overflow-hidden rounded-2xl border border-[#E2EAF3] bg-gradient-to-r from-white via-[#F6FAFE] to-[#EAF5FC] px-3 py-2.5 sm:px-5 lg:px-6 lg:py-5 shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)]">
+    <section className="relative overflow-hidden rounded-2xl border border-[#E2EAF3] bg-gradient-to-r from-white via-[#F6FAFE] to-[#EAF5FC] shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)]">
       <div aria-hidden className="pointer-events-none absolute -right-16 -top-24 w-80 h-80 rounded-full bg-brand-200/40 blur-3xl" />
       <div aria-hidden className="pointer-events-none absolute right-40 -bottom-28 w-64 h-64 rounded-full bg-sky-100/70 blur-3xl" />
-      <div className="relative flex items-center gap-3">
+      <div aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-gradient-to-r from-[#006DBB] via-[#009FE3] to-[#00B49A]" />
+      <div className="relative flex items-center gap-3 sm:gap-4 px-3 sm:px-5 lg:px-7 py-2.5 lg:py-4 min-h-[60px] md:min-h-[76px] lg:min-h-[148px]">
         <button onClick={onBack} aria-label="Geri"
           className="md:hidden w-9 h-9 flex items-center justify-center rounded-xl bg-white border border-slate-200 text-slate-600 shrink-0">
           <ChevronRight className="w-4 h-4 rotate-180" />
         </button>
-        <span className="hidden lg:flex w-12 h-12 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-600 text-white items-center justify-center shrink-0 shadow-[0_10px_22px_-10px_rgba(0,110,198,0.9)]">
-          <Icon className="w-6 h-6" />
+        <span className="hidden lg:flex w-14 h-14 rounded-2xl bg-gradient-to-br from-[#006DBB] to-[#173F73] text-white items-center justify-center shrink-0 shadow-[0_12px_24px_-12px_rgba(0,114,206,0.9)]">
+          <Icon className="w-7 h-7" />
         </span>
         <div className="min-w-0 flex-1">
           <h1 className="font-black text-xl md:text-2xl lg:text-[30px] tracking-tight leading-tight truncate text-[#0B2343]">{title}</h1>
