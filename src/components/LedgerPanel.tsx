@@ -307,9 +307,9 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const detail = isCollection
       ? {
           heading: 'Tahsilat Listesi', compact: true,
-          columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 240, clip: true }, { label: 'Ödeme', width: 62, clip: true }, { label: 'Vade / Banka / No', width: 192, clip: true }, { label: 'Açıklama', width: 68, clip: true }, { label: 'Tutar', width: 92, align: 'right' as const }],
-          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.date), c.customerName, c.method, [c.dueDate && fmtDate(c.dueDate), c.bankName, c.checkNo].filter(Boolean).join(' · '), c.description || '', money(c.amount, c.currency)]; }),
-          foot: ['Toplam', '', '', '', `${rows.length} kayıt`, tot],
+          columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 236, clip: true }, { label: 'Ödeme', width: 58, clip: true }, { label: 'Vade', width: 64, nowrap: true }, { label: 'Banka', width: 118, clip: true }, { label: 'Çek No', width: 70, clip: true }, { label: 'Tutar', width: 92, align: 'right' as const }],
+          rows: rows.map(r => { const c = r as Collection; return [fmtDate(c.date), c.customerName, c.method, c.dueDate ? fmtDate(c.dueDate) : '', c.bankName || '', c.checkNo || '', money(c.amount, c.currency)]; }),
+          foot: ['Toplam', '', '', '', '', `${rows.length} kayıt`, tot],
         }
       : {
           heading: 'Harcama Listesi', compact: true,
