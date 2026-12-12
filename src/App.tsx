@@ -18,7 +18,8 @@ import {
   saveLocalData,
   loadOutbox,
   saveOutbox,
-  clearLocalCache
+  clearLocalCache,
+  localDataReady
 } from './lib/storage';
 import { supabase } from './lib/supabase';
 import {
@@ -290,9 +291,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Kullanımı azaltmak için tüm veri günde bir (ya da elle yenilemede) indirilir; arada sadece değişen kayıtlar gelir.
   const dataRef = useRef(data);
   dataRef.current = data;
+  // Cihazdaki veri (IndexedDB) okunana kadar eşitleme bekler; yoksa her açılışta tam indirme yapılırdı
+  const localReady = useRef<Promise<void> | null>(null);
+  localReady.current ||= localDataReady.then(d => {
+    if (d && !dataRef.current.syncCursor) { dataRef.current = d; setData(d); }
+  }, () => undefined);
   const fullRef = useRef(false);
   const performSync = useCallback(async (full = false): Promise<void> => {
     if (full) fullRef.current = true;
+    await localReady.current;
     if (syncingRef.current) {
       rerunRef.current = true;
       return;
