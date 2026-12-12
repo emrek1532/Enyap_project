@@ -166,6 +166,7 @@ const CSS = `
 .rp-tb tbody tr:nth-child(even) td{background:#F7FAFD}
 .rp-tb .r{text-align:right;white-space:nowrap}
 .rp-tb .nw{white-space:nowrap;overflow:hidden}
+.rp-dt{white-space:nowrap}.rp-dt i{display:inline-block;width:.58em;text-align:center;font-style:normal}.rp-dt i.p{width:.3em}
 .rp-tb.sm th{padding:6px 5px}
 .rp-tb.sm td{padding:5px 5px;font-size:9.4px}
 .rp-tb tfoot td{background:#EAF5FC;font-weight:800;border-top:2px solid #006DBB;color:#0B2343}
@@ -317,13 +318,16 @@ function coverHtml(doc: PrintDoc): string {
 const runHtml = (doc: PrintDoc) => `<div class="rp-run"><img src="/teklif-logo.jpg" alt="Enyap"/><div><b>${esc(doc.title)}</b><span>${esc(doc.period)}</span></div></div>`;
 
 const FONT = "Arial,Arimo,'Liberation Sans',Helvetica,sans-serif";
+// Tarihler sütunda kaymasın: PDF (html2canvas) tabular-nums'u uygulamıyor, her rakam sabit genişlikte kutuya konur
+const DATE_RE = /^\d{2}\.\d{2}\.\d{4}$/;
+const fixedDate = (d: string) => `<span class="rp-dt">${[...d].map(ch => `<i${ch === '.' ? ' class="p"' : ''}>${ch}</i>`).join('')}</span>`;
 function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
   const right = (i: number) => sec.columns[i]?.align === 'right';
   const cell = (c: string, i: number) => {
     const col = sec.columns[i];
     if (col?.clip && col.width) c = fitText(c, col.width - (sec.compact ? 10 : 14) - 3, `${sec.compact ? 9.4 : 10.3}px ${FONT}`);
     const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
-    const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : esc(c);
+    const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : DATE_RE.test(c) ? fixedDate(c) : esc(c);
     return `<td${right(i) ? ' class="r"' : col?.nowrap || col?.clip ? ' class="nw"' : ''}>${v}</td>`;
   };
   const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
