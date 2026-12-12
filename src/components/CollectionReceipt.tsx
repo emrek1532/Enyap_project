@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Download, Eraser, Loader2, Send, Signature, X } from 'lucide-react';
 import { Collection } from '../types';
 import { trMoney } from '../lib/num';
+import { fitText } from '../lib/fitText';
 import { amountInWords, fetchReceipt, issueReceipt, ReceiptMeta, saveSignature, signatureDataUrl } from '../lib/receipts';
 
 /**
@@ -35,24 +36,6 @@ const kindOf = (m: string): Kind =>
   m === 'Nakit' ? 'nakit' : m === 'Çek' ? 'cek' : m === 'Senet' ? 'senet' : m.startsWith('Kredi Kart') ? 'kart' : 'havale';
 const KIND_LABEL: Record<Kind, string> = { nakit: 'NAKİT', kart: 'KREDİ KARTI', havale: 'HAVALE / EFT', cek: 'ÇEK', senet: 'SENET' };
 const KIND_ORDER: Kind[] = ['nakit', 'kart', 'havale', 'cek', 'senet'];
-/** Dökümlerde borçlu: firmanın kısa adı ("Murat Doğal Gaz Sıhhi Tes.İnş…" → "Murat Doğal Gaz"); şirket türü/iş kolu kelimesinde durur, en çok 3 kelime */
-const STOP = new Set(['sıhhi', 'tesisat', 'tes', 'tesisatı', 'inş', 'inşaat', 'taah', 'taahhüt', 'müh', 'mühendislik', 'san', 'sanayi', 'tic', 'ticaret',
-  've', 'ltd', 'şti', 'a.ş', 'aş', 'limited', 'şirketi', 'anonim', 'malzemeleri', 'malzeme', 'malz', 'mak', 'makina', 'makine', 'paz', 'pazarlama',
-  'ith', 'ihr', 'ithalat', 'ihracat', 'sistemleri', 'yapı.', 'ltd.şti', 'san.ve', 'tic.ltd.şti']);
-export function shortFirm(name: string): string {
-  const words = name.trim().split(/\s+/);
-  const out: string[] = [];
-  for (const w of words) {
-    const lw = w.toLocaleLowerCase('tr');
-    const core = lw.replace(/[.,]+$/, '');
-    if (out.length && (STOP.has(lw) || STOP.has(core) || /\.\S/.test(lw) || (lw.endsWith('.') && core.length <= 5))) break;
-    out.push(w.replace(/[.,]+$/, ''));
-    if (/\.\S/.test(w)) { out[0] = out[0].split('.')[0]; break; }
-    if (out.length === 3) break;
-  }
-  return out.join(' ') || name;
-}
-
 /** Tek ödeme şeklinde "Sayın … 'den" satırının sonu */
 const KIND_PHRASE: Record<Kind, string> = {
   nakit: "'den nakit olarak tahsil edilmiştir.",
@@ -95,7 +78,11 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
   ];
   const num: React.CSSProperties = { ...cell, textAlign: 'right', fontVariantNumeric: 'tabular-nums' };
   // Döküm tablolarında her değer sütununda ortalı
-  const mid: React.CSSProperties = { ...cell, textAlign: 'center', verticalAlign: 'middle', fontVariantNumeric: 'tabular-nums' };
+  const mid: React.CSSProperties = { ...cell, textAlign: 'center', verticalAlign: 'middle', fontVariantNumeric: 'tabular-nums', overflow: 'hidden' };
+  // Döküm tablolarında sütun genişlikleri sabit; sığmayan yazı sütunun sonunda "…" ile kesilir
+  const fixedTable: React.CSSProperties = { borderCollapse: 'collapse', width: '100%', fontSize: 11, tableLayout: 'fixed' };
+  const fit = (t: string | undefined, w: number) => fitText(t || '', w - 15, '11px Arial, Helvetica, sans-serif');
+  const cols = (ws: (number | undefined)[]) => <colgroup>{ws.map((w, i) => <col key={i} style={w ? { width: w } : undefined} />)}</colgroup>;
   const caption = (t: string) => <div style={{ fontSize: 11, fontWeight: 700, marginTop: 10, marginBottom: 3, letterSpacing: 0.3 }}>{t}</div>;
   return (
     <div ref={ref} style={{ width: W, background: '#fff', color: '#111', fontFamily: 'Arial, Helvetica, sans-serif', padding: '16px 26px 20px', boxSizing: 'border-box', position: 'relative' }}>
@@ -153,14 +140,15 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
       {showOthers && (
         <>
           {caption('ÖDEME DÖKÜMÜ')}
-          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
+          <table style={fixedTable}>
+            {cols([130, undefined, 140])}
             <thead><tr>{['ÖDEME ŞEKLİ', 'AÇIKLAMA', 'TUTAR'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
             <tbody>
               {others.map(c => (
                 <tr key={c.id}>
-                  <td style={{ ...mid, width: 130 }}>{c.method}</td>
-                  <td style={mid}>{c.description || ''}</td>
-                  <td style={{ ...mid, width: 140 }}>{trMoney(c.amount)} {cur}</td>
+                  <td style={mid}>{fit(c.method, 130)}</td>
+                  <td style={mid}>{fit(c.description, 438)}</td>
+                  <td style={mid}>{trMoney(c.amount)} {cur}</td>
                 </tr>
               ))}
             </tbody>
@@ -171,16 +159,17 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
       {cheques.length > 0 && (
         <>
           {caption('ÇEK DÖKÜMÜ')}
-          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
+          <table style={fixedTable}>
+            {cols([undefined, 104, 96, 64, 96, 78, 104])}
             <thead><tr>{['BORÇLU', 'BANKA ADI', 'BANKA ŞUBESİ', 'ÇEK NO', 'HESAP NO', 'ÇEK TARİHİ', 'ÇEK TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
             <tbody>
               {cheques.map(c => (
                 <tr key={c.id}>
-                  <td style={mid}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
-                  <td style={mid}>{c.bankName || ''}</td>
-                  <td style={mid}>{c.bankBranch || ''}</td>
-                  <td style={mid}>{c.checkNo || ''}</td>
-                  <td style={mid}>{c.accountNo || ''}</td>
+                  <td style={mid}>{fit(c.drawer?.trim() || c.customerName, 166)}</td>
+                  <td style={mid}>{fit(c.bankName, 104)}</td>
+                  <td style={mid}>{fit(c.bankBranch, 96)}</td>
+                  <td style={mid}>{fit(c.checkNo, 64)}</td>
+                  <td style={mid}>{fit(c.accountNo, 96)}</td>
                   <td style={{ ...mid }}>{fmtDate(c.dueDate)}</td>
                   <td style={mid}>{trMoney(c.amount)} {cur}</td>
                 </tr>
@@ -193,15 +182,16 @@ export const ReceiptSheet = React.forwardRef<HTMLDivElement, {
       {notes.length > 0 && (
         <>
           {caption('SENET DÖKÜMÜ')}
-          <table style={{ borderCollapse: 'collapse', width: '100%', fontSize: 11 }}>
+          <table style={fixedTable}>
+            {cols([undefined, 120, 110, 140])}
             <thead><tr>{['BORÇLU', 'SENET NO', 'VADE', 'SENET TUTARI'].map(h => <th key={h} style={head}>{h}</th>)}</tr></thead>
             <tbody>
               {notes.map(c => (
                 <tr key={c.id}>
-                  <td style={mid}>{c.drawer?.trim() ? shortFirm(c.drawer) : shortFirm(c.customerName)}</td>
-                  <td style={mid}>{c.checkNo || ''}</td>
-                  <td style={{ ...mid, width: 110 }}>{fmtDate(c.dueDate)}</td>
-                  <td style={{ ...mid, width: 140 }}>{trMoney(c.amount)} {cur}</td>
+                  <td style={mid}>{fit(c.drawer?.trim() || c.customerName, 338)}</td>
+                  <td style={mid}>{fit(c.checkNo, 120)}</td>
+                  <td style={mid}>{fmtDate(c.dueDate)}</td>
+                  <td style={mid}>{trMoney(c.amount)} {cur}</td>
                 </tr>
               ))}
             </tbody>
