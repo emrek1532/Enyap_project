@@ -645,9 +645,9 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
   const amountCol = { label: 'Tutar', align: 'right' as const };
 
   const quoteSection = (heading: string, list: Quote[]): PrintSection => ({
-    heading,
+    heading, compact: true,
     note: 'Tutarlar KDV dahildir.',
-    columns: [{ label: 'Tarih' }, { label: 'Firma' }, { label: 'Teklif No' }, { label: 'Şehir' }, { label: 'Durum' }, amountCol],
+    columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 262, clip: true }, { label: 'Teklif No', width: 92, clip: true }, { label: 'Şehir', width: 84, clip: true }, { label: 'Durum', width: 86, clip: true }, { ...amountCol, width: 130 }],
     rows: byDateDesc(list, quoteDay).map(q => [trD(quoteDay(q)), q.customerName, q.quoteNumber, q.city || '-', STATUS_TR[q.status] || q.status, formatQuoteAmount(q)]),
     foot: ['Toplam', `${list.length} teklif`, '', '', '', tl(list.reduce((t, q) => t + qTry(q), 0))],
   });
@@ -658,15 +658,15 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
       case 'approved': return quoteSection('Onaylanan Teklifler', pQuotes.filter(isApproved));
       case 'pending': return quoteSection('Bekleyen Teklifler', pQuotes.filter(isPending));
       case 'collections': return {
-        heading: 'Yapılan Tahsilatlar',
-        columns: [{ label: 'Tarih' }, { label: 'Firma' }, { label: 'Şekil' }, { label: 'Banka / Şube' }, { label: 'Vade' }, amountCol],
+        heading: 'Yapılan Tahsilatlar', compact: true,
+        columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 240, clip: true }, { label: 'Şekil', width: 66, clip: true }, { label: 'Banka / Şube', width: 160, clip: true }, { label: 'Vade', width: 64, nowrap: true }, { ...amountCol, width: 124 }],
         rows: byDateDesc(pCollections, c => c.date).map(c => [trD(c.date), c.customerName, c.method,
           [c.bankName, c.bankBranch].filter(Boolean).join(' / ') || '-', c.dueDate ? trD(c.dueDate) : '-', money(c.amount, c.currency)]),
         foot: ['Toplam', `${pCollections.length} kayıt`, '', '', '', multiCurrency(colTotals).join(' + ')],
       };
       case 'expenses': return {
-        heading: 'Yapılan Harcamalar',
-        columns: [{ label: 'Tarih' }, { label: 'Kategori' }, { label: 'Bölge' }, { label: 'Ödeme' }, { label: 'Açıklama' }, amountCol],
+        heading: 'Yapılan Harcamalar', compact: true,
+        columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Kategori', width: 72, clip: true }, { label: 'Bölge', width: 92, clip: true }, { label: 'Ödeme', width: 100, clip: true }, { label: 'Açıklama', width: 290, clip: true }, { ...amountCol, width: 100 }],
         rows: byDateDesc(pExpenses, e => e.date).map(e => [trD(e.date), e.category, e.region || '-', e.method, e.description || '-', money(e.amount, e.currency)]),
         foot: ['Toplam', `${pExpenses.length} kayıt`, '', '', '', multiCurrency(expTotals).join(' + ')],
       };
@@ -883,9 +883,9 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             pct(monthlyTotals.apprAmt, monthlyTotals.quoteAmt), tl(monthlyTotals.col), tl(monthlyTotals.exp)],
         },
         {
-          heading: 'Müşteri Performansı', note: 'Onaylanan tutara göre ilk 30 firma.', rank: true, rateCols: [6],
-          columns: [{ label: 'Firma' }, { label: 'Şehir' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' },
-            { label: 'Onay', align: 'right' }, { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }, { label: 'Tahsilat', align: 'right' }],
+          heading: 'Müşteri Performansı', note: 'Onaylanan tutara göre ilk 30 firma.', rank: true, rateCols: [6], compact: true,
+          columns: [{ label: 'Firma', width: 196, clip: true }, { label: 'Şehir', width: 76, clip: true }, { label: 'Teklif', align: 'right', width: 40 }, { label: 'Teklif Tutarı', align: 'right', width: 94 },
+            { label: 'Onay', align: 'right', width: 36 }, { label: 'Onay Tutarı', align: 'right', width: 94 }, { label: 'Satış Oranı', align: 'right', width: 62 }, { label: 'Tahsilat', align: 'right', width: 94 }],
           rows: [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt || b.totalAmt - a.totalAmt).slice(0, 30)
             .map(r => [r.name, r.city || '-', String(r.total), tl(r.totalAmt), String(r.approved), tl(r.approvedAmt), pct(r.approvedAmt, r.totalAmt), r.collected ? tl(r.collected) : '-']),
         },
@@ -896,8 +896,8 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           rows: cities.map(([name, g]) => [name, String(g.total), tl(g.totalAmt), String(g.approved), tl(g.approvedAmt), pct(g.approvedAmt, g.totalAmt)]),
         },
         {
-          heading: 'En Büyük Bekleyen Teklifler', note: 'Karar bekleyen ilk 15 teklif (tutara göre; dövizliler güncel kurla TL, KDV dahil).', rank: true,
-          columns: [{ label: 'Tarih' }, { label: 'Firma' }, { label: 'Teklif No' }, { label: 'Şehir' }, { label: 'Gün', align: 'right' }, { label: 'Neden' }, amountCol],
+          heading: 'En Büyük Bekleyen Teklifler', note: 'Karar bekleyen ilk 15 teklif (tutara göre; dövizliler güncel kurla TL, KDV dahil).', rank: true, compact: true,
+          columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 206, clip: true }, { label: 'Teklif No', width: 84, clip: true }, { label: 'Şehir', width: 76, clip: true }, { label: 'Gün', align: 'right', width: 36 }, { label: 'Neden', width: 100, clip: true }, { ...amountCol, width: 126 }],
           rows: pendingList.slice(0, 15).map(q => [trD(quoteDay(q)), q.customerName, q.quoteNumber || '-', q.city || '-',
             String(Math.max(0, Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS))), splitReason(q.lostReason).reason || '-', tl(qTry(q))]),
           foot: ['Toplam', `${stats.pending} bekleyen`, '', '', '', '', tl(stats.pendingAmt)],
