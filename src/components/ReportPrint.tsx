@@ -25,7 +25,7 @@ const TONE: Record<Tone, { c: string; bg: string }> = {
 export interface PrintSection {
   heading: string;
   note?: string;
-  columns: { label: string; align?: 'left' | 'right' }[];
+  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez) */ nowrap?: boolean }[];
   rows: string[][];
   foot?: string[];
   /** "%66,2" gibi oran sütunları renkli rozet olarak çizilir */
@@ -160,6 +160,7 @@ const CSS = `
 .rp-tb td{padding:5px 7px;border-top:1px solid #EEF2F7;font-size:10.3px;vertical-align:top}
 .rp-tb tbody tr:nth-child(even) td{background:#F7FAFD}
 .rp-tb .r{text-align:right;white-space:nowrap}
+.rp-tb .nw{white-space:nowrap}
 .rp-tb tfoot td{background:#EAF5FC;font-weight:800;border-top:2px solid #006DBB;color:#0B2343}
 .rp-tb .rk{width:22px;color:#5E7491;font-weight:700}
 .rp-pill{display:inline-block;min-width:44px;text-align:center;border-radius:20px;padding:1px 6px;font-weight:800;font-size:9.5px}
@@ -313,7 +314,7 @@ function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; 
   const cell = (c: string, i: number) => {
     const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
     const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : esc(c);
-    return `<td${right(i) ? ' class="r"' : ''}>${v}</td>`;
+    return `<td${right(i) ? ' class="r"' : sec.columns[i]?.nowrap ? ' class="nw"' : ''}>${v}</td>`;
   };
   const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
   const th = `<thead><tr>${sec.rank ? '<th class="rk">#</th>' : ''}${sec.columns.map((c, i) => `<th${right(i) ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
