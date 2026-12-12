@@ -1106,10 +1106,9 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
               <tr>
                 <SortHeader label="Firma" className="text-left" active={custSort.key === 'name'} dir={custSort.dir} onClick={() => sortCust('name', 'asc')} />
                 <SortHeader label="Şehir" className="text-left hidden xl:table-cell" active={custSort.key === 'city'} dir={custSort.dir} onClick={() => sortCust('city', 'asc')} />
-                <SortHeader label="Teklif" align="right" active={custSort.key === 'total'} dir={custSort.dir} onClick={() => sortCust('total', 'desc')} />
-                <SortHeader label="Teklif Tutarı" align="right" active={custSort.key === 'totalAmt'} dir={custSort.dir} onClick={() => sortCust('totalAmt', 'desc')} />
-                <SortHeader label="Onay" align="right" active={custSort.key === 'approved'} dir={custSort.dir} onClick={() => sortCust('approved', 'desc')} />
-                <SortHeader label="Onay Tutarı" align="right" active={custSort.key === 'approvedAmt'} dir={custSort.dir} onClick={() => sortCust('approvedAmt', 'desc')} />
+                {/* Adet ve tutar tek sütunda (tutar üstte, adet altında): tablo tablette sağa taşmasın */}
+                <SortHeader label="Teklif Tutarı" align="right" active={custSort.key === 'totalAmt' || custSort.key === 'total'} dir={custSort.dir} onClick={() => sortCust('totalAmt', 'desc')} />
+                <SortHeader label="Onay Tutarı" align="right" active={custSort.key === 'approvedAmt' || custSort.key === 'approved'} dir={custSort.dir} onClick={() => sortCust('approvedAmt', 'desc')} />
                 <SortHeader label="Satış Oranı" align="right" active={custSort.key === 'rate'} dir={custSort.dir} onClick={() => sortCust('rate', 'desc')} />
                 <SortHeader label="Tahsilat" align="right" active={custSort.key === 'collected'} dir={custSort.dir} onClick={() => sortCust('collected', 'desc')} />
               </tr>
@@ -1119,16 +1118,14 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
                 <tr key={r.name} className="hover:bg-[#F5F9FE]">
                   <td className="py-2 px-3 text-left max-w-[22rem]">{firmBtn(r.name, 'font-semibold text-[#0B2343] break-words')}<div className="xl:hidden text-xs font-normal text-slate-500">{r.city || '-'}</div></td>
                   <td className="hidden xl:table-cell py-2 px-3 text-left text-[#17365D]">{r.city || '-'}</td>
-                  <td className="py-2 px-3">{r.total}</td>
-                  <td className="py-2 px-3 whitespace-nowrap">{tl(r.totalAmt)}</td>
-                  <td className="py-2 px-3">{r.approved}</td>
-                  <td className="py-2 px-3 whitespace-nowrap font-semibold text-[#008F79]">{tl(r.approvedAmt)}</td>
+                  <td className="py-2 px-3 whitespace-nowrap">{tl(r.totalAmt)}<div className="text-xs font-normal text-slate-500">{r.total} teklif</div></td>
+                  <td className="py-2 px-3 whitespace-nowrap font-semibold text-[#008F79]">{tl(r.approvedAmt)}<div className="text-xs font-normal text-slate-500">{r.approved} onay</div></td>
                   <td className="py-2 px-3 font-bold text-[#0B2343]">{pct(r.approvedAmt, r.totalAmt)}</td>
                   <td className="py-2 px-3 whitespace-nowrap">{r.collected ? tl(r.collected) : '-'}</td>
                 </tr>
               ))}
               {custShown.length === 0 && (
-                <tr><td colSpan={8} className="py-8 text-center text-slate-500">{custQ ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'}</td></tr>
+                <tr><td colSpan={6} className="py-8 text-center text-slate-500">{custQ ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'}</td></tr>
               )}
             </tbody>
           </table>
