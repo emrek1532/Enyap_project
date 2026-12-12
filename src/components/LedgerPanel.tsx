@@ -5,6 +5,7 @@ import { Collection, Customer, Expense, Quote, UserRole } from '../types';
 import { CURRENCY_LABEL, Currency } from '../lib/money';
 import { findCustomer } from '../lib/customers';
 import { DecimalInput } from './DecimalInput';
+import { trMoney } from '../lib/num';
 import { DateInput } from './DateInput';
 import { CityInput, TextSuggest } from './TextSuggest';
 import { PrintDoc, useReportSender } from './ReportPrint';
@@ -16,6 +17,7 @@ const CEK_SENET = '__cek_senet';
 export const COLLECTION_METHODS = ['Çek', 'Nakit', 'Havale/EFT', 'Kredi Kartı', 'Senet', IADE];
 export { EXPENSE_METHODS, EXPENSE_CATEGORIES, BANKS } from '../lib/constants';
 import { EXPENSE_METHODS, EXPENSE_CATEGORIES, BANKS, IADE, notIade, companyExpenses } from '../lib/constants';
+import { PersonalPayment, addPersonalPayment, cancelPersonalPayment, fetchPersonalPayments } from '../lib/personalPayments';
 /** Vadesi olan tahsilat şekilleri */
 const HAS_DUE = ['Çek', 'Senet'];
 
@@ -234,14 +236,45 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   const filteredTotals = useMemo(() => sumByCurrency(isCollection
     ? (methodFilter === IADE ? filtered : notIade(filtered))
     : (scope === 'personal' ? filtered : companyExpenses(filtered as Expense[]))), [filtered, methodFilter, scope, isCollection]);
-  // Şahsi harcamalar: toplam, şirkete ödenen, kalan borç (tüm kayıtlardan; tarih/arama süzgeci "Şahsi" görünümünde uygulanır)
+  // Şahsi harcamalar (her zaman tümü, süzgeçten bağımsız): toplam, şirkete ödenen (Ödendi işaretli kayıtlar + girilen ödemeler), kalan borç
+  const [payments, setPayments] = useState<PersonalPayment[] | null>(null);
+  const [payErr, setPayErr] = useState('');
+  useEffect(() => {
+    if (isCollection) return;
+    let live = true;
+    fetchPersonalPayments().then(p => { if (live) setPayments(p); }, e => { if (live) { setPayments([]); setPayErr(e instanceof Error ? e.message : String(e)); } });
+    return () => { live = false; };
+  }, [isCollection]);
   const personalSum = useMemo(() => {
     if (isCollection) return null;
-    const list = (scope === 'personal' ? filtered : records).filter(r => (r as Expense).personal) as Expense[];
-    if (!list.length) return null;
-    const paid = list.filter(e => e.personalPaidAt), open = list.filter(e => !e.personalPaidAt);
-    return { count: list.length, total: sumByCurrency(list), paid: sumByCurrency(paid), open: sumByCurrency(open), openCount: open.length };
-  }, [isCollection, scope, filtered, records]);
+    const list = records.filter(r => (r as Expense).personal) as Expense[];
+    if (!list.length && !payments?.some(p => !p.cancelledAt)) return null;
+    const tl = (l: Expense[]) => l.filter(e => (e.currency || 'TRY') === 'TRY').reduce((t, e) => t + (e.amount || 0), 0);
+    const total = tl(list), marked = tl(list.filter(e => e.personalPaidAt));
+    const paidIn = (payments || []).filter(p => !p.cancelledAt).reduce((t, p) => t + p.amount, 0);
+    const open = Math.round((total - marked - paidIn) * 100) / 100;
+    return { count: list.length, markedCount: list.filter(e => e.personalPaidAt).length, total, marked, paidIn, paid: marked + paidIn, open,
+      payCount: (payments || []).filter(p => !p.cancelledAt).length, other: list.some(e => (e.currency || 'TRY') !== 'TRY') };
+  }, [isCollection, records, payments]);
+  const tl = (v: number) => `${trMoney(v)} TL`;
+  const [payForm, setPayForm] = useState({ date: todayStr, amount: 0, note: '' });
+  const [paySaving, setPaySaving] = useState(false);
+  const addPayment = async (ev: React.FormEvent) => {
+    ev.preventDefault();
+    if (!(payForm.amount > 0) || !payForm.date) { setPayErr('Tarih ve tutar girin.'); return; }
+    setPaySaving(true); setPayErr('');
+    try {
+      const p = await addPersonalPayment(payForm);
+      setPayments(l => [p, ...(l || [])].sort((x, y) => y.date.localeCompare(x.date) || y.createdAt.localeCompare(x.createdAt)));
+      setPayForm({ date: todayStr, amount: 0, note: '' });
+    } catch (e) { setPayErr(e instanceof Error ? e.message : String(e)); } finally { setPaySaving(false); }
+  };
+  const cancelPayment = async (p: PersonalPayment) => {
+    if (!confirm(`${fmtDate(p.date)} tarihli ${tl(p.amount)} ödeme iptal edilsin mi? (Kalan borca geri eklenir)`)) return;
+    try { await cancelPersonalPayment(p.id); setPayments(l => (l || []).map(x => (x.id === p.id ? { ...x, cancelledAt: new Date().toISOString() } : x))); }
+    catch (e) { setPayErr(e instanceof Error ? e.message : String(e)); }
+  };
+  const [showCancelled, setShowCancelled] = useState(false);
   // PDF'e şahsi harcama girmez
   const printable = useMemo(() => (isCollection ? filtered : companyExpenses(filtered as Expense[])), [filtered, isCollection]);
   const markPaid = (e: Expense) => {
@@ -258,7 +291,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       {e.personalPaidAt ? `Ödendi · ${fmtDate(e.personalPaidAt).slice(0, 5)}` : 'Ödendi işaretle'}
     </button>
   ) : null;
-  const hasFilters = dueView || scope === 'personal' || !!(search || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
+  const hasFilters = dueView || !!(search || dateFrom || dateTo || methodFilter !== 'all' || categoryFilter !== 'all' || regionFilter !== 'all' || currencyFilter !== 'all' || dueFilter !== 'all');
   // Hızlı tarih aralığı (ör. seyahat dönüşü muhasebeye gönderilecek harcamalar)
   const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
   const setRange = (from: string, to: string) => { setDateFrom(from); setDateTo(to); setLimit(dueView ? 200 : LIST_PAGE); };
@@ -571,6 +604,16 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           ))}
         </div>
       )}
+      {!isCollection && (
+        <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-sm">
+          {([['company', 'Şirket'], ['personal', 'Şahsi']] as const).map(([v, label]) => (
+            <button key={v} type="button" onClick={() => { setScope(v); setLimit(LIST_PAGE); }}
+              className={`h-9 px-4 rounded-xl text-sm font-bold whitespace-nowrap ${scope === v ? (v === 'personal' ? 'bg-amber-600 text-white' : 'bg-[#0b2a4c] text-white') : 'text-slate-600 hover:text-slate-900'}`}>
+              {label}<span className="hidden sm:inline">{v === 'company' ? ' harcamaları' : ' harcamalar'}</span>{v === 'personal' && personalSum && personalSum.open > 0.009 && <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full ${scope === v ? 'bg-white/20' : 'bg-amber-100 text-amber-800'}`}>{trMoney(personalSum.open)}</span>}
+            </button>
+          ))}
+        </div>
+      )}
       {dueView && (
         <div className={`${listCard} p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3`}>
           <div className="flex items-center gap-1.5 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-40">
@@ -587,9 +630,79 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           </div>
         </div>
       )}
+      {/* Şahsi harcamalar: toplam, şirkete ödenen, kalan borç + ödeme girişi */}
+      {scope === 'personal' && !isCollection && (
+        <div className={`${listCard} p-3 sm:p-4 space-y-3`}>
+          <div className="grid grid-cols-3 gap-2 sm:gap-3">
+            <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 sm:p-3 min-w-0">
+              <div className="text-[11px] font-bold text-slate-500 uppercase">Şahsi toplam</div>
+              <div className="font-black text-slate-900 tabular-nums text-sm sm:text-lg break-words">{tl(personalSum?.total || 0)}</div>
+              <div className="text-[11px] text-slate-500">{personalSum?.count || 0} harcama</div>
+            </div>
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 sm:p-3 min-w-0">
+              <div className="text-[11px] font-bold text-emerald-700 uppercase">Şirkete ödenen</div>
+              <div className="font-black text-emerald-800 tabular-nums text-sm sm:text-lg break-words">{tl(personalSum?.paid || 0)}</div>
+              <div className="text-[11px] text-emerald-700">{[personalSum?.markedCount ? `${personalSum.markedCount} kayıt ödendi` : '', personalSum?.payCount ? `${personalSum.payCount} ödeme` : ''].filter(Boolean).join(' + ') || '—'}</div>
+            </div>
+            <div className={`rounded-xl border p-2.5 sm:p-3 min-w-0 ${(personalSum?.open || 0) < 0 ? 'bg-sky-50 border-sky-200' : 'bg-amber-50 border-amber-200'}`}>
+              <div className={`text-[11px] font-bold uppercase ${(personalSum?.open || 0) < 0 ? 'text-sky-800' : 'text-amber-800'}`}>{(personalSum?.open || 0) < 0 ? 'Fazla ödeme' : 'Kalan borç'}</div>
+              <div className={`font-black tabular-nums text-sm sm:text-lg break-words ${(personalSum?.open || 0) < 0 ? 'text-sky-900' : 'text-amber-900'}`}>{tl(Math.abs(personalSum?.open || 0))}</div>
+              <div className="text-[11px] text-amber-800">{payments === null ? 'ödemeler yükleniyor…' : 'şirkete'}</div>
+            </div>
+          </div>
+          {personalSum?.other && <p className="text-[11px] text-slate-500">Döviz şahsi harcamalar bu toplamlara girmez (yalnız TL).</p>}
+
+          {canNew !== false && (
+            <form onSubmit={addPayment} className="rounded-xl border border-slate-200 p-3 grid grid-cols-2 sm:flex sm:items-end gap-2">
+              <div className="col-span-2 sm:col-span-1 sm:w-auto text-sm font-black text-[#173F73] sm:self-center sm:mr-1">Şirkete ödeme gir</div>
+              <label className="block sm:w-40"><span className="block text-[11px] font-bold text-slate-600 mb-1">Tarih</span>
+                <DateInput value={payForm.date} onChange={v => setPayForm(f => ({ ...f, date: v }))} className={`${ctrl} w-full h-10`} /></label>
+              <label className="block sm:w-40"><span className="block text-[11px] font-bold text-slate-600 mb-1">Tutar (TL)</span>
+                <DecimalInput placeholder="0,00" value={payForm.amount || 0} onValueChange={v => setPayForm(f => ({ ...f, amount: v }))} className={`${ctrl} w-full h-10 tabular-nums text-right`} /></label>
+              <label className="block col-span-2 sm:flex-1 min-w-0"><span className="block text-[11px] font-bold text-slate-600 mb-1">Not</span>
+                <input value={payForm.note} onChange={e => setPayForm(f => ({ ...f, note: e.target.value }))} placeholder="Örn: havale, maaştan kesinti" className={`${ctrl} w-full h-10`} /></label>
+              <button type="submit" disabled={paySaving} className="col-span-2 sm:col-span-1 h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
+                {paySaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Ödeme ekle
+              </button>
+            </form>
+          )}
+          {payErr && <p className="text-xs font-bold text-red-600">{payErr}</p>}
+
+          {!!payments?.length && (
+            <div>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="text-xs font-bold text-slate-600 uppercase">Ödemeler</div>
+                {payments.some(p => p.cancelledAt) && (
+                  <label className="inline-flex items-center gap-1.5 text-xs text-slate-500"><input type="checkbox" checked={showCancelled} onChange={e => setShowCancelled(e.target.checked)} /> İptalleri göster</label>
+                )}
+              </div>
+              <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
+                {payments.filter(p => showCancelled || !p.cancelledAt).map(p => (
+                  <div key={p.id} className={`flex items-center gap-3 px-3 py-2 text-sm ${p.cancelledAt ? 'bg-slate-50 text-slate-400 line-through' : ''}`}>
+                    <span className="tabular-nums font-semibold text-[#173F73] w-24 shrink-0">{fmtDate(p.date)}</span>
+                    <span className="flex-1 min-w-0 text-slate-600 break-words">{p.note || '—'}{p.by ? <span className="text-slate-400"> · {p.by}</span> : null}</span>
+                    <b className="tabular-nums text-emerald-700 whitespace-nowrap">{tl(p.amount)}</b>
+                    {!p.cancelledAt && canNew !== false && (
+                      <button type="button" onClick={() => cancelPayment(p)} title="Ödemeyi iptal et" className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50"><X className="w-4 h-4" /></button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+      {scope === 'company' && personalSum && personalSum.open > 0.009 && (
+        <button type="button" onClick={() => { setScope('personal'); setLimit(LIST_PAGE); }}
+          className="w-full sm:w-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 hover:bg-amber-100 text-left">
+          <span className="font-bold whitespace-nowrap">Şahsi harcama borcu:</span> <b className="tabular-nums whitespace-nowrap">{tl(personalSum.open)}</b>
+          <span className="text-amber-800 whitespace-nowrap">· göster ›</span>
+        </button>
+      )}
+
       {/* Filtreler */}
       <FilterBar className={`${listCard} p-3 sm:p-4 flex flex-col gap-3`}
-        active={(scope === 'personal' ? 1 : 0) + (methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
+        active={(methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
         search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
         <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 sm:[&>select]:flex-1 [&>select]:h-10 [&>select]:rounded-xl">
           {isCollection && !dueView && (
@@ -604,12 +717,6 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
               <option value="all">Tüm Vadeler</option>
               <option value="upcoming">Vadesi Gelmemiş</option>
               <option value="past">Vadesi Geçmiş</option>
-            </select>
-          )}
-          {!isCollection && (
-            <select value={scope} onChange={e => changed(setScope)(e.target.value as typeof scope)} className={ctrl} aria-label="Şirket / Şahsi">
-              <option value="company">Şirket</option>
-              <option value="personal">Şahsi</option>
             </select>
           )}
           {!dueView && <select value={sortMode} onChange={e => setSortMode(e.target.value as 'added' | 'date')} className={ctrl} aria-label="Sıralama">
@@ -644,33 +751,6 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           )}
         </div>
       </FilterBar>
-
-      {/* Şahsi harcamalar: toplam, şirkete ödenen, kalan borç */}
-      {personalSum && (scope === 'personal' ? (
-        <div className={`${listCard} p-3 sm:p-4 grid grid-cols-3 gap-2 sm:gap-3`}>
-          <div className="rounded-xl bg-slate-50 border border-slate-200 p-2.5 sm:p-3 min-w-0">
-            <div className="text-[11px] font-bold text-slate-500 uppercase">Şahsi toplam</div>
-            <div className="font-black text-slate-900 tabular-nums text-sm sm:text-lg break-words">{totalsText(personalSum.total)}</div>
-            <div className="text-[11px] text-slate-500">{personalSum.count} kayıt</div>
-          </div>
-          <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 sm:p-3 min-w-0">
-            <div className="text-[11px] font-bold text-emerald-700 uppercase">Şirkete ödenen</div>
-            <div className="font-black text-emerald-800 tabular-nums text-sm sm:text-lg break-words">{totalsText(personalSum.paid)}</div>
-            <div className="text-[11px] text-emerald-700">{personalSum.count - personalSum.openCount} kayıt</div>
-          </div>
-          <div className="rounded-xl bg-amber-50 border border-amber-200 p-2.5 sm:p-3 min-w-0">
-            <div className="text-[11px] font-bold text-amber-800 uppercase">Kalan borç</div>
-            <div className="font-black text-amber-900 tabular-nums text-sm sm:text-lg break-words">{totalsText(personalSum.open)}</div>
-            <div className="text-[11px] text-amber-800">{personalSum.openCount} kayıt ödenmedi</div>
-          </div>
-        </div>
-      ) : personalSum.openCount > 0 && (
-        <button type="button" onClick={() => changed(setScope)('personal')}
-          className="w-full sm:w-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 hover:bg-amber-100 text-left">
-          <span className="font-bold whitespace-nowrap">Şahsi harcama borcu:</span> <b className="tabular-nums whitespace-nowrap">{totalsText(personalSum.open)}</b>
-          <span className="text-amber-800 whitespace-nowrap">· {personalSum.openCount} kayıt · göster ›</span>
-        </button>
-      ))}
 
       {/* Liste üstü: listedeki kayıtların toplamı ve birleştirme seçeneği */}
       <div className="flex flex-wrap items-center justify-between gap-2 px-1">
