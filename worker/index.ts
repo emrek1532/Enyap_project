@@ -1,14 +1,14 @@
 /**
  * Enyap Worker: statik siteyi sunar, /api/* isteklerini burada karşılar.
  * POST /api/ai/voice — kaydedilen sesi Whisper ile yazıya çevirir, sonra yapılandırılmış taslağa çevirir.
- * POST /api/inbox/quote-pdf — iPhone/iPad Kestirmeler'den teklif PDF'i (kişiye özel anahtarla); teklif olarak kaydeder.
+ * POST /api/inbox/quote-pdf — iPhone/iPad Kestirmeler'den teklif PDF'i (kişiye özel anahtarla); teklif olarak kaydeder (PDF saklanmaz).
  * POST /api/ai/request — müşteri talebini (el yazısı fotoğrafı ya da yazı) ürün satırlarına ayırır.
  * Anlama: ANTHROPIC_API_KEY tanımlıysa Claude, değilse Cloudflare Workers AI (ücretsiz kota) kullanılır.
  * Anahtarlar tarayıcıya hiç gitmez.
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { getDocumentProxy } from 'unpdf';
-import { PdfQuote, aiRowsToItems, fixGlyphs, inboxFileName, layoutLines, parseQuoteLines, quoteTotals, reviewReasons, titleTr } from '../src/lib/pdfParse';
+import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, quoteTotals, reviewReasons, titleTr } from '../src/lib/pdfParse';
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
@@ -803,22 +803,9 @@ async function handleInboxPdf(req: Request, env: Env): Promise<Response> {
   }
   if (r?.status !== 'created') return text('❌ Beklenmeyen cevap, teklif kaydedilmedi.', 502);
 
-  // PDF'i teklife bağlı talebe ekle (tek kullanımlık izinle); ek adı "Firma TeklifNo GG-AA-YYYY.pdf"
-  const fileTitle = inboxFileName(String(r.customer || q.customerName || ''), String(r.quote_number || ''), q.date);
-  let attached = false;
-  try {
-    const up = await fetch(`${env.SUPABASE_URL || SUPABASE_URL}/storage/v1/object/requests/${String(r.upload_path).split('/').map(encodeURIComponent).join('/')}`, {
-      method: 'POST',
-      headers: { apikey: env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_KEY, 'content-type': 'application/pdf', 'x-upsert': 'false' },
-      body: new Blob([file.bytes as BlobPart], { type: "application/pdf" }),
-    });
-    if (up.ok) attached = await rpc(env, 'inbox_attach_pdf', { p_token: token, p_path: r.upload_path, p_name: fileTitle, p_size: file.bytes.length }) === true;
-  } catch { attached = false; }
-
   const reasons: string[] = Array.isArray(r.reasons) ? r.reasons : [];
   let msg = `✅ Kaydedildi: ${r.customer} · ${r.quote_number} · ${money(r.total, r.currency)} (KDV dahil)`;
   if (r.review) msg += `\n⚠️ Kontrol bekliyor: ${reasons.join('; ')}`;
-  if (!attached) msg += '\n📎 PDF teklife eklenemedi.';
   return text(msg, 200);
 }
 
