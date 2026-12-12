@@ -54,6 +54,12 @@ const today = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
 const fmtDate = (s?: string) => (s ? s.split('-').reverse().join('.') : '-');
+// Vade aralığı kısa: aynı yılsa ilkinde yıl yazılmaz (06.02 – 10.02.2027)
+const dueRange = (a: string, b: string) => {
+  if (a === b) return fmtDate(a);
+  const fa = fmtDate(a);
+  return `${a.slice(0, 4) === b.slice(0, 4) ? fa.slice(0, 5) : fa} – ${fmtDate(b)}`;
+};
 const nf2 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const money = (v: number, c: Currency) => `${nf2.format(v)} ${CURRENCY_LABEL[c]}`;
 const fold = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
@@ -430,9 +436,10 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                     {c ? (
                       <td className="py-2.5 px-3">
                         <div className="text-slate-800 whitespace-nowrap">{c.method || '-'}</div>
-                        {(c.bankName || c.checkNo) && (
+                        {c.bankName && <div className="text-xs text-slate-500">{c.bankName}</div>}
+                        {(c.bankBranch || c.checkNo) && (
                           <div className="text-xs text-slate-500">
-                            {[c.bankName, c.bankBranch].filter(Boolean).join(' · ')}{c.checkNo ? ` · No ${c.checkNo}` : ''}
+                            {[c.bankBranch, c.checkNo ? `No ${c.checkNo}` : ''].filter(Boolean).join(' · ')}
                           </div>
                         )}
                       </td>
@@ -456,7 +463,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                       {receiptBtn(r, 'mt-1 px-2.5 h-8 inline-flex items-center justify-center rounded-lg')}
                     </td>
                     <td className="py-2.5 px-3">
-                      <div className="flex flex-col xl:flex-row items-end xl:items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1">
                         <button onClick={() => setEditing(r)} title="Düzenle" className="w-9 h-8 inline-flex items-center justify-center rounded-lg bg-brand-50 text-brand-600 hover:bg-brand-100">
                           <Pencil className="w-4 h-4" />
                         </button>
@@ -503,7 +510,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             <div className="xl:hidden text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</div>
           </td>
           <td className="py-2.5 px-3 whitespace-nowrap text-slate-800">{methods || '-'}</td>
-          <td className="py-2.5 px-3 text-xs text-slate-600 tabular-nums">{dues.length ? <><span className="whitespace-nowrap">{fmtDate(dues[0])}{dues.length > 1 ? ' –' : ''}</span>{dues.length > 1 && <> <span className="whitespace-nowrap">{fmtDate(dues[dues.length - 1])}</span></>}</> : '-'}</td>
+          <td className="py-2.5 px-3 text-xs text-slate-600 tabular-nums">{dues.length ? <span className="whitespace-nowrap">{dueRange(dues[0], dues[dues.length - 1])}</span> : '-'}</td>
           <td className="hidden xl:table-cell py-2.5 px-3 text-xs font-bold text-brand-700">{g.items.length} parça {open ? '▲' : '▼'}</td>
           <td className="py-2.5 px-3 text-right whitespace-nowrap">
             <div className="font-black text-slate-900 tabular-nums">{money(total, first.currency)}</div>
@@ -548,7 +555,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       <FilterBar className={`${listCard} p-3 sm:p-4 flex flex-col gap-3`}
         active={(methodFilter !== 'all' ? 1 : 0) + (dueFilter !== 'all' ? 1 : 0) + (currencyFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
         search={<><SearchBox value={search} onChange={v => changed(setSearch)(v)} placeholder={isCollection ? 'Müşteri, banka, çek no ara...' : 'Kategori, şehir, açıklama ara...'} className="flex-1" />{canNew && <NewButton label={`Yeni ${t.one}`} onClick={() => openNew()} />}</>}>
-        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 [&>select]:h-10 [&>select]:rounded-xl">
+        <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 sm:flex-wrap [&>select]:w-full sm:[&>select]:w-auto [&>select]:min-w-0 sm:[&>select]:flex-1 [&>select]:h-10 [&>select]:rounded-xl">
           {isCollection && !dueView && (
             <select value={methodFilter} onChange={e => changed(setMethodFilter)(e.target.value)} className={ctrl}>
               <option value="all">Tüm Ödeme Şekilleri</option>
@@ -574,7 +581,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             </select>
           )}
           {!dueView && <>
-            <div className="col-span-2 flex items-center gap-1 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-40">
+            <div className="hidden sm:block basis-full h-0" />
+            <div className="col-span-2 flex items-center gap-1 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-36">
               <DateInput value={dateFrom} onChange={v => changed(setDateFrom)(v)} className={`${ctrl} w-full`} />
               <span>-</span>
               <DateInput value={dateTo} onChange={v => changed(setDateTo)(v)} className={`${ctrl} w-full`} />
@@ -589,12 +597,6 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             <input value={spender} onChange={e => setSpender(e.target.value)} placeholder="Harcamayı yapan (PDF'te yazar)"
               title="PDF'te 'Harcamayı Yapan' olarak yazılır" className={ctrl} />
           )}
-          <button type="button" onClick={() => report.open(printDoc)} disabled={!filtered.length || report.busy}
-            title="Listelenen kayıtların PDF'ini gör, sonra gönder / indir"
-            className="h-10 flex items-center justify-center gap-1.5 px-4 rounded-xl border border-brand-200 bg-white text-brand-700 text-xs sm:text-sm font-bold hover:bg-brand-50 disabled:opacity-40">
-            {report.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {report.busy ? 'Hazırlanıyor…' : `PDF Gönder (${filtered.length})`}
-          </button>
-          {report.msg && <p className="w-full text-xs text-slate-600">{report.msg}</p>}
           {hasFilters && (
             <button onClick={resetFilters} className="px-2 py-2 rounded-lg border border-slate-200 sm:border-0 text-xs font-bold text-slate-500 hover:text-slate-800 sm:underline">Filtreleri temizle</button>
           )}
@@ -602,19 +604,27 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       </FilterBar>
 
       {/* Liste üstü: listedeki kayıtların toplamı ve birleştirme seçeneği */}
-      <div className="flex flex-wrap items-center justify-between gap-2 px-1 empty:hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 px-1">
         {hasFilters && (
           <div className="text-sm text-slate-600">
             Filtrelenen: <b className="text-slate-900 tabular-nums">{totalsText(filteredTotals)}</b>
             <span className="text-slate-500"> · {filtered.length} kayıt</span>
           </div>
         )}
-        {isCollection && !dueView && (
-          <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
-            <input type="checkbox" checked={merge} onChange={toggleMerge} />
-            Aynı gün aynı firmayı birleştir
-          </label>
-        )}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-3">
+          {isCollection && !dueView && (
+            <label className="inline-flex items-center gap-2 text-xs font-semibold text-slate-600">
+              <input type="checkbox" checked={merge} onChange={toggleMerge} />
+              Aynı gün aynı firmayı birleştir
+            </label>
+          )}
+              <button type="button" onClick={() => report.open(printDoc)} disabled={!filtered.length || report.busy}
+                title="Listelenen kayıtların PDF'ini gör, sonra gönder / indir"
+                className="h-9 flex items-center justify-center gap-1.5 px-4 rounded-xl border border-brand-200 bg-white text-brand-700 text-xs sm:text-sm font-bold hover:bg-brand-50 disabled:opacity-40">
+                {report.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {report.busy ? 'Hazırlanıyor…' : `PDF Gönder (${filtered.length})`}
+              </button>
+              {report.msg && <p className="w-full text-xs text-slate-600">{report.msg}</p>}
+        </div>
       </div>
 
       {/* Çek vade takvimi: her vade günü bir başlık, altında o gün ödemesi olan firmalar */}
