@@ -883,11 +883,11 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             pct(monthlyTotals.apprAmt, monthlyTotals.quoteAmt), tl(monthlyTotals.col), tl(monthlyTotals.exp)],
         },
         {
-          heading: 'Müşteri Performansı', note: 'Onaylanan tutara göre ilk 30 firma.', rank: true, rateCols: [6], compact: true,
-          columns: [{ label: 'Firma', width: 196, clip: true }, { label: 'Şehir', width: 76, clip: true }, { label: 'Teklif', align: 'right', width: 40 }, { label: 'Teklif Tutarı', align: 'right', width: 94 },
+          heading: 'Müşteri Performansı', note: 'Onaylanan tutara göre ilk 30 firma.', rank: true, rateCols: [5], compact: true,
+          columns: [{ label: 'Firma', width: 290, clip: true }, { label: 'Şehir', width: 76, clip: true }, { label: 'Teklif', align: 'right', width: 40 },
             { label: 'Onay', align: 'right', width: 36 }, { label: 'Onay Tutarı', align: 'right', width: 94 }, { label: 'Satış Oranı', align: 'right', width: 62 }, { label: 'Tahsilat', align: 'right', width: 94 }],
           rows: [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt || b.totalAmt - a.totalAmt).slice(0, 30)
-            .map(r => [r.name, r.city || '-', String(r.total), tl(r.totalAmt), String(r.approved), tl(r.approvedAmt), pct(r.approvedAmt, r.totalAmt), r.collected ? tl(r.collected) : '-']),
+            .map(r => [r.name, r.city || '-', String(r.total), String(r.approved), tl(r.approvedAmt), pct(r.approvedAmt, r.totalAmt), r.collected ? tl(r.collected) : '-']),
         },
         {
           heading: 'Şehir Performansı', rank: true, rateCols: [5],
