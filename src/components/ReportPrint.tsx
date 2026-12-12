@@ -25,7 +25,7 @@ const TONE: Record<Tone, { c: string; bg: string }> = {
 export interface PrintSection {
   heading: string;
   note?: string;
-  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez); 64 karakterden uzun yazı sayfaya sığmadığı için yine bölünür */ nowrap?: boolean }[];
+  columns: { label: string; align?: 'left' | 'right'; /** Hücre tek satır (alt satıra düşmez); 64 karakterden uzun yazı kelime sonunda kesilir (…) */ nowrap?: boolean }[];
   rows: string[][];
   foot?: string[];
   /** "%66,2" gibi oran sütunları renkli rozet olarak çizilir */
@@ -316,9 +316,11 @@ const runHtml = (doc: PrintDoc) => `<div class="rp-run"><img src="/teklif-logo.j
 function tableHtml(sec: PrintSection, rows: string[][], opts: { title: boolean; foot: boolean; offset: number }): string {
   const right = (i: number) => sec.columns[i]?.align === 'right';
   const cell = (c: string, i: number) => {
+    // Tek satır sütunda sayfaya sığmayan uzun yazı (ör. 120 harflik ünvan) kelime sonunda kesilip "…" eklenir
+    if (sec.columns[i]?.nowrap && c.length > 64) { const cut = c.slice(0, 63); c = `${cut.slice(0, cut.lastIndexOf(' ') > 40 ? cut.lastIndexOf(' ') : 63).replace(/[\s.,·]+$/, '')}…`; }
     const t = sec.rateCols?.includes(i) ? rateTone(c) : null;
     const v = t ? `<span class="rp-pill" style="background:${TONE[t].bg};color:${TONE[t].c}">${esc(c)}</span>` : esc(c);
-    return `<td${right(i) ? ' class="r"' : sec.columns[i]?.nowrap && c.length <= 64 ? ' class="nw"' : ''}>${v}</td>`;
+    return `<td${right(i) ? ' class="r"' : sec.columns[i]?.nowrap ? ' class="nw"' : ''}>${v}</td>`;
   };
   const head = opts.title ? `<div class="rp-sh"><h2>${esc(sec.heading)}</h2>${sec.note ? `<p>${esc(sec.note)}</p>` : ''}</div>` : '';
   const th = `<thead><tr>${sec.rank ? '<th class="rk">#</th>' : ''}${sec.columns.map((c, i) => `<th${right(i) ? ' class="r"' : ''}>${esc(c.label)}</th>`).join('')}</tr></thead>`;
