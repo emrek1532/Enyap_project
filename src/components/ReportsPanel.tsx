@@ -188,8 +188,8 @@ const ColumnChart: React.FC<{ title: string; subtitle: string; months: string[];
 
 // ---------- Telefon için tablo yerine kart listesi ----------
 interface MobileRow { key: string; title: React.ReactNode; aside?: React.ReactNode; fields: [string, React.ReactNode][] }
-const MobileList: React.FC<{ rows: MobileRow[]; empty?: string }> = ({ rows, empty = 'Bu dönemde veri yok.' }) => useWide('md') ? null : (
-  <div className="md:hidden divide-y divide-slate-100 border-t border-slate-200">
+const MobileList: React.FC<{ rows: MobileRow[]; empty?: string; upTo?: 'md' | 'lg' }> = ({ rows, empty = 'Bu dönemde veri yok.', upTo = 'md' }) => useWide(upTo) ? null : (
+  <div className={`${upTo === 'lg' ? 'lg:hidden' : 'md:hidden'} divide-y divide-slate-100 border-t border-slate-200`}>
     {rows.length === 0 && <p className="py-6 text-center text-xs text-slate-500">{empty}</p>}
     {rows.map(r => (
       <div key={r.key} className="p-3">
@@ -1063,7 +1063,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
       </div>
 
       {/* Satış performansı: 4 kart, ilk 5 + tümünü gör */}
-      <div className="grid gap-3 lg:gap-4 md:grid-cols-2 2xl:grid-cols-4">
+      <div className="grid gap-3 lg:gap-4 lg:grid-cols-2 2xl:grid-cols-4">
         <HBars icon={ShoppingCart} title="En Çok Satan Ürünler · Tutar" subtitle="Onaylanan tekliflerin kalemleri, KDV dahil TL" color={C_APPROVED} rows={productStats.products} teal />
         <HBars icon={Package} title="En Çok Satan Ürünler · Adet" subtitle="Onaylanan tekliflerin kalemleri, satılan miktar" color={C_QUOTE}
           rows={productStats.byQty} fmt={v => v.toLocaleString('tr-TR')} />
@@ -1076,14 +1076,14 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         <div className="p-4 pb-3 flex flex-wrap items-start gap-3">
           <div className="flex-1 min-w-[12rem]">
             <CardHead icon={Users} title="Müşteri Performansı"
-              subtitle={<><span className="hidden md:inline">Sütun başlığına tıklayarak sıralayın · </span>{custQ ? `${custShown.length} / ` : ''}{customerRows.length} firma{onOpenCustomer ? ' · firmaya dokununca cari kartı' : ''}</>} />
+              subtitle={<><span className="hidden lg:inline">Sütun başlığına tıklayarak sıralayın · </span>{custQ ? `${custShown.length} / ` : ''}{customerRows.length} firma{onOpenCustomer ? ' · firmaya dokununca cari kartı' : ''}</>} />
           </div>
           <label className="relative w-full sm:w-64">
             <Search className="w-4 h-4 text-[#5E7491] absolute left-3 top-1/2 -translate-y-1/2" />
             <input value={custQ} onChange={e => setCustQ(e.target.value)} placeholder="Firma veya şehir ara…" aria-label="Firma ara"
               className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#E2EAF3] bg-[#F8FBFE] text-sm text-[#17365D] placeholder:text-[#5E7491] focus:outline-none focus:border-[#006DBB] focus:bg-white" />
           </label>
-          <MobileSortSelect always className="w-full md:hidden" sort={custSort} onChange={setCustSort} options={[
+          <MobileSortSelect always className="w-full lg:hidden" sort={custSort} onChange={setCustSort} options={[
             { key: 'approvedAmt', dir: 'desc', label: 'Onay tutarı: yüksek' },
             { key: 'totalAmt', dir: 'desc', label: 'Teklif tutarı: yüksek' },
             { key: 'rate', dir: 'desc', label: 'Satış oranı: yüksek' },
@@ -1093,14 +1093,14 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             { key: 'name', dir: 'asc', label: 'Firma: A → Z' },
           ]} />
         </div>
-        <MobileList empty={custQ ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'} rows={custPageRows.map(r => ({
+        <MobileList upTo="lg" empty={custQ ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'} rows={custPageRows.map(r => ({
           key: r.name, title: <>{firmBtn(r.name, 'font-bold text-[#0B2343] break-words')}<span className="block text-[11px] font-normal text-slate-500">{r.city || '-'}</span></>, aside: pct(r.approvedAmt, r.totalAmt),
           fields: [
             ['Teklif', `${r.total} · ${tl(r.totalAmt)}`], ['Onay', `${r.approved} · ${tl(r.approvedAmt)}`],
             ['Tahsilat', r.collected ? tl(r.collected) : '-'],
           ] as [string, React.ReactNode][],
         }))} />
-        <WideOnly from="md"><div className="overflow-x-auto hidden md:block">
+        <WideOnly from="lg"><div className="overflow-x-auto hidden lg:block">
           <table className="w-full text-right text-[13px] xl:text-sm tabular-nums">
             <thead className={`${theadCls} text-[12px] font-bold`}>
               <tr>

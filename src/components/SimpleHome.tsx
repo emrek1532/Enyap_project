@@ -344,8 +344,8 @@ export const SimpleHome: React.FC<{
           <div className={`grid gap-2 sm:gap-3 ${quick.length >= 4 ? 'grid-cols-4' : quick.length === 3 ? 'grid-cols-3' : 'grid-cols-2'}`}>
             {quick.map(x => (
               <button key={x.key} onClick={x.on}
-                className={`min-w-0 rounded-2xl sm:rounded-3xl bg-gradient-to-br ${x.tone} border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2 sm:py-4 md:py-3 flex flex-col md:flex-row items-center justify-center gap-1.5 sm:gap-2 md:gap-3 transition hover:-translate-y-0.5 active:scale-[0.97]`}>
-                <span className={`w-9 h-9 sm:w-12 sm:h-12 md:w-11 md:h-11 rounded-xl sm:rounded-2xl ${x.ring} flex items-center justify-center shrink-0 shadow-sm`}><x.icon className="w-5 h-5 sm:w-5.5 sm:h-5.5" /></span>
+                className={`min-w-0 rounded-2xl sm:rounded-3xl bg-gradient-to-br ${x.tone} border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2 sm:py-4 xl:py-3 flex flex-col xl:flex-row items-center justify-center gap-1.5 sm:gap-2 xl:gap-3 transition hover:-translate-y-0.5 active:scale-[0.97]`}>
+                <span className={`w-9 h-9 sm:w-12 sm:h-12 xl:w-11 xl:h-11 rounded-xl sm:rounded-2xl ${x.ring} flex items-center justify-center shrink-0 shadow-sm`}><x.icon className="w-5 h-5 sm:w-5.5 sm:h-5.5" /></span>
                 <span className="max-w-full truncate text-xs sm:text-sm font-black text-[#173F73] text-center leading-tight">{x.label}</span>
               </button>
             ))}
@@ -660,10 +660,10 @@ const PurchaseCard: React.FC<{ className?: string; orders: PurchaseOrder[]; meId
     .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || '')).slice(0, 5);
   const tiles: [keyof typeof n | 'all', string, number][] = [['late', 'Gecikti', n.late], ['today', 'Bugün', n.today], ['week', 'Bu hafta', n.week], ['all', 'Yolda', open.length]];
   return (
-    <section className={`${className} bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)] min-w-0 overflow-hidden`}>
+    <section className={`${className} @container bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)] min-w-0 overflow-hidden`}>
       <header className="px-4 sm:px-5 pt-4 pb-2 flex items-center gap-2.5">
         <span className="w-8 h-8 rounded-xl flex items-center justify-center shrink-0 bg-[#F1F6FC] text-[#006DBB]"><Truck className="w-4.5 h-4.5" /></span>
-        <h2 className="flex-1 min-w-0 truncate text-[15px] font-black text-[#173F73]">Satın Alma · Terminler</h2>
+        <h2 className="flex-1 min-w-0 text-[15px] leading-tight font-black text-[#173F73]">Satın Alma · Terminler</h2>
         <SeeAll onClick={onAll} />
       </header>
       <div className="grid grid-cols-4 gap-2 px-4 sm:px-5 pb-2">
@@ -684,16 +684,18 @@ const PurchaseCard: React.FC<{ className?: string; orders: PurchaseOrder[]; meId
             return (
               <li key={o.id}>
                 <button onClick={() => onOpen(o.id)} className="w-full flex items-center gap-3 px-2 py-2 text-left rounded-xl hover:bg-[#F1F6FC]">
-                  <span className={`shrink-0 w-[86px] text-center text-[11px] font-black px-1.5 py-1 rounded-md ${PO_TONE[laneOf(o, today)].chip}`}>{poLeft(d)}</span>
+                  <span className={`hidden @sm:block shrink-0 w-[86px] text-center text-[11px] font-black px-1.5 py-1 rounded-md ${PO_TONE[laneOf(o, today)].chip}`}>{poLeft(d)}</span>
                   <span className="flex-1 min-w-0">
-                    <span className="flex items-center gap-1.5 min-w-0">
+                    {/* Dar kartta (tablet yatay sağ sütun) durum yazının üstüne iner, firma adı tam genişlik kalır */}
+                    <span className={`@sm:hidden inline-block mb-0.5 text-[10px] font-black px-1.5 py-0.5 rounded ${PO_TONE[laneOf(o, today)].chip}`}>{poLeft(d)}</span>
+                    <span className="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
                       <span className="text-[13px] font-semibold text-[#17365D] break-words leading-snug">{o.supplierName}</span>
                       {o.shipDirect && <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded bg-violet-50 text-violet-700">Direkt</span>}
                       {mine && <span className="shrink-0 text-[10px] font-black px-1.5 py-0.5 rounded bg-[#E6F7F4] text-[#008F79]">Sende</span>}
                     </span>
                     <span className="block text-[11px] text-[#5E7491] break-words leading-snug">{o.customerName ? `→ ${o.customerName}` : 'Stok'}{qty ? ` · ${got}/${qty} geldi` : ''}</span>
                   </span>
-                  {qty > 0 && <span className="hidden sm:block w-12 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0"><span className="block h-full bg-[#006DBB]" style={{ width: `${Math.round(progressOf(o) * 100)}%` }} /></span>}
+                  {qty > 0 && <span className="hidden @sm:block w-12 h-1.5 rounded-full bg-slate-100 overflow-hidden shrink-0"><span className="block h-full bg-[#006DBB]" style={{ width: `${Math.round(progressOf(o) * 100)}%` }} /></span>}
                   <ArrowRight className="w-4 h-4 shrink-0 text-[#006DBB]" />
                 </button>
               </li>

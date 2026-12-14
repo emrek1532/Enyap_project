@@ -210,3 +210,6 @@ html, body {
 
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
+
+/* Uzun firma adları (boşluksuz "Malz.Tar.Dor.Karo…") esnek satırda dar ekranı taşırmasın: kelime ortasından da bölünebilir */
+.break-words { overflow-wrap: anywhere; }
