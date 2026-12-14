@@ -173,7 +173,7 @@ export function findAsk(question: string, quotes: Quote[], customers: string[], 
   const filter = parseAsk(question, now, customers);
   const empty: AskResult = { filter, quotes: [], lines: [], productSearch: false };
   // Teklif numarası: "2026-1050" ya da sondaki sayı "1050" (en az 3 hane) birebir tutarsa o teklif(ler)
-  const nos = foldTr(question).match(/[a-z]*\d[\d/-]*\d|\d{3,}/g) || [];
+  const nos: string[] = foldTr(question).match(/[a-z]*\d[\d/-]*\d|\d{3,}/g) || [];
   if (nos.length) {
     const hit = quotes.filter(q => {
       const no = foldTr(q.quoteNumber || '');
