@@ -146,7 +146,7 @@ const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; childr
     <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] overflow-y-auto">
       <div className="sticky top-0 z-10 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <h3 className="font-black text-lg truncate">{title}</h3>
+          <h3 className="font-black text-lg break-words leading-snug">{title}</h3>
           {sub && <p className="text-xs text-sky-200/80 truncate">{sub}</p>}
         </div>
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0"><X className="w-4 h-4" /></button>

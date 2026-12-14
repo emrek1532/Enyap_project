@@ -368,7 +368,7 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
       <div className="px-4 sm:px-6 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0 border-b border-[#EEF2F7]">
         <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0 flex-1">
-          <h3 className="font-semibold text-[17px] text-slate-800 truncate">{title}</h3>
+          <h3 className="font-semibold text-[17px] text-slate-800 break-words leading-snug">{title}</h3>
           {sub && <p className="text-[12.5px] text-slate-500 break-words leading-snug">{sub}</p>}
         </div>
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>
@@ -1292,7 +1292,7 @@ const Docs: React.FC<{ o: PurchaseOrder; canEdit: boolean; onSaved: (o: Purchase
 };
 
 const Info: React.FC<{ k: string; v: React.ReactNode }> = ({ k, v }) => (
-  <div className="rounded-xl bg-[#F5F9FD] px-3 py-2"><div className="text-[11px] text-slate-500">{k}</div><div className="font-semibold text-slate-800 truncate">{v}</div></div>
+  <div className="rounded-xl bg-[#F5F9FD] px-3 py-2"><div className="text-[11px] text-slate-500">{k}</div><div className="text-[13px] sm:text-base font-semibold text-slate-800 tabular-nums break-words leading-snug">{v}</div></div>
 );
 
 /* ---------- Tedarikçiler (Satın Alma için; Müşteriler gibi liste + kart) ---------- */
