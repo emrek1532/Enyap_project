@@ -300,6 +300,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
 
   // Takip / geçerlilik rozetleri (liste ve kartlarda)
   const extraBadges = (q: Quote) => {
+    // Onaylı ama henüz "Siparişe aldım" denmemiş
+    if (isOrderWaiting(q)) return <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 bg-amber-50 text-amber-800 border-amber-300" title="Onaylandı; siparişe alınınca teklifi açıp 'Siparişe aldım'a basın"><PackageCheck className="w-3 h-3" />Sipariş bekliyor</span>;
     if (!isPendingQuote(q)) return null;
     const exp = daysToExpiry(q, today);
     return (<>
@@ -536,7 +538,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                     <StatusPill status={viewStatus(quote)} />
                     {priceChanges.has(quote.id) && <span className="mt-1 block w-fit">{priceBadge(quote.id)}</span>}
                     {quote.status === 'gonderildi' && quote.lostReason && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
-                    {isPendingQuote(quote) && <span className="mt-1 flex flex-wrap gap-1">{extraBadges(quote)}</span>}
+                    {(isPendingQuote(quote) || isOrderWaiting(quote)) && <span className="mt-1 flex flex-wrap gap-1">{extraBadges(quote)}</span>}
                   </td>
                   <td className="hidden xl:table-cell py-3 px-3 text-slate-600 whitespace-nowrap tabular-nums"><span className="inline-flex items-center gap-1.5"><CalendarDays className="w-4 h-4 text-slate-400" />{new Date(quote.createdAt).toLocaleDateString('tr-TR')}</span></td>
                   <td className="py-3 px-3 text-right font-black text-[#17365D] tabular-nums whitespace-nowrap">{formatTl(netTry.get(quote.id) || 0)}</td>
