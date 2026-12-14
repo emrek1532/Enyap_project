@@ -184,7 +184,7 @@ export const QuickPrice: React.FC<{
   const byNo = useMemo(() => {
     const t = foldTr(q.trim());
     if (!/\d{3,}/.test(t)) return [];
-    const toks = t.match(/[a-z]*\d[\d/-]*\d|\d{3,}/g) || [];
+    const toks: string[] = t.match(/[a-z]*\d[\d/-]*\d|\d{3,}/g) || [];
     return quotes.filter(x => {
       const no = foldTr(x.quoteNumber || '');
       return !!no && toks.some(k => no === k || no.split(/[^a-z0-9]+/).includes(k) || (k.length >= 4 && !/^20\d\d$/.test(k) && no.includes(k)));
