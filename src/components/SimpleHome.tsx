@@ -3,7 +3,7 @@ import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
 import React, { useMemo, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck } from 'lucide-react';
+import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
 import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -15,6 +15,8 @@ import type { ActiveTab } from './Sections';
 import { HERO_PHOTO } from './Sections';
 import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
+import { MyTasksCard, OrderWaitingCard, DueChecksCard, TodayCard, RatesCard, QuietCustomersCard } from './HomeCardsDraft';
+import type { QuickNote } from '../types';
 import { AppsSection, EditHomeModal, EditHomeButton, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
 import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
 
@@ -97,7 +99,9 @@ export const SimpleHome: React.FC<{
   meId?: string;
   onOpenPurchase?: (id: string) => void;
   /** TASLAK: Uygulamalar bölümü, kart seçimi (Düzenle) ve bildirim kutusu; verilmezse ana sayfa eskisi gibi */
-  launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void };
+  launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void;
+    /** TASLAK yeni kartlar (yalnız deneme sayfası) */
+    draft?: { notes: QuickNote[]; meId: string } };
 }> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const now = new Date();
@@ -298,6 +302,14 @@ export const SimpleHome: React.FC<{
     canQuotes && { id: 'decide', title: 'Takip · karar bekleyenler', sub: 'Bekleyen, bugün aranacak, süresi dolan', icon: Clock },
     (canQuotes || canMoney) && { id: 'target', title: 'Aylık Hedef', sub: 'Hedefin yüzdesi ve ay sonu tahmini', icon: Target },
     (canQuotes || canMoney) && { id: 'money', title: 'Para özeti', sub: 'Alacak, tahsilat, ürünler', icon: Coins },
+    ...(launcher?.draft ? [
+      { id: 'd-tasks', title: 'Görevlerim (yeni)', sub: 'Sana atanan açık görevler, hatırlatma saati', icon: ListChecks },
+      { id: 'd-order', title: 'Sipariş bekleyenler (yeni)', sub: 'Onaylanmış, siparişe alınmamış teklifler', icon: PackageCheck },
+      { id: 'd-checks', title: 'Çek / senet vadeleri (yeni)', sub: 'Bu hafta ve 30 gün içinde vadesi gelenler', icon: CalendarClock },
+      { id: 'd-today', title: 'Bugün (yeni)', sub: 'Bugün verilen, onaylanan teklif ve tahsilat', icon: Sun },
+      { id: 'd-rates', title: 'Döviz kurları (yeni)', sub: 'USD ve EUR teklif kuru', icon: DollarSign },
+      { id: 'd-quiet', title: 'Sessizleşen müşteriler (yeni)', sub: '60 gündür teklif istemeyen alıcılar', icon: UserX },
+    ] : []),
     { id: 'feed', title: 'Son İşlemler', sub: 'Son teklif, tahsilat ve harcamalar', icon: History },
   ].filter(Boolean)) as WidgetDef[];
   const glass = 'bg-white/10 hover:bg-white/15 border border-white/15 text-white';
@@ -439,6 +451,14 @@ export const SimpleHome: React.FC<{
               ))}
             </TodoList>
           )}
+          {launcher?.draft && <>
+            {vis('d-today') && <div className="order-1 md:col-span-2 lg:col-span-1"><TodayCard quotes={quotes} collections={collections} rates={rates} /></div>}
+            {vis('d-tasks') && <div className="order-1 md:col-span-2 lg:col-span-1"><MyTasksCard notes={launcher.draft.notes} meId={launcher.draft.meId} onOpen={() => onOpen('notes')} /></div>}
+            {vis('d-order') && canQuotes && <div className="order-1 md:col-span-2 lg:col-span-1"><OrderWaitingCard quotes={quotes} rates={rates} onOpen={onShowQuote || onOpenQuote} /></div>}
+            {vis('d-checks') && canMoney && <div className="order-1 md:col-span-2 lg:col-span-1"><DueChecksCard collections={collections} onOpen={() => onOpen('collections')} /></div>}
+            {vis('d-quiet') && canQuotes && <div className="order-4 md:col-span-2 lg:col-span-1"><QuietCustomersCard quotes={quotes} customers={customers} rates={rates} onOpen={n => onOpenCustomer?.(n)} /></div>}
+            {vis('d-rates') && <div className="order-4"><RatesCard rates={rates} /></div>}
+          </>}
           {launcher && notifs.length > 0 && vis('notif') && (
             <NotifCard className="order-1 md:col-span-2 lg:col-span-1" items={notifs} onAll={() => launcher.onOpenNotifs?.()} />
           )}
