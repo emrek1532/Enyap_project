@@ -32,6 +32,9 @@ function versionFile(version: string): Plugin {
     writeBundle(opts) {
       const out = opts.dir || path.resolve(__dirname, 'dist');
       fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({version}));
+      // Önbellek adı sürüme bağlanır: her yayında telefondaki eski sürüm dosyaları silinir (birikmez)
+      const sw = path.join(out, 'sw.js');
+      if (fs.existsSync(sw)) fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace("'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version)));
     },
   };
 }

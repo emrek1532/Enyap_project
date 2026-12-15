@@ -40,7 +40,7 @@ export function installCloseAnimations() {
     if (t instanceof Element) scrolls.set(t, t.scrollTop);
   }, { capture: true, passive: true });
   new MutationObserver(records => {
-    if (reduce.matches || document.hidden || document.documentElement.dataset.nav) return;
+    if (reduce.matches || document.hidden) return;
     // Pencere başka pencereyle değiştiyse (ör. teklif → düzenle) eski kopyayı oynatma: üst üste binmesin
     const opened = records.some(r => Array.from(r.addedNodes).some(n => n instanceof HTMLElement
       && (n.matches('.fixed.inset-0') || !!n.querySelector('.fixed.inset-0'))));

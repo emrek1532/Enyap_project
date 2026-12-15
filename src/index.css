@@ -215,38 +215,7 @@ html, body {
 .break-words { overflow-wrap: anywhere; }
 
 /* ===== iPhone tarzı geçişler ===== */
-/* Sayfa geçişi (lib/navTransition.ts): yalnız sayfa içeriği kayar; üst çubuk, sol menü, alt sekme çubuğu yerinde kalır.
-   DİKKAT: view-transition-name öğeyi ayrı katman yapar; kalıcı verilirse sayfadaki pencereler üst çubuk/alt menünün
-   altında kalır. Bu yüzden adlar yalnız geçiş sürerken (html[data-nav]) verilir. */
-html[data-nav] .vt-page { view-transition-name: page; }
-html[data-nav] .vt-header { view-transition-name: appbar; }
-html[data-nav] .vt-sidebar { view-transition-name: sidenav; }
-html[data-nav] .vt-tabbar { view-transition-name: tabbar; }
-::view-transition-old(root), ::view-transition-new(root),
-::view-transition-old(appbar), ::view-transition-new(appbar),
-::view-transition-old(sidenav), ::view-transition-new(sidenav),
-::view-transition-old(tabbar), ::view-transition-new(tabbar) { animation: none; }
-::view-transition-group(appbar), ::view-transition-group(sidenav), ::view-transition-group(tabbar) { z-index: 10; animation: none; }
-::view-transition-group(page) { animation-duration: 0s; }
-html[data-nav] ::view-transition-old(page), html[data-nav] ::view-transition-new(page) {
-  animation-duration: .3s;
-  animation-timing-function: cubic-bezier(.32, .72, 0, 1);
-  animation-fill-mode: both;
-  mix-blend-mode: normal;
-}
-html[data-nav="push"] ::view-transition-old(page) { animation-name: ios-out-left; }
-html[data-nav="push"] ::view-transition-new(page) { animation-name: ios-in-right; }
-html[data-nav="pop"] ::view-transition-old(page) { animation-name: ios-out-right; z-index: 1; }
-html[data-nav="pop"] ::view-transition-new(page) { animation-name: ios-in-left; }
-html[data-nav="fade"] ::view-transition-old(page) { animation: ios-fade-out .12s ease both; }
-html[data-nav="fade"] ::view-transition-new(page) { animation: ios-fade-in .18s ease-out both; }
-
-@keyframes ios-in-right { from { transform: translateX(100%); } to { transform: none; } }
-@keyframes ios-out-left { from { transform: none; } to { transform: translateX(-25%); opacity: .6; } }
-@keyframes ios-in-left { from { transform: translateX(-25%); opacity: .6; } to { transform: none; } }
-@keyframes ios-out-right { from { transform: none; } to { transform: translateX(100%); } }
-@keyframes ios-fade-out { to { opacity: 0; } }
-@keyframes ios-fade-in { from { opacity: 0; } to { opacity: 1; } }
+/* Sayfa geçişi: lib/navTransition.ts (JS ile hafif kayma; View Transitions kaldırıldı, uzun sayfalarda yavaştı) */
 
 /* Pencereler: telefonda alttan kayar (iOS sheet), geniş ekranda hafif büyüyerek belirir.
    Dolgu "backwards": animasyon bitince transform kalmaz (içteki sabit/yapışkan öğeleri bozmaz). */
