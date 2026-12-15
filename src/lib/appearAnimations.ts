@@ -10,34 +10,28 @@ const ROWS = 'tbody > tr, .divide-y > *, ul > li, ol > li';
 const EASE = 'cubic-bezier(.32, .72, 0, 1)';
 const MAX_STAGGER = 8;
 const MAX_ROWS = 16;
+const CHECK_ROWS = 40;
 
 let armedUntil = 0;
 const arm = (ms: number) => { armedUntil = Math.max(armedUntil, performance.now() + ms); };
 
-function onScreen(el: Element) {
-  const r = el.getBoundingClientRect();
+function onScreen(r: DOMRect) {
   return r.height > 0 && r.width > 0 && r.bottom > 0 && r.top < window.innerHeight;
-}
-
-function staggerRows(rows: Element[]) {
-  let i = 0;
-  for (const row of rows) {
-    if (i >= MAX_ROWS) break;
-    if (!(row instanceof HTMLElement) || !onScreen(row)) continue;
-    row.animate(
-      [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 180, delay: Math.min(i, MAX_STAGGER) * 10, easing: EASE, fill: 'backwards' },
-    );
-    i++;
-  }
 }
 
 function isFloating(el: HTMLElement) {
   return el.classList.contains('absolute') && /\b(shadow|z-)/.test(el.className);
 }
 
+/**
+ * İki aşamalı: önce bütün adaylar ölçülür (tek düzen hesabı), sonra animasyonlar başlatılır.
+ * Ölçüm ile animasyon iç içe olursa tarayıcı her satırda düzeni yeniden hesaplar (ana sayfaya
+ * dönüşte ~90 ms gecikme yapıyordu; v1.46.4'te düzeltildi).
+ */
 function handle(added: Set<HTMLElement>) {
-  const rowGroups = new Map<Element, Element[]>();
+  const lists: Element[][] = [];
+  const groups = new Map<Element, Element[]>();
+  const floats: HTMLElement[] = [];
   for (const n of added) {
     // Üst öğesi de yeni eklendiyse o işler
     let covered = false;
@@ -46,21 +40,37 @@ function handle(added: Set<HTMLElement>) {
     if (n.matches('.fixed, .animate-spin, .animate-pulse')) continue;
     if (n.matches(ROWS)) {
       const parent = n.parentElement!;
-      if (!rowGroups.has(parent)) rowGroups.set(parent, []);
-      rowGroups.get(parent)!.push(n);
+      if (!groups.has(parent)) { const g: Element[] = []; groups.set(parent, g); lists.push(g); }
+      groups.get(parent)!.push(n);
       continue;
     }
     const rows = n.querySelectorAll(ROWS);
-    if (rows.length >= 2) { staggerRows(Array.from(rows)); continue; }
-    if (!onScreen(n)) continue;
-    if (isFloating(n)) {
-      n.animate(
-        [{ opacity: 0, transform: 'translateY(-4px) scale(.97)' }, { opacity: 1, transform: 'none' }],
-        { duration: 140, easing: EASE },
-      );
-    }
+    if (rows.length >= 2) { lists.push(Array.from(rows).slice(0, CHECK_ROWS)); continue; }
+    if (isFloating(n)) floats.push(n);
   }
-  rowGroups.forEach(rows => staggerRows(rows));
+  // 1) Ölç (yalnız okuma)
+  const rowPlan = lists.map(rows => {
+    const out: HTMLElement[] = [];
+    for (const row of rows.slice(0, CHECK_ROWS)) {
+      if (out.length >= MAX_ROWS) break;
+      if (row instanceof HTMLElement && onScreen(row.getBoundingClientRect())) out.push(row);
+    }
+    return out;
+  });
+  const floatPlan = floats.filter(f => onScreen(f.getBoundingClientRect()));
+  // 2) Oynat (yalnız yazma)
+  for (const rows of rowPlan) {
+    rows.forEach((row, i) => row.animate(
+      [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 180, delay: Math.min(i, MAX_STAGGER) * 10, easing: EASE, fill: 'backwards' },
+    ));
+  }
+  for (const f of floatPlan) {
+    f.animate(
+      [{ opacity: 0, transform: 'translateY(-4px) scale(.97)' }, { opacity: 1, transform: 'none' }],
+      { duration: 140, easing: EASE },
+    );
+  }
 }
 
 export function installAppearAnimations() {

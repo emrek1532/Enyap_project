@@ -1,7 +1,7 @@
 import { isIade } from '../lib/constants';
 import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
-import React, { useMemo, useState } from 'react';
+import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
 import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
@@ -241,11 +241,24 @@ export const SimpleHome: React.FC<{
   };
 
   // Oklar: önceki / sonraki ay (yıl seçiliyse yıl); gelecek döneme gidilmez
-  const stepPeriod = (d: number) => setPeriod(p => {
+  // Dönem değişince başlık ve kart içeriği kayarak gelir: sonraki → sağdan, önceki → soldan, Ay/Yıl → yerinde belirme
+  const periodDir = useRef(0);
+  const periodTitleRef = useRef<HTMLSpanElement>(null);
+  const periodCardRef = useRef<HTMLDivElement>(null);
+  const periodFirst = useRef(true);
+  useLayoutEffect(() => {
+    if (periodFirst.current) { periodFirst.current = false; return; }
+    const d = periodDir.current; periodDir.current = 0;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const ease = 'cubic-bezier(.32, .72, 0, 1)';
+    periodTitleRef.current?.animate([{ opacity: 0, transform: `translateX(${d * 18}px)` }, { opacity: 1, transform: 'none' }], { duration: 220, easing: ease });
+    periodCardRef.current?.animate([{ opacity: 0.35, transform: `translateX(${d * 14}px)` }, { opacity: 1, transform: 'none' }], { duration: 240, easing: ease });
+  }, [period.kind, period.y, period.m]);
+  const stepPeriod = (d: number) => { periodDir.current = d; setPeriod(p => {
     if (p.kind === 'year') return { ...p, y: p.y + d };
     const x = new Date(p.y, p.m + d, 1);
     return { kind: 'month', y: x.getFullYear(), m: x.getMonth() };
-  });
+  }); };
 
   // ---------- Yeni ana sayfa (v1.16): işe göre düzen ----------
   // Kullanım: en sık iş teklif girme (PDF) ve bekleyen teklife karar vermek; sonra tahsilat/harcama girmek.
@@ -355,7 +368,7 @@ export const SimpleHome: React.FC<{
           <div className="flex items-center gap-2 md:shrink-0">
             <div className="flex flex-1 md:flex-none items-center h-12 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-20px_rgba(15,60,120,0.7)]">
               <button onClick={() => stepPeriod(-1)} className="w-11 h-full flex items-center justify-center text-slate-500 hover:text-[#173F73]" aria-label={isYear ? 'Önceki yıl' : 'Önceki ay'}><ChevronLeft className="w-5 h-5" /></button>
-              <span className="flex-1 md:w-36 flex items-center justify-center gap-1.5 text-sm font-black text-[#173F73] whitespace-nowrap"><CalendarDays className="w-4 h-4 text-brand-500" />{title}</span>
+              <span ref={periodTitleRef} className="flex-1 md:w-36 flex items-center justify-center gap-1.5 text-sm font-black text-[#173F73] whitespace-nowrap"><CalendarDays className="w-4 h-4 text-brand-500" />{title}</span>
               <button onClick={() => stepPeriod(1)} disabled={isCurrent} className="w-11 h-full flex items-center justify-center text-slate-500 hover:text-[#173F73] disabled:opacity-25" aria-label={isYear ? 'Sonraki yıl' : 'Sonraki ay'}><ChevronRight className="w-5 h-5" /></button>
             </div>
             <div className="flex h-12 p-1 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-20px_rgba(15,60,120,0.7)]" role="tablist" aria-label="Dönem türü">
@@ -370,7 +383,7 @@ export const SimpleHome: React.FC<{
 
       {/* 3. Dönem kartı: büyük satış + teklif / tahsilat / harcama */}
       {(canQuotes || canMoney) && (
-        <div className="[@media(min-width:768px)_and_(max-height:950px)]:order-1">
+        <div ref={periodCardRef} className="[@media(min-width:768px)_and_(max-height:950px)]:order-1">
         <PeriodCard title={title} isYear={isYear} cur={s.cur} prev={s.prevSame} spark={s.spark} conv={conv}
           activity={canQuotes ? s.activity : undefined} onOpenRange={(from, to) => openQuotes({ status: 'all', from, to })} today={t}
           canQuotes={canQuotes} canMoney={canMoney} canExp={canExp} forecast={isCurrent && !isYear ? forecast : undefined}

@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { navTransition, navDir } from './lib/navTransition';
+import { KeepAlive } from './components/KeepAlive';
 import { leaveModalEntry } from './lib/modalBack';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2, Plus } from 'lucide-react';
@@ -1045,9 +1046,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           </div>
         )}
 
-        {/* Ana sayfa */}
-        {activeTab === 'home' && (
-          <>
+        {/* Ana sayfa: bir kez kurulur, başka sayfadayken gizlenir (silinmez) ve yeniden çizilmez (KeepAlive);
+            dönüşte sıfırdan kurulmadığı için hemen gelir, seçili dönem korunur */}
+        {(
+          <div className={activeTab === 'home' ? undefined : 'hidden'}>
+          <KeepAlive active={activeTab === 'home'}>
           <SimpleHome
               quotes={liveQuotes}
               customers={data.customers || []}
@@ -1082,7 +1085,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); },
                 draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [] } }}
             />
-          </>
+          </KeepAlive>
+          </div>
         )}
 
         {/* Bölüm başlığı: geri / ana sayfa */}
