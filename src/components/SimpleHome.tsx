@@ -15,7 +15,7 @@ import type { ActiveTab } from './Sections';
 import { HERO_PHOTO } from './Sections';
 import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
-import { AppsSection, EditHomeModal, EditHomeButton, NotificationsModal, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
+import { AppsSection, EditHomeModal, EditHomeButton, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
 import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
 
 type Tab = Exclude<ActiveTab, 'home'>;
@@ -97,7 +97,7 @@ export const SimpleHome: React.FC<{
   meId?: string;
   onOpenPurchase?: (id: string) => void;
   /** TASLAK: Uygulamalar bölümü, kart seçimi (Düzenle) ve bildirim kutusu; verilmezse ana sayfa eskisi gibi */
-  launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onReadNotif?: (id?: string) => void; onOpenApp: (id: string) => void };
+  launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void };
 }> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const now = new Date();
@@ -287,7 +287,7 @@ export const SimpleHome: React.FC<{
   const [hiddenA, setHiddenA] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('home-apps-off') || '[]'); } catch { return []; } });
   const saveW = (l: string[]) => { setHiddenW(l); localStorage.setItem('home-widgets-off', JSON.stringify(l)); };
   const saveA = (l: string[]) => { setHiddenA(l); localStorage.setItem('home-apps-off', JSON.stringify(l)); };
-  const [homeModal, setHomeModal] = useState<'edit' | 'notif' | null>(null);
+  const [homeModal, setHomeModal] = useState<'edit' | null>(null);
   const vis = (id: string) => !launcher || !hiddenW.includes(id);
   const notifs = launcher?.notifs || [];
   const widgetDefs = ([
@@ -440,7 +440,7 @@ export const SimpleHome: React.FC<{
             </TodoList>
           )}
           {launcher && notifs.length > 0 && vis('notif') && (
-            <NotifCard className="order-1 md:col-span-2 lg:col-span-1" items={notifs} onAll={() => setHomeModal('notif')} />
+            <NotifCard className="order-1 md:col-span-2 lg:col-span-1" items={notifs} onAll={() => launcher.onOpenNotifs?.()} />
           )}
           {purchases && purchases.some(isOpenPo) && vis('po') && (
             <PurchaseCard className="order-1 md:col-span-2 lg:col-span-1" orders={purchases} meId={meId}
@@ -461,7 +461,6 @@ export const SimpleHome: React.FC<{
       </div>
       {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
       {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
-      {homeModal === 'notif' && <NotificationsModal items={notifs} onRead={id => launcher?.onReadNotif?.(id)} onClose={() => setHomeModal(null)} />}
     </div>
   );
 };

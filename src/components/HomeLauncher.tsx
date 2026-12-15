@@ -4,7 +4,7 @@ import React, { useState } from 'react';
 import { ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, FileText, Inbox, Truck, Wallet, ListChecks, Settings2 } from 'lucide-react';
 
 export type LaunchApp = { id: string; title: string; icon: React.ElementType; tone: string; badge?: number };
-export type HomeNotif = { id: string; title: string; body?: string; from?: string; at: string; read: boolean; kind: 'quote' | 'request' | 'task' | 'po' | 'money' };
+export type HomeNotif = { id: string; title: string; body?: string; from?: string; at: string; read: boolean; kind: 'quote' | 'request' | 'task' | 'po' | 'money' | 'other'; url?: string | null };
 export type WidgetDef = { id: string; title: string; sub: string; icon: React.ElementType };
 
 const card = 'bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)]';
@@ -119,6 +119,7 @@ const N_ICON: Record<HomeNotif['kind'], [React.ElementType, string]> = {
   task: [ListChecks, 'bg-[#E6F7F4] text-[#008F79]'],
   po: [Truck, 'bg-[#F1F6FC] text-[#173F73]'],
   money: [Wallet, 'bg-[#E6F7F4] text-[#00B49A]'],
+  other: [Bell, 'bg-[#F1F6FC] text-[#5E7491]'],
 };
 export const notifAgo = (iso: string) => {
   const m = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
@@ -145,7 +146,7 @@ const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void }> = ({ n, onClick 
 };
 
 /** Bildirim kutusu: gönderilen bildirimlerin uygulama içi kopyası (Tümü / Okunmamış, Bugün / Önceki) */
-export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: string) => void; onClose: () => void }> = ({ items, onRead, onClose }) => {
+export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, onRead, onClose, onOpen }) => {
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const unread = items.filter(n => !n.read).length;
   const list = tab === 'all' ? items : items.filter(n => !n.read);
@@ -163,10 +164,10 @@ export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: st
       {groups.filter(([, l]) => l.length).map(([g, l]) => (
         <section key={g}>
           <h4 className="px-1 mb-1.5 text-[13px] font-black text-[#173F73]">{g}</h4>
-          <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>{l.map(n => <NotifRow key={n.id} n={n} onClick={() => onRead(n.id)} />)}</ul>
+          <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>{l.map(n => <NotifRow key={n.id} n={n} onClick={() => { if (!n.read) onRead(n.id); onOpen?.(n); }} />)}</ul>
         </section>
       ))}
-      {!list.length && <p className="py-10 text-center text-sm text-[#5E7491]">Okunmamış bildirim yok.</p>}
+      {!list.length && <p className="py-10 text-center text-sm text-[#5E7491]">{tab === 'unread' ? 'Okunmamış bildirim yok.' : 'Henüz bildirim yok.'}</p>}
     </Modal>
   );
 };
