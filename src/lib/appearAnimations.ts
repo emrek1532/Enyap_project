@@ -3,14 +3,13 @@
  * - Liste açılınca satırlar sırayla (birkaç ms arayla) aşağıdan yukarı süzülerek belirir
  *   (tablo satırları, `divide-y` listeleri, ul/li); "Daha fazla göster" ve yeni eklenen satır da.
  * - Açılır menü / öneri kutusu gibi yüzen parçalar (`absolute`) hafif büyüyerek açılır.
- * - Dokununca ortaya çıkan diğer bölümler (açılan ayrıntı, satır içi form) yumuşakça belirir.
  * Yalnız kullanıcı bir şeye dokunduktan / yazdıktan / sayfa değiştirdikten hemen sonra çalışır;
  * arka planda gelen eşitleme güncellemeleri ekranı oynatmaz. Pencereler (`.fixed.inset-0`) kendi animasyonunu kullanır.
  */
 const ROWS = 'tbody > tr, .divide-y > *, ul > li, ol > li';
 const EASE = 'cubic-bezier(.32, .72, 0, 1)';
-const MAX_STAGGER = 12;
-const MAX_ROWS = 30;
+const MAX_STAGGER = 10;
+const MAX_ROWS = 20;
 
 let armedUntil = 0;
 const arm = (ms: number) => { armedUntil = Math.max(armedUntil, performance.now() + ms); };
@@ -26,8 +25,8 @@ function staggerRows(rows: Element[]) {
     if (i >= MAX_ROWS) break;
     if (!(row instanceof HTMLElement) || !onScreen(row)) continue;
     row.animate(
-      [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 380, delay: Math.min(i, MAX_STAGGER) * 24, easing: EASE, fill: 'backwards' },
+      [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 220, delay: Math.min(i, MAX_STAGGER) * 12, easing: EASE, fill: 'backwards' },
     );
     i++;
   }
@@ -57,11 +56,8 @@ function handle(added: Set<HTMLElement>) {
     if (isFloating(n)) {
       n.animate(
         [{ opacity: 0, transform: 'translateY(-4px) scale(.97)' }, { opacity: 1, transform: 'none' }],
-        { duration: 220, easing: EASE },
+        { duration: 140, easing: EASE },
       );
-    } else if (!document.documentElement.dataset.nav) {
-      // Sayfa geçişi sürerken içerik zaten kayıyor; ikinci kez oynatma
-      n.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240, easing: 'ease-out' });
     }
   }
   rowGroups.forEach(rows => staggerRows(rows));

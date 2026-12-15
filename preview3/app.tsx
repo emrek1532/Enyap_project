@@ -18,6 +18,10 @@ const { Header, BandTools } = await import('../src/components/Header');
 const { BottomNav } = await import('../src/components/BottomNav');
 const { QuickToolsModal, toolList } = await import('../src/components/QuickTools');
 const { Plus } = await import('lucide-react');
+const { navTransition, navDir } = await import('../src/lib/navTransition');
+(await import('../src/lib/modalClose')).installCloseAnimations();
+(await import('../src/lib/tabTransition')).installTabTransitions();
+(await import('../src/lib/appearAnimations')).installAppearAnimations();
 const { AccessContext } = await import('../src/lib/access');
 const admin = { id: 'x', email: 'e@x.com', fullName: 'Emre KARAKAYA', isAdmin: true, status: 'active', perms: {}, lastSeen: null, createdAt: '' } as any;
 const { NewQuoteModal } = await import('../src/components/NewQuoteModal');
@@ -114,7 +118,9 @@ const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'pos
 const App = () => {
   const [qs, setQs] = React.useState<any[]>(liveQ);
   const patch = (id: string, p: any) => setQs(l => l.map(x => (x.id === id ? { ...x, ...p, updatedAt: new Date().toISOString() } : x)));
-  const [p, setP] = React.useState<any>(q.get('p') || 'home');
+  const [p, setP0] = React.useState<any>(q.get('p') || 'home');
+  const pRef = React.useRef(p); pRef.current = p;
+  const setP = (t: any) => { if (t === pRef.current) return; const from = pRef.current; pRef.current = t; navTransition(navDir(from, t), () => { setP0(t); window.scrollTo({ top: 0 }); }); };
   const [tool, setTool] = React.useState<any>(q.get('tool'));
   const [rd, setRd] = React.useState<any>(null);
   const [f, setF] = React.useState('all');
@@ -126,8 +132,8 @@ const App = () => {
   const action = p === 'quotes' ? 'Yeni Teklif Oluştur' : p === 'customers' ? 'Yeni Müşteri' : p === 'materials' ? 'Yeni Malzeme' : p === 'collections' ? 'Yeni Tahsilat' : p === 'expenses' ? 'Yeni Harcama' : p === 'admin' ? 'Kişi Ekle' : p === 'requests' ? 'Talep gir' : '';
   return h('div', { className: 'min-h-screen bg-gradient-to-br from-[#eef4fb] via-[#F1F6FC] to-[#eaf1fa] text-slate-900 flex flex-col pb-24 md:pb-8 md:pl-60' },
     h(Sidebar, { sections: secs, active: p, onOpen: setP, onHome: () => setP('home'), tools: h(BandTools, { syncStatus: sync, onSync: noop, onSignOut: noop, userEmail: 'e@x.com' }), ...user }),
-    h('div', { className: 'sticky top-0 z-30 md:hidden' }, h(Header, { syncStatus: sync, onTriggerSync: noop, onHome: () => setP('home'), ...user, onSearch: () => setTool('search') })),
-    h('main', { className: 'max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 flex-1 min-w-0' },
+    h('div', { className: 'vt-header sticky top-0 z-30 md:hidden' }, h(Header, { syncStatus: sync, onTriggerSync: noop, onHome: () => setP('home'), ...user, onSearch: () => setTool('search') })),
+    h('main', { className: 'vt-page max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 flex-1 min-w-0' },
       p !== 'home' && p !== 'materials' && h(PageHeader, { title: SECTION_META[p as 'quotes'].title, subtitle: SECTION_SUB[p as 'quotes'], icon: SECTION_META[p as 'quotes'].icon, onBack: () => setP('home'), action: action ? { label: action, icon: Plus, onClick: noop } : undefined, hero: HERO_IMG[p as 'quotes'], statsLine: true, statsRow: p === 'collections' || p === 'expenses' || p === 'quotes', stats: pageStats(p, { quotes, customers, collections, expenses, notes, activities } as any, rates, undefined, p === 'quotes' ? qv : null, lv) }),
       p === 'home' && h(SimpleHome, { purchases: pos, meId: ME, onOpenPurchase: () => setP('purchases'), showBalances: true, quotes: qs, customers, collections, expenses, sections: ['quotes', 'materials', 'customers', 'collections', 'expenses', 'reports'], onOpen: setP, onOpenQuotes: () => setP('quotes'), onOpenQuote: noop,
         canAdd: allow, onNewQuote: noop, onNewCollection: noop, onNewExpense: noop, ...user, tools, onOpenTool: setTool, reviewQuotes: qs.filter((x: any) => x.reviewPending), myRequests: q.get('me') === 'sila' ? reqs.filter(r => r.assignedTo === SILA && r.status !== 'yuklendi') : [], onSetStatus: (id: string, status: any) => patch(id, { status }), onPatchQuote: patch, syncStatus: sync, onSync: noop, onSignOut: noop }),
