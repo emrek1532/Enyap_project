@@ -1,11 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, ShieldCheck, ShieldOff, Smartphone, Trash2, UserPlus, UserRound, Users, X } from 'lucide-react';
+import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, Pencil, RefreshCw, ShieldCheck, ShieldOff, Smartphone, Trash2, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react';
 import { ActivityLog, Quote } from '../types';
 import { FLAGS, Level, MODULES, PRESETS, Profile, createUser, levelOf, listProfiles, removeUser, renameUser, setUserPassword, updateProfile } from '../lib/access';
 import { ChipRow, ctrl, listCard, StatusPill, UnderlineTabs } from './ListUI';
 import { AuditRow, ENTITY, FIELD, NotifRow, OP, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
 import { trMoney } from '../lib/num';
-import { UserDevice, countPendingDevices, fetchDevices, setDeviceStatus } from '../lib/devices';
+import { UserDevice, countPendingDevices, fetchDevices, renameDevice, sameName, setDeviceStatus } from '../lib/devices';
 
 type Perms = Profile['perms'];
 
@@ -538,69 +538,156 @@ const PersonDetail: React.FC<{ u: Profile; me: boolean; busy: boolean; tab: PTab
 };
 
 const DEV_STATUS: Record<UserDevice['status'], { label: string; cls: string }> = {
-  pending: { label: 'Onay bekliyor', cls: 'bg-amber-100 text-amber-800' },
+  pending: { label: 'Bekliyor', cls: 'bg-amber-100 text-amber-800' },
   approved: { label: 'Onaylı', cls: 'bg-emerald-100 text-emerald-800' },
   blocked: { label: 'Engelli', cls: 'bg-rose-100 text-rose-700' },
 };
+type DevFilter = UserDevice['status'] | 'all';
 
-/** Cihazlar: hangi kişi hangi cihazdan giriyor; yönetici onaylar / engeller (sayfa açılınca tek sorgu) */
-const DeviceList: React.FC<{ names: Map<string, string>; onCount: (n: number) => void }> = ({ names, onCount }) => {
-  const [rows, setRows] = useState<UserDevice[] | null>(null);
+/** Cihazlar: kim hangi cihazdan giriyor; onayla / onayı kaldır / engelle / adını değiştir / sil (sayfa açılınca tek sorgu) */
+const DeviceList: React.FC<{ users: Profile[]; names: Map<string, string>; onCount: (n: number) => void; demo?: UserDevice[] }> = ({ users, names, onCount, demo }) => {
+  const [rows, setRows] = useState<UserDevice[] | null>(demo || null);
+  const [filter, setFilter] = useState<DevFilter | null>(null);
+  const [q, setQ] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
-  const load = () => fetchDevices().then(r => { setRows(r); onCount(r.filter(d => d.status === 'pending').length); }).catch(e => { setErr(e?.message || 'Cihazlar alınamadı.'); setRows([]); });
+  const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
+  const [confirmDel, setConfirmDel] = useState<string | null>(null);
+  const load = () => demo ? Promise.resolve() : fetchDevices().then(r => { setRows(r); onCount(r.filter(d => d.status === 'pending').length); }).catch(e => { setErr(e?.message || 'Cihazlar alınamadı.'); setRows([]); });
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const act = async (d: UserDevice, st: UserDevice['status']) => {
-    setBusy(d.id); setErr('');
-    try { await setDeviceStatus(d.id, st); await load(); } catch (e: any) { setErr(e?.message || 'İşlem yapılamadı.'); }
+  const run = async (id: string, fn: () => Promise<unknown>) => {
+    setBusy(id); setErr('');
+    try { await fn(); await load(); } catch (e: any) { setErr(e?.message || 'İşlem yapılamadı.'); }
     finally { setBusy(''); }
   };
+  const act = (d: UserDevice, st: UserDevice['status'] | 'removed') => run(d.id, () => setDeviceStatus(d.id, st));
+
+  const list = rows || [];
+  const count = (st: UserDevice['status']) => list.filter(d => d.status === st).length;
+  // İlk açılışta: bekleyen varsa "Bekliyor", yoksa "Onaylı"
+  const f: DevFilter = filter ?? (count('pending') ? 'pending' : 'approved');
+  const userById = useMemo(() => new Map(users.map(u => [u.id, u])), [users]);
+  const noDevice = useMemo(() => {
+    const ok = new Set(list.filter(d => d.status === 'approved').map(d => d.userId));
+    return users.filter(u => u.status === 'active' && !ok.has(u.id));
+  }, [list, users]);
+  const shown = useMemo(() => {
+    const t = q.trim().toLocaleLowerCase('tr');
+    const order = { pending: 0, approved: 1, blocked: 2 };
+    return list
+      .filter(d => f === 'all' || d.status === f)
+      .filter(d => !t || [d.label, d.loginName, d.ip, names.get(d.userId), userById.get(d.userId)?.email].some(x => x?.toLocaleLowerCase('tr').includes(t)))
+      .sort((a, b) => order[a.status] - order[b.status] || b.lastSeen.localeCompare(a.lastSeen));
+  }, [list, f, q, names, userById]);
+
   if (!rows) return <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>;
-  const order = { pending: 0, approved: 1, blocked: 2 };
-  const list = [...rows].sort((a, b) => order[a.status] - order[b.status] || b.lastSeen.localeCompare(a.lastSeen));
+  const tiles = [
+    { l: 'Onay bekleyen', v: count('pending'), c: 'text-amber-600', go: 'pending' as DevFilter },
+    { l: 'Onaylı cihaz', v: count('approved'), c: 'text-emerald-600', go: 'approved' as DevFilter },
+    { l: 'Engellenen', v: count('blocked'), c: 'text-rose-600', go: 'blocked' as DevFilter },
+    { l: 'Onaylı cihazı olmayan kişi', v: noDevice.length, c: 'text-slate-900', go: null },
+  ];
+  const btn = 'inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold';
   return (
-    <>
-      {err && <div className="mx-4 mt-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
-      {!list.length && <Empty text="Kayıtlı cihaz yok." />}
-      <div className="divide-y divide-slate-100">
-        {list.map(d => (
-          <div key={d.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${d.status === 'pending' ? 'bg-amber-50/40' : ''}`}>
-            <span className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><Smartphone className="w-5 h-5" /></span>
-            <span className="min-w-0 flex-1">
-              <span className="flex items-center gap-2 flex-wrap">
-                <span className="font-bold text-slate-900 break-words">{d.label || 'Cihaz'}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${DEV_STATUS[d.status].cls}`}>{DEV_STATUS[d.status].label}</span>
-              </span>
-              <span className="block text-xs text-slate-600 break-words">{names.get(d.userId) || 'Kişi'}{d.ip ? ` · IP ${d.ip}` : ''}</span>
-              <span className="block text-[11px] text-slate-500">ilk {when(d.createdAt)} · son {when(d.lastSeen)}</span>
-            </span>
-            <span className="flex items-center gap-2 ml-auto">
-              {busy === d.id && <Loader2 className="w-4 h-4 animate-spin text-slate-500" />}
-              {d.status !== 'approved' && (
-                <button onClick={() => act(d, 'approved')} disabled={!!busy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">
-                  <Check className="w-3.5 h-3.5" /> Onayla
-                </button>
-              )}
-              {d.status !== 'blocked' && (
-                <button onClick={() => act(d, 'blocked')} disabled={!!busy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-bold">
-                  <ShieldOff className="w-3.5 h-3.5" /> Engelle
-                </button>
-              )}
-            </span>
-          </div>
+    <div className="p-3 sm:p-4 space-y-3">
+      <p className="text-sm text-slate-600">Uygulamaya yalnız onayladığınız cihazlardan girilir. Her tarayıcı ayrı cihazdır (aynı bilgisayarda Chrome ve Edge iki cihaz); tarayıcı verisi silinirse cihaz yeniden onay ister.</p>
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2">
+        {tiles.map(t => (
+          <button key={t.l} type="button" onClick={() => t.go && setFilter(t.go)} className="rounded-2xl border border-slate-200 bg-white p-3 text-left hover:ring-2 hover:ring-brand-200">
+            <span className="block text-xs font-bold text-slate-500">{t.l}</span>
+            <span className={`block text-2xl font-black tabular-nums ${t.c}`}>{t.v}</span>
+          </button>
         ))}
       </div>
-      <p className="text-xs text-slate-500 px-4 py-3 border-t border-slate-100">Onaysız cihaz şifre doğru olsa da veri göremez. Engellenen cihazın açık oturumu kapanır. Aynı bilgisayarda her tarayıcı ayrı cihazdır.</p>
-    </>
+
+      <ChipRow<DevFilter> value={f} onChange={setFilter} items={[
+        { key: 'pending', label: `Bekliyor (${count('pending')})` },
+        { key: 'approved', label: `Onaylı (${count('approved')})` },
+        { key: 'blocked', label: `Engelli (${count('blocked')})` },
+        { key: 'all', label: `Tümü (${list.length})` },
+      ]} />
+      <div className="flex gap-2">
+        <input value={q} onChange={e => setQ(e.target.value)} placeholder="Kişi ya da cihaz ara" className={`${ctrl} flex-1 min-w-0`} />
+        <button type="button" onClick={() => { setRows(demo || null); load(); }} className={`${ctrl} inline-flex items-center gap-1.5 font-bold`}><RefreshCw className="w-4 h-4" /> Yenile</button>
+      </div>
+
+      {err && <div className="px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+
+      <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
+        {!shown.length && <Empty text={f === 'pending' ? 'Onay bekleyen cihaz yok.' : 'Cihaz yok.'} />}
+        {shown.map(d => {
+          const u = userById.get(d.userId);
+          const nameOff = !!d.loginName && !!u?.fullName && !sameName(d.loginName, u.fullName);
+          return (
+            <div key={d.id} className={`flex flex-wrap items-center gap-3 px-3 sm:px-4 py-3 ${d.status === 'pending' ? 'bg-amber-50/40' : ''}`}>
+              <span className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><Smartphone className="w-5 h-5" /></span>
+              <span className="min-w-0 flex-1">
+                {editing?.id === d.id ? (
+                  <span className="flex items-center gap-1.5">
+                    <input autoFocus value={editing.label} onChange={e => setEditing({ id: d.id, label: e.target.value })} onKeyDown={e => { if (e.key === 'Enter') { run(d.id, () => renameDevice(d.id, editing.label)); setEditing(null); } if (e.key === 'Escape') setEditing(null); }}
+                      className={`${ctrl} h-8 flex-1 min-w-0`} placeholder="Cihaz adı (ör. Emre iPhone)" />
+                    <button type="button" onClick={() => { run(d.id, () => renameDevice(d.id, editing.label)); setEditing(null); }} className={`${btn} bg-brand-600 text-white`}>Kaydet</button>
+                  </span>
+                ) : (
+                  <span className="flex items-center gap-2 flex-wrap">
+                    <span className="font-bold text-slate-900 break-words">{d.label || 'Cihaz'}</span>
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${DEV_STATUS[d.status].cls}`}>{DEV_STATUS[d.status].label}</span>
+                  </span>
+                )}
+                <span className="block text-xs text-slate-600 break-words">{names.get(d.userId) || 'Kişi'}{u?.email ? ` · ${u.email}` : ''}</span>
+                {d.loginName && (
+                  <span className={`block text-xs break-words ${nameOff ? 'text-rose-700 font-bold' : 'text-slate-500'}`}>
+                    Girişte yazılan ad: {d.loginName}{nameOff ? ' · kayıtlı adla uyuşmuyor' : ''}
+                  </span>
+                )}
+                <span className="block text-[11px] text-slate-500">{d.ip ? `IP ${d.ip} · ` : ''}ilk {when(d.createdAt)} · son {when(d.lastSeen)}{d.decidedAt && d.status !== 'pending' ? ` · karar ${when(d.decidedAt)}` : ''}</span>
+              </span>
+              <span className="flex items-center gap-1.5 ml-auto flex-wrap justify-end">
+                {busy === d.id && <Loader2 className="w-4 h-4 animate-spin text-slate-500" />}
+                {d.status !== 'approved' && (
+                  <button onClick={() => act(d, 'approved')} disabled={!!busy} className={`${btn} bg-emerald-600 text-white`}><Check className="w-3.5 h-3.5" /> {d.status === 'blocked' ? 'Engeli kaldır' : 'Onayla'}</button>
+                )}
+                {d.status === 'approved' && (
+                  <button onClick={() => act(d, 'pending')} disabled={!!busy} className={`${btn} border border-amber-200 text-amber-800`}><Undo2 className="w-3.5 h-3.5" /> Onayı kaldır</button>
+                )}
+                {d.status !== 'blocked' && (
+                  <button onClick={() => act(d, 'blocked')} disabled={!!busy} className={`${btn} border border-rose-200 text-rose-700`}><ShieldOff className="w-3.5 h-3.5" /> Engelle</button>
+                )}
+                <button onClick={() => setEditing({ id: d.id, label: d.label || '' })} title="Adını değiştir" aria-label="Adını değiştir" className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100"><Pencil className="w-4 h-4" /></button>
+                {confirmDel === d.id ? (
+                  <span className="inline-flex items-center gap-1">
+                    <button onClick={() => { setConfirmDel(null); act(d, 'removed'); }} className={`${btn} bg-rose-600 text-white`}>Evet, sil</button>
+                    <button onClick={() => setConfirmDel(null)} className="px-2 py-1.5 text-xs text-slate-500">Vazgeç</button>
+                  </span>
+                ) : (
+                  <button onClick={() => setConfirmDel(d.id)} title="Listeden sil (cihaz yeniden onay ister)" aria-label="Cihazı sil" className="w-8 h-8 inline-flex items-center justify-center rounded-lg text-slate-500 hover:text-rose-600 hover:bg-rose-50"><Trash2 className="w-4 h-4" /></button>
+                )}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+
+      {noDevice.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-3 sm:p-4">
+          <h3 className="font-bold text-slate-900 text-sm">Onaylı cihazı olmayan aktif kullanıcılar</h3>
+          <p className="text-xs text-slate-500 mt-0.5">Bunlar şu an uygulamaya giremez. Girmeyi denediklerinde cihazları "Bekliyor" listesine düşer, size bildirim gelir.</p>
+          <div className="flex flex-wrap gap-1.5 mt-2">
+            {noDevice.map(u => <span key={u.id} className="px-2.5 py-1 rounded-full bg-slate-100 text-xs font-semibold text-slate-700 break-words">{u.fullName || u.email}</span>)}
+          </div>
+        </div>
+      )}
+      <p className="text-xs text-slate-500">Onayı kaldırılan ya da engellenen cihazın açık oturumu hemen kapanır. Silinen cihaz listeden çıkar; aynı cihaz yeniden girmek isterse tekrar onay ister.</p>
+    </div>
   );
 };
 
 type MainTab = 'people' | 'acts' | 'notifs' | 'devices';
 
 /** Yönetim: kişiler (yetki, hareket, bildirim, giriş, teklif), tüm hareketler ve tüm bildirimler (sadece yönetici görür) */
-export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; newRequest?: number; demoUsers?: Profile[]; quotes?: Quote[]; onOpenQuote?: (id: string) => void }> = ({ meId, newRequest, demoUsers, quotes = [], onOpenQuote }) => {
+export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; newRequest?: number; demoUsers?: Profile[]; demoDevices?: UserDevice[]; initialTab?: MainTab; quotes?: Quote[]; onOpenQuote?: (id: string) => void }> = ({ meId, newRequest, demoUsers, demoDevices, initialTab, quotes = [], onOpenQuote }) => {
   const [users, setUsers] = useState<Profile[] | null>(demoUsers || null);
-  const [main, setMain] = useState<MainTab>('people');
+  const [main, setMain] = useState<MainTab>(initialTab || 'people');
   const [open, setOpen] = useState<string | null>(null);
   const [ptab, setPtab] = useState<PTab>('perms');
   const [busy, setBusy] = useState('');
@@ -738,7 +825,7 @@ export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; ne
         )}
         {main === 'acts' && <AuditList names={names} users={sorted} onOpenQuote={onOpenQuote} />}
         {main === 'notifs' && <NotifList names={names} users={sorted} onOpenQuote={onOpenQuote} />}
-        {main === 'devices' && <DeviceList names={names} onCount={setDevPending} />}
+        {main === 'devices' && <DeviceList users={sorted} names={names} onCount={setDevPending} demo={demoDevices} />}
       </section>
 
       {adding && <AddUserModal onClose={() => setAdding(false)} onDone={load} />}
