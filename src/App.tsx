@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { navTransition, navDir } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
+import { leaveModalEntry } from './lib/modalBack';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2, Plus } from 'lucide-react';
 import {
@@ -206,12 +207,13 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Hızlı kısayol penceresi (Ara, Tekliflere sor, Teklif hazırla, Sesle kayıt)
   const [toolMode, setToolMode] = useState<ToolMode | null>(null);
 
-  // Sayfa geçişleri tarayıcı geçmişine yazılır: telefonun geri tuşu da önceki sayfaya döner
+  // Sayfa geçişleri tarayıcı geçmişine yazılır: telefonun geri tuşu pencereyi kapatır, sayfadan ana sayfaya döner
   useEffect(() => {
     window.history.replaceState({ tab: 'home' }, '');
     const onPop = (e: PopStateEvent) => {
       const tab = (e.state?.tab as ActiveTab) || 'home';
       const from = activeTabRef.current;
+      if (tab === from) return; // ana sayfa düğmesi sayfayı önceden değiştirdi
       activeTabRef.current = tab;
       // Safari kaydırarak geri gidişte kendi animasyonunu yaptıysa ikinci kez oynatma
       if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) setActiveTabState(tab);
@@ -228,20 +230,31 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const setActiveTab = useCallback((tab: ActiveTab) => {
     if (activeTabRef.current === tab || !tabAllowedRef.current(tab)) return;
     const from = activeTabRef.current;
+    if (tab === 'home') { goHomeRef.current(); return; }
     activeTabRef.current = tab;
-    window.history.pushState({ tab }, '');
+    // Geçmiş hep ana sayfa → sayfa (→ pencere): sayfadan sayfaya geçiş üstüne yazılır,
+    // böylece geri tuşu her sayfadan ana sayfaya döner (önceki sayfalara değil)
+    leaveModalEntry(() => {
+      if (window.history.state?.tab && window.history.state.tab !== 'home') window.history.replaceState({ tab }, '');
+      else window.history.pushState({ tab }, '');
+    });
     navTransition(navDir(from, tab), () => { setActiveTabState(tab); window.scrollTo({ top: 0 }); });
   }, []);
   const goBack = () => {
     if (window.history.state?.tab && window.history.state.tab !== 'home') window.history.back();
     else setActiveTab('home');
   };
+  // Ana sayfaya dönüş: geçmişte sayfa kaydı geri alınır (ana sayfa kaydı hep altta durur)
   const goHome = () => {
-    if (activeTab === 'home') return;
+    if (activeTabRef.current === 'home') return;
     activeTabRef.current = 'home';
-    window.history.pushState({ tab: 'home' }, '');
+    leaveModalEntry(() => {
+      if (window.history.state?.tab && window.history.state.tab !== 'home') window.history.back();
+    });
     navTransition('pop', () => { setActiveTabState('home'); window.scrollTo({ top: 0 }); });
   };
+  const goHomeRef = useRef(goHome);
+  goHomeRef.current = goHome;
   // Teklif listesinin durum filtresi; üstteki kutucuklar da bunu ayarlar
   const [quoteFilter, setQuoteFilter] = useState('all');
   // Ana sayfadan süzülmüş açılış (durum + tarih aralığı); teklifler sayfasından çıkınca unutulur
