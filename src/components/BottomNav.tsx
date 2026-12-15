@@ -42,46 +42,35 @@ export const BottomNav: React.FC<{
   };
   const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0) => (
     <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined}
-      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-center gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${on ? 'text-white font-extrabold' : 'text-[#C3D4EA] font-semibold'}`}>
-      <span className="relative flex items-center justify-center"><Icon className="w-5 h-5" strokeWidth={on ? 2.5 : 2.1} /><Dot n={badge} className="-top-2 -right-3 !ring-[#163E72]" /></span>
+      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-end pb-[7px] gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${on ? 'text-[#0B1B33] font-extrabold' : 'text-[#1F2937] font-semibold'}`}>
+      {on ? (
+        // Açık sayfa: simge bardan yukarı taşan parlak lacivert yuvarlakta
+        <span className="absolute left-1/2 -translate-x-1/2 -top-[20px] w-[46px] h-[46px] rounded-full bg-[linear-gradient(180deg,#2A5C9C_0%,#173F73_55%,#0F2E58_100%)] text-white flex items-center justify-center shadow-[0_0_0_5px_#F1F6FC,inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_16px_-6px_rgba(10,35,72,0.6)]">
+          <Icon className="w-5 h-5" strokeWidth={2.4} /><Dot n={badge} className="-top-1 -right-1" />
+        </span>
+      ) : (
+        <span className="relative flex items-center justify-center"><Icon className="w-5 h-5" strokeWidth={2.1} /><Dot n={badge} className="-top-2 -right-3" /></span>
+      )}
       <span>{label}</span>
-      {on && <span className="absolute bottom-0 w-[5px] h-[5px] rounded-full bg-[#7CC0FF] shadow-[0_0_6px_#7CC0FF]" />}
     </button>
   );
   const moreActive = rest.some(s => s.id === active);
-  const all = [
-    item('home', 'Ana Sayfa', Home, active === 'home', onHome),
-    ...main.map(s => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge)),
-    ...(onNotifs ? [item('notifs', 'Bildirimler', Bell, false, onNotifs, notifCount)] : []),
-    item('more', 'Diğer', MoreHorizontal, more || moreActive, () => setMore(true), rest.reduce((a, s) => a + (s.badge || 0), 0)),
-  ];
-  // Arama ortadaysa sekmeler iki yana bölünür (tek sayıda sağda bir fazla)
-  const half = onSearch ? Math.floor(all.length / 2) : all.length;
+  const bar = 'pointer-events-auto bg-white border border-slate-900/[0.08] shadow-[0_12px_26px_-12px_rgba(15,23,42,0.45)]';
   return (
     <>
-      {/* Alt menü: parlak lacivert tam genişlik bar; ortası tümsek, arama düğmesi tümseğin üstünde */}
-      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 pointer-events-none [--bn-gap:66px] max-[359px]:[--bn-gap:56px]"
-        style={{ ['--bn-x' as string]: `calc(2px + (100% - 4px - var(--bn-gap)) * ${half / all.length} + var(--bn-gap) / 2)` }}>
-        <div className="relative pointer-events-auto [filter:drop-shadow(0_-6px_14px_rgba(10,35,72,0.28))]">
-          {onSearch && (
-            <svg aria-hidden viewBox="0 0 168 26" className="absolute left-[var(--bn-x)] -translate-x-1/2 -top-[24px] w-[168px] h-[26px]">
-              <defs><linearGradient id="bnHump" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#2F6DB5" /><stop offset="1" stopColor="#245A9C" /></linearGradient></defs>
-              <path d="M0,24 C44,24 50,0 84,0 C118,0 124,24 168,24 L168,26 L0,26 Z" fill="url(#bnHump)" />
-              <path d="M0,24.5 C44,24.5 50,0.5 84,0.5 C118,0.5 124,24.5 168,24.5" fill="none" stroke="rgba(255,255,255,0.28)" />
-            </svg>
-          )}
-          <div className="rounded-t-[22px] bg-[linear-gradient(180deg,#245A9C_0%,#173F73_55%,#0F2E58_100%)] shadow-[inset_0_1px_0_rgba(255,255,255,0.28)] px-0.5 pb-[max(6px,env(safe-area-inset-bottom,0px))] pt-1.5 flex items-center">
-            {all.slice(0, half)}
-            {onSearch && <div className="w-[var(--bn-gap)] shrink-0" />}
-            {all.slice(half)}
-          </div>
-          {onSearch && (
-            <button onClick={onSearch} aria-label="Ara"
-              className="absolute left-[var(--bn-x)] -translate-x-1/2 -top-[30px] w-[56px] h-[56px] rounded-full bg-[linear-gradient(180deg,#5AA8F0_0%,#2F7FD6_50%,#1E63B5_100%)] text-white flex items-center justify-center shadow-[inset_0_2px_0_rgba(255,255,255,0.45),inset_0_-3px_6px_rgba(10,40,90,0.35),0_8px_16px_-6px_rgba(8,30,70,0.6)] ring-[3px] ring-[#1F5294]">
-              <Search className="w-6 h-6" strokeWidth={2.4} />
-            </button>
-          )}
+      {/* Yüzen alt menü: beyaz hap, koyu yazılar; açık sekmenin simgesi yukarı taşan lacivert yuvarlakta + sağda arama */}
+      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] flex items-end gap-1.5 pointer-events-none">
+        <div className={`${bar} flex-1 min-w-0 h-[58px] rounded-full flex items-end px-1 pb-[3px]`}>
+          {item('home', 'Ana Sayfa', Home, active === 'home', onHome)}
+          {main.map(s => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge))}
+          {onNotifs && item('notifs', 'Bildirimler', Bell, false, onNotifs, notifCount)}
+          {item('more', 'Diğer', MoreHorizontal, more || moreActive, () => setMore(true), rest.reduce((a, s) => a + (s.badge || 0), 0))}
         </div>
+        {onSearch && (
+          <button onClick={onSearch} aria-label="Ara" className={`${bar} shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full flex items-center justify-center text-[#0F172A]`}>
+            <Search className="w-[22px] h-[22px]" strokeWidth={2.3} />
+          </button>
+        )}
       </nav>
       {more && (
         <div className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex items-end" onClick={() => setMore(false)}>
