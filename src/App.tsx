@@ -25,6 +25,7 @@ import {
   localDataReady
 } from './lib/storage';
 import { supabase } from './lib/supabase';
+import { DeviceStatus, registerDevice } from './lib/devices';
 import {
   fetchAllData,
   fetchChanges,
@@ -129,7 +130,18 @@ export default function App() {
 /** Profili yükler: onaylanmamış / askıdaki kullanıcı veriye ulaşamaz */
 function Gate({ session }: { session: Session }) {
   const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
-  const load = useCallback(() => { fetchMyProfile(session.user.id).then(setProfile); }, [session.user.id]);
+  // Cihaz onayı: son bilinen onay hemen açar, sunucu cevabı arkadan düzeltir (veri sunucuda yine kilitli)
+  const [device, setDevice] = useState<DeviceStatus | undefined>(() => {
+    try { return localStorage.getItem(`enyap-device-status-${session.user.id}`) === 'approved' ? 'approved' : undefined; } catch { return undefined; }
+  });
+  const checkDevice = useCallback(() => { registerDevice(session.user.id).then(setDevice); }, [session.user.id]);
+  const load = useCallback(() => { fetchMyProfile(session.user.id).then(setProfile); checkDevice(); }, [session.user.id, checkDevice]);
+  // Onay beklerken 20 sn'de bir sorar (yalnız bu ekranda)
+  useEffect(() => {
+    if (device !== 'pending') return;
+    const t = window.setInterval(checkDevice, 20000);
+    return () => window.clearInterval(t);
+  }, [device, checkDevice]);
   useEffect(() => {
     load();
     // Yönetici yetkiyi değiştirince sayfa yenilemeden uygulanır
@@ -139,7 +151,7 @@ function Gate({ session }: { session: Session }) {
     return () => { supabase.removeChannel(ch); };
   }, [load, session.user.id]);
 
-  if (profile === undefined) {
+  if (profile === undefined || (profile?.status === 'active' && device === undefined)) {
     return (
       <div className="min-h-screen bg-white flex items-center justify-center">
         <Loader2 className="w-8 h-8 text-brand-500 animate-spin" />
@@ -152,6 +164,16 @@ function Gate({ session }: { session: Session }) {
         status={profile?.status || 'missing'}
         email={session.user.email || ''}
         onRefresh={load}
+        onSignOut={async () => { clearLocalCache(); await supabase.auth.signOut(); }}
+      />
+    );
+  }
+  if (device !== 'approved') {
+    return (
+      <PendingScreen
+        status={device === 'blocked' ? 'device-blocked' : 'device'}
+        email={session.user.email || ''}
+        onRefresh={checkDevice}
         onSignOut={async () => { clearLocalCache(); await supabase.auth.signOut(); }}
       />
     );
