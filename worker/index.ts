@@ -610,7 +610,8 @@ async function handlePushSend(req: Request): Promise<Response> {
       await fetch(`${SUPABASE_URL}/rest/v1/rpc/drop_push_subscription`, {
         method: 'POST',
         headers: { apikey: SUPABASE_KEY, authorization: `Bearer ${SUPABASE_KEY}`, 'content-type': 'application/json' },
-        body: JSON.stringify({ p_endpoint: sub.endpoint }),
+        // Anahtar = VAPID özel anahtarı (veritabanı gönderdi); bilmeyen abonelik silemez
+        body: JSON.stringify({ p_endpoint: sub.endpoint, p_key: String(vapid.private?.d || '') }),
       }).catch(() => undefined);
     }
     return json({ status: res.status }, res.ok ? 200 : 502);
@@ -1132,8 +1133,32 @@ async function handleAgent(req: Request, env: Env): Promise<Response> {
   }
 }
 
+/**
+ * Tarayıcı güvenlik başlıkları (her cevaba): site başka sitenin içine gömülemez (tıklama tuzağı),
+ * dosya türü tahmin edilmez, adres dışarıya tam gitmez, yalnız HTTPS. Mikrofon/kamera yalnız bu sitede.
+ */
+const SECURITY_HEADERS: Record<string, string> = {
+  'x-frame-options': 'SAMEORIGIN',
+  'content-security-policy': "frame-ancestors 'self'; object-src 'none'; base-uri 'self'",
+  'x-content-type-options': 'nosniff',
+  'referrer-policy': 'strict-origin-when-cross-origin',
+  'strict-transport-security': 'max-age=31536000',
+  'permissions-policy': 'camera=(self), microphone=(self), geolocation=(self), payment=()',
+};
+
+function secure(res: Response): Response {
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(SECURITY_HEADERS)) if (!out.headers.has(k)) out.headers.set(k, v);
+  return out;
+}
+
 export default {
   async fetch(req: Request, env: Env, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
+    return secure(await route(req, env, ctx));
+  },
+};
+
+async function route(req: Request, env: Env, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/ai/') && req.method === 'POST') env = withUsage(req, env, ctx, url.pathname.slice(8));
     if (url.pathname === '/api/ai/voice' && req.method === 'POST') return handleVoice(req, env);
@@ -1151,5 +1176,4 @@ export default {
     if (url.pathname === '/share-target') return handleShare(req, url);
     if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);
     return env.ASSETS.fetch(req);
-  },
-};
+}
