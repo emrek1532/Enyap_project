@@ -410,7 +410,6 @@ export const SimpleHome: React.FC<{
       )}
       </div>
 
-      {launcher && <AppsSection apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onOpen={launcher.onOpenApp} />}
 
       {/* 4. Gövde: bilgisayarda iki bağımsız sütun; tablette iki sütunlu ızgara; telefonda tek sütun */}
       <div className="relative flex flex-col gap-4 sm:gap-5 md:grid md:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
@@ -518,6 +517,8 @@ export const SimpleHome: React.FC<{
           </div>
         );
       })()}
+      {/* Uygulamalar her zaman kartların altında */}
+      {launcher && <div className="mt-4"><AppsSection apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onOpen={launcher.onOpenApp} /></div>}
       {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
       {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
     </div>
