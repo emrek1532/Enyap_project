@@ -599,7 +599,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       {isCollection && (
         <div className="inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-sm">
           {([['list', 'Tüm tahsilatlar'], ['due', 'Çek vade takvimi']] as const).map(([v, label]) => (
-            <button key={v} type="button" onClick={() => { setView(v); setDateFrom(''); setDateTo(''); setLimit(v === 'due' ? 200 : LIST_PAGE); }}
+            <button key={v} type="button" role="tab" aria-selected={view === v} onClick={() => { setView(v); setDateFrom(''); setDateTo(''); setLimit(v === 'due' ? 200 : LIST_PAGE); }}
               className={`h-9 px-4 rounded-xl text-sm font-bold ${view === v ? 'bg-[#0b2a4c] text-white' : 'text-slate-600 hover:text-slate-900'}`}>{label}</button>
           ))}
         </div>
@@ -607,7 +607,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       {!isCollection && (
         <div className="grid grid-cols-2 sm:inline-flex p-1 rounded-2xl bg-white border border-slate-200 shadow-sm">
           {([['company', 'Şirket'], ['personal', 'Şahsi']] as const).map(([v, label]) => (
-            <button key={v} type="button" onClick={() => { setScope(v); setLimit(LIST_PAGE); }}
+            <button key={v} type="button" role="tab" aria-selected={scope === v} onClick={() => { setScope(v); setLimit(LIST_PAGE); }}
               className={`h-9 px-4 rounded-xl text-sm font-bold whitespace-nowrap ${scope === v ? (v === 'personal' ? 'bg-amber-600 text-white' : 'bg-[#0b2a4c] text-white') : 'text-slate-600 hover:text-slate-900'}`}>
               {label}<span className="hidden sm:inline">{v === 'company' ? ' harcamaları' : ' harcamalar'}</span>{v === 'personal' && personalSum && personalSum.open > 0.009 && <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full ${scope === v ? 'bg-white/20' : 'bg-amber-100 text-amber-800'}`}>{trMoney(personalSum.open)}</span>}
             </button>

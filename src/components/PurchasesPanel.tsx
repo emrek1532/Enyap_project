@@ -138,7 +138,7 @@ export const PurchasesPanel: React.FC<{
       <div className="bg-white rounded-3xl border border-[#E8EEF5] p-2 sm:p-2.5 flex flex-col lg:flex-row gap-2 lg:items-center">
         <div className="flex p-1 rounded-xl bg-[#F1F4F8] shrink-0 overflow-x-auto no-scrollbar">
           {tabs.map(([k, l]) => (
-            <button key={k} type="button" onClick={() => setView(k)}
+            <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)}
               className={`h-9 px-3 sm:px-3.5 rounded-lg text-[13px] font-semibold whitespace-nowrap ${view === k ? 'bg-white text-slate-800 shadow-sm' : 'text-slate-500 hover:text-slate-700'}`}>{l}</button>
           ))}
         </div>
