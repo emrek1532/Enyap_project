@@ -1,5 +1,5 @@
-// TASLAK (yayında değil): ana sayfaya eklenebilecek yeni kartlar. Hepsi cihazdaki veriden hesaplanır (ek sorgu yok).
-// Yalnız deneme sayfası /preview3/app.html?p=home&cards=1 gösterir.
+// Ana sayfa kartları (v1.47.0): ana sayfaya eklenebilecek yeni kartlar. Hepsi cihazdaki veriden hesaplanır (ek sorgu yok).
+// Deneme: /preview3/app.html?p=home&cards=1
 import React, { useMemo } from 'react';
 import { ArrowRight, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX, AlarmClock } from 'lucide-react';
 import type { Collection, Customer, Quote, QuickNote } from '../types';
@@ -30,7 +30,7 @@ export const Row: React.FC<{ title: string; sub?: string; right?: React.ReactNod
       {chip && <span className={`shrink-0 w-[78px] text-center text-[11px] font-black px-1 py-1 rounded-md whitespace-nowrap ${chip[1] === 'red' ? 'bg-[#FDECEC] text-[#B42318]' : chip[1] === 'teal' ? 'bg-[#E6F7F4] text-[#008F79]' : chip[1] === 'blue' ? 'bg-[#F1F6FC] text-[#006DBB]' : 'bg-slate-100 text-slate-600'}`}>{chip[0]}</span>}
       <span className="flex-1 min-w-0">
         <span className="block text-[13px] font-semibold text-[#17365D] break-words leading-snug">{title}</span>
-        {sub && <span className="block text-[11px] text-[#5E7491] truncate">{sub}</span>}
+        {sub && <span className="block text-[11px] text-[#5E7491] break-words">{sub}</span>}
       </span>
       {right && <span className="shrink-0 text-[13px] font-black text-[#17365D] tabular-nums">{right}</span>}
     </button>

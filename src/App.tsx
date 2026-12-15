@@ -1066,7 +1066,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSync={() => performSync(true)}
               onSignOut={handleSignOut}
               userEmail={userEmail}
-              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); } }}
+              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); },
+                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [] } }}
             />
           </>
         )}

@@ -16,7 +16,7 @@ import { HERO_PHOTO } from './Sections';
 import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
 import { MyTasksCard, OrderWaitingCard, DueChecksCard, TodayCard, RatesCard, QuietCustomersCard } from './HomeCardsDraft';
-import type { QuickNote } from '../types';
+import { SmartTodoCard, WeekStripCard, PipelineCard, LikelyWinsCard, TargetCoachCard, ExpectedPaymentsCard, OverdueDebtorsCard, LateForCustomerCard, RequestSpeedCard, type DraftData } from './HomeCardsDraft2';
 import { AppsSection, EditHomeModal, EditHomeButton, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
 import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
 
@@ -100,10 +100,11 @@ export const SimpleHome: React.FC<{
   onOpenPurchase?: (id: string) => void;
   /** TASLAK: Uygulamalar bölümü, kart seçimi (Düzenle) ve bildirim kutusu; verilmezse ana sayfa eskisi gibi */
   launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void;
-    /** TASLAK yeni kartlar (yalnız deneme sayfası) */
-    draft?: { notes: QuickNote[]; meId: string } };
+    /** Yeni kartlar (v1.47.0; Düzenle'den kapatılabilir) */
+    draft?: Omit<DraftData, 'target'> };
 }> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
+  const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
   const now = new Date();
   const t = ymd(now);
   const canMoney = sections.includes('collections');
@@ -309,6 +310,15 @@ export const SimpleHome: React.FC<{
       { id: 'd-today', title: 'Bugün (yeni)', sub: 'Bugün verilen, onaylanan teklif ve tahsilat', icon: Sun },
       { id: 'd-rates', title: 'Döviz kurları (yeni)', sub: 'USD ve EUR teklif kuru', icon: DollarSign },
       { id: 'd-quiet', title: 'Sessizleşen müşteriler (yeni)', sub: '60 gündür teklif istemeyen alıcılar', icon: UserX },
+      { id: 'd-todo', title: 'Bugün ne yapmalıyım (yeni)', sub: 'Tüm işler tek listede, önem sırasıyla', icon: Zap },
+      { id: 'd-week', title: 'Bu hafta (yeni)', sub: 'Gün gün aranacak, vadesi gelen, termin', icon: CalendarDays },
+      canQuotes && { id: 'd-pipe', title: 'Satış hattı (yeni)', sub: 'Talep → teklif → sipariş → tedarik', icon: Layers },
+      canQuotes && { id: 'd-likely', title: 'Kazanılması muhtemel (yeni)', sub: 'Bekleyen tekliflerden şansı yüksekler', icon: TrendingUp },
+      canQuotes && { id: 'd-coach', title: 'Hedef koçu (yeni)', sub: 'Hedefe kalan ve günlük gereken', icon: Target },
+      canMoney && { id: 'd-expected', title: 'Vadesi gelen satışlar (yeni)', sub: 'Ödeme vadesi gelen onaylı teklifler', icon: Wallet },
+      showBalances && { id: 'd-debtors', title: 'Tahsilat için aranacaklar (yeni)', sub: 'Borcu olup 45+ gündür ödemeyenler', icon: Phone },
+      purchases && { id: 'd-late', title: 'Müşteriye haber ver (yeni)', sub: 'Tedarikte geciken siparişler', icon: Truck },
+      canQuotes && { id: 'd-reqspeed', title: 'Talep hızı (yeni)', sub: 'Talebe ortalama teklif süresi', icon: Clock },
     ] : []),
     { id: 'feed', title: 'Son İşlemler', sub: 'Son teklif, tahsilat ve harcamalar', icon: History },
   ].filter(Boolean)) as WidgetDef[];
@@ -479,6 +489,22 @@ export const SimpleHome: React.FC<{
           )}
         </div>
       </div>
+      {launcher?.draft && (() => {
+        const c = { quotes, collections, customers, rates, d: { ...launcher.draft, target: targets.sales }, onOpen: (w: string) => onOpen(w as Tab) };
+        return (
+          <div className="grid gap-4 md:grid-cols-2 mt-4">
+            {vis('d-todo') && <SmartTodoCard {...c} />}
+            {vis('d-week') && <WeekStripCard {...c} />}
+            {vis('d-pipe') && canQuotes && <PipelineCard {...c} />}
+            {vis('d-likely') && canQuotes && <LikelyWinsCard {...c} />}
+            {vis('d-coach') && canQuotes && <TargetCoachCard {...c} />}
+            {vis('d-expected') && canMoney && <ExpectedPaymentsCard {...c} />}
+            {vis('d-debtors') && showBalances && <OverdueDebtorsCard {...c} />}
+            {vis('d-late') && purchases && <LateForCustomerCard {...c} />}
+            {vis('d-reqspeed') && canQuotes && <RequestSpeedCard {...c} />}
+          </div>
+        );
+      })()}
       {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
       {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
     </div>

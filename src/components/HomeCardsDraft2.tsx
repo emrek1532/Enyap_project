@@ -1,5 +1,5 @@
-// TASLAK 2 (yayında değil): daha işe dönük ana sayfa kartları. Hepsi cihazdaki veriden (ek sorgu yok).
-// Deneme: /preview3/app.html?p=home&cards=2
+// Ana sayfa kartları (v1.47.0, Düzenle ile kapatılabilir): daha işe dönük ana sayfa kartları. Hepsi cihazdaki veriden (ek sorgu yok).
+// Deneme: /preview3/app.html?p=home&cards=1
 import React, { useMemo } from 'react';
 import { Sparkles, CalendarRange, GitBranch, TrendingUp, Flag, HandCoins, AlertTriangle, PhoneCall, Timer, ChevronRight } from 'lucide-react';
 import type { Collection, Customer, Quote, QuickNote } from '../types';
@@ -163,7 +163,9 @@ export const TargetCoachCard: React.FC<Common> = ({ quotes, rates, d }) => {
       <div className="px-5 pb-4">
         <div className="h-2.5 rounded-full bg-[#E6F7F4] overflow-hidden"><div className="h-full rounded-full bg-gradient-to-r from-[#006DBB] to-[#00B49A]" style={{ width: `${p}%` }} /></div>
         <p className="mt-2 text-[13px] text-[#17365D] leading-snug">
-          {left > 0
+          {!d.target
+            ? <>Bu ay için satış hedefi girilmemiş. Aylık Hedef kartından girince burada günlük gereken tutar çıkar.</>
+            : left > 0
             ? <>Hedefe <b>{lira(left)}</b> kaldı. Kalan <b>{work} iş gününde</b> günde <b className="text-[#006DBB]">{lira(left / Math.max(1, work))}</b> onay gerekiyor. {n > 0 && s >= left ? <>Bekleyenlerden en büyük <b>{n} teklif</b> onaylanırsa hedef tamam.</> : 'Bekleyen teklifler yetmiyor, yeni teklif lazım.'}</>
             : <>Bu ayın hedefi tamamlandı (<b>%{p}</b>). 🎉</>}
         </p>
