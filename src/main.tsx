@@ -2,6 +2,7 @@ import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
 import './index.css';
 import {startUpdateWatch} from './lib/appUpdate';
+import {installCloseAnimations} from './lib/modalClose';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
@@ -14,3 +15,6 @@ if ('serviceWorker' in navigator && import.meta.env.PROD) {
 
 // Yeni sürüm kontrolü: yayınlanınca ekranda "Yeni sürüm var · Güncelle" bildirimi çıkar
 startUpdateWatch();
+
+// Pencereler kapanırken iOS gibi aşağı kayarak / küçülerek kaybolur
+installCloseAnimations();
