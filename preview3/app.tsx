@@ -128,6 +128,21 @@ const demoNotifs: any[] = [
   { id: '5', kind: 'money', title: 'Çek alarmı: 1 çek 3 iş günü içinde', body: 'Enorpa Enerji 300.000,00 TL', from: 'Muhasebe', at: agoH(26), read: true },
   { id: '6', kind: 'quote', title: 'Siparişe alındı: 69690 Özer Tesisat', from: 'Sıla Nur Alçı', at: agoH(28), read: true },
 ];
+// Taslak kartlar (&cards=1): örnek görevler, sipariş bekleyen onaylı teklifler, yakın vadeli çekler
+const demoNotes: any[] = [
+  { id: 'dn1', content: 'Enorpa çek takibi: karşılık onayı al', assignedTo: ME, updatedBy: 'Emre', remindAt: dIso(-1) + 'T09:00:00', done: false },
+  { id: 'dn2', content: 'Kozanlar Jeotermal için vana numunesi gönder', assignedTo: ME, updatedBy: 'Ali Yılmaz', remindAt: dIso(0) + 'T14:30:00', done: false },
+  { id: 'dn3', content: 'Gemfa fiyat dönüşünü ara', assignedTo: ME, updatedBy: 'Sıla', done: false },
+];
+if (q.get('cards')) {
+  const old = (d: number) => new Date(Date.now() - d * 86400000).toISOString();
+  [['Ege Mekanik Taahhüt San.ve Tic.Ltd.Şti.', 95, 1840000], ['Uşak Termo Isı Sistemleri', 72, 960000], ['Konya Doğalgaz Tesisat', 130, 410000]].forEach(([n, d, t]: any, i) => {
+    customers.push({ id: 'qc' + i, name: n, city: 'Uşak', status: 'aktif', createdAt: old(400), updatedAt: old(400) });
+    liveQ.push({ id: 'qq' + i, quoteNumber: String(68000 + i), customerName: n, city: 'Uşak', status: 'onaylandi', totalAmount: t, currency: 'TRY', createdAt: old(d), updatedAt: old(d), items: [] });
+  });
+  quotes.filter((x: any) => x.status === 'onaylandi').slice(0, 3).forEach((x: any, i: number) => { x.approvedAt = new Date(Date.now() - (i * 2 + 1) * 86400000).toISOString(); x.processedAt = null; });
+  collections.filter((c: any) => c.method === 'Çek').slice(0, 5).forEach((c: any, i: number) => { c.dueDate = dIso([0, 2, 5, 12, 25][i]); c.drawer = ['Enorpa Enerji', 'Murat Doğalgaz', 'Özer Tesisat', 'Emin Mekanik', 'Duyar Isıtma'][i]; });
+}
 const App = () => {
   const [nf, setNf] = React.useState<any[]>(demoNotifs);
   const [nfOpen, setNfOpen] = React.useState(!!q.get('notifs'));
@@ -161,7 +176,7 @@ const App = () => {
       p !== 'home' && p !== 'materials' && h(PageHeader, { title: SECTION_META[p as 'quotes'].title, subtitle: SECTION_SUB[p as 'quotes'], icon: SECTION_META[p as 'quotes'].icon, onBack: () => setP('home'), action: action ? { label: action, icon: Plus, onClick: noop } : undefined, hero: HERO_IMG[p as 'quotes'], statsLine: true, statsRow: p === 'collections' || p === 'expenses' || p === 'quotes', stats: pageStats(p, { quotes, customers, collections, expenses, notes, activities } as any, rates, undefined, p === 'quotes' ? qv : null, lv) }),
       p === 'home' && h(SimpleHome, { purchases: pos, meId: ME, onOpenPurchase: () => setP('purchases'), showBalances: true, quotes: qs, customers, collections, expenses, sections: ['quotes', 'materials', 'customers', 'collections', 'expenses', 'reports'], onOpen: setP, onOpenQuotes: () => setP('quotes'), onOpenQuote: noop,
         canAdd: allow, onNewQuote: noop, onNewCollection: noop, onNewExpense: noop, ...user, tools, onOpenTool: setTool, reviewQuotes: qs.filter((x: any) => x.reviewPending), myRequests: q.get('me') === 'sila' || q.get('launch') ? reqs.filter(r => r.assignedTo === SILA && r.status !== 'yuklendi') : [], onSetStatus: (id: string, status: any) => patch(id, { status }), onPatchQuote: patch, syncStatus: sync, onSync: noop, onSignOut: noop,
-        launcher: { apps: secs.filter(x => x.id !== 'posuppliers').map(x => ({ ...x, badge: x.id === 'purchases' ? 1 : x.id === 'notes' ? 1 : x.badge })), onOpenApp: setP, notifs: nf, onOpenNotifs: () => setNfOpen(true) } }),
+        launcher: { apps: secs.filter(x => x.id !== 'posuppliers').map(x => ({ ...x, badge: x.id === 'purchases' ? 1 : x.id === 'notes' ? 1 : x.badge })), onOpenApp: setP, notifs: nf, onOpenNotifs: () => setNfOpen(true), ...(q.get('cards') ? { draft: { notes: demoNotes, meId: ME, requests: reqs as any, purchases: pos } } : {}) } }),
       p === 'posuppliers' && h(PoSuppliersPanel, { orders: pos, canEdit: true, onOpenOrder: noop, newRequest: q.get('po') === 'form' ? 1 : 0 } as any),
       p === 'purchases' && h(PurchasesPanel, { orders: pos, customers, quotes: [...quotes, { id: 'qdemo', quoteNumber: '69715', rev: 2, customerName: customers[0].name, status: 'onaylandi', approvedAt: new Date().toISOString(), createdAt: new Date().toISOString(), currency: 'TRY', totalAmount: 0, items: [['ECO SNL-65/250 4 KW 1450 D/D SANTRİFÜJ POMPA', 1], ['GENLEŞME TANKI 500 LT', 2], ['KÜRESEL VANA 2"', 10], ['PİSLİK TUTUCU DN65', 2], ['MANOMETRE 0-10 BAR', 4]].map(([n, q], i) => ({ id: 'qi' + i, productName: n, code: ['ECO.SNL65250', 'GT.500', 'KV.2', 'PT.DN65', ''][i], quantity: q, unit: 'Adet' })).concat([{ id: 'qb1', productName: 'BAYMAK DUOTEC COMBI 24 KW', code: 'BAY.0010024', quantity: 6, unit: 'Adet', unitPrice: 31500, discount: 5 }, { id: 'qb2', productName: 'BACA SETİ', code: 'BAY.0020060', quantity: 6, unit: 'Adet', unitPrice: 2900, discount: 5 }] as any) } as any], meId: ME, people: [{ id: ME, fullName: 'Emre' }, { id: SILA, fullName: 'Sıla' }], canEdit: true, canDelete: true, onSaved: noop, openId: q.get('po') && q.get('po') !== 'form' ? q.get('po') : null, newRequest: q.get('po') === 'form' ? 1 : 0 } as any),
       p === 'requests' && h(RequestsPanel, { requests: reqs, customers, quotes, meId: q.get('me') === 'sila' ? SILA : ME, assignees: people, canEdit: true, reading: new Set(q.get('reading') ? ['r2'] : []), onSaved: noop, onRead: noop, onDraft: (d: any) => { (window as any).__draft = d; setRd(d); }, onOpenQuote: noop, onExcelQuote: async () => undefined, openId: q.get('req') && q.get('req') !== 'form' ? 'r' + q.get('req') : null, newRequest: q.get('req') === 'form' ? 1 : 0, shared: q.get('shared') ? { text: 'Merhaba\n5 adet 1" pislik tutucu\n2 adet 24 kw kombi' } : null } as any),
