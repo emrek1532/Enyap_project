@@ -1275,7 +1275,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
       <BottomNav
         sections={navSections}
-        primary={['quotes', 'requests'].filter(id => tabAllowed(id as ActiveTab))}
+        primary={['quotes', 'customers'].filter(id => tabAllowed(id as ActiveTab))}
         notifCount={inbox.unread}
         onNotifs={() => { inbox.refresh(); setNotifOpen(true); }}
         onSearch={() => openTool('search')}
