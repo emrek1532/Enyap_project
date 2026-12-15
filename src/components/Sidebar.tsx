@@ -54,7 +54,7 @@ export const Sidebar: React.FC<{
     return () => { el.removeEventListener('wheel', block); el.removeEventListener('touchmove', block); };
   }, []);
   return (
-    <aside ref={asideRef} className="hidden md:flex fixed inset-y-0 left-0 z-40 w-60 flex-col overflow-hidden bg-gradient-to-b from-[#0A1E3D] via-[#0C2850] to-[#0B2343] text-white pt-safe border-r border-white/5">
+    <aside ref={asideRef} className="vt-sidebar hidden md:flex fixed inset-y-0 left-0 z-40 w-60 flex-col overflow-hidden bg-gradient-to-b from-[#0A1E3D] via-[#0C2850] to-[#0B2343] text-white pt-safe border-r border-white/5">
       {/* Süs (tıklanmaz): sağ alt yarıda kavisli, yumuşak mavi parlama */}
       <svg aria-hidden viewBox="0 0 240 1000" preserveAspectRatio="none" className="pointer-events-none absolute inset-0 w-full h-full">
         <defs>

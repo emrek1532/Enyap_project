@@ -45,7 +45,7 @@ export const BottomNav: React.FC<{
   const moreActive = rest.some(s => s.id === active);
   return (
     <>
-      <nav className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur rounded-t-3xl shadow-[0_-8px_24px_-12px_rgba(15,50,100,0.25)] border-t border-slate-100 pb-[env(safe-area-inset-bottom,0px)]">
+      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur rounded-t-3xl shadow-[0_-8px_24px_-12px_rgba(15,50,100,0.25)] border-t border-slate-100 pb-[env(safe-area-inset-bottom,0px)]">
         <div className="flex items-stretch px-1 pt-1">
           {item('home', 'Ana Sayfa', Home, active === 'home', onHome)}
           {main.map(s => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge))}

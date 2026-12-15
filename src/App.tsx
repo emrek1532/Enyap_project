@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
+import { navTransition, navDir } from './lib/navTransition';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2, Plus } from 'lucide-react';
 import {
@@ -205,7 +206,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Sayfa geçişleri tarayıcı geçmişine yazılır: telefonun geri tuşu da önceki sayfaya döner
   useEffect(() => {
     window.history.replaceState({ tab: 'home' }, '');
-    const onPop = (e: PopStateEvent) => setActiveTabState((e.state?.tab as ActiveTab) || 'home');
+    const onPop = (e: PopStateEvent) => {
+      const tab = (e.state?.tab as ActiveTab) || 'home';
+      const from = activeTabRef.current;
+      activeTabRef.current = tab;
+      // Safari kaydırarak geri gidişte kendi animasyonunu yaptıysa ikinci kez oynatma
+      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) setActiveTabState(tab);
+      else navTransition(navDir(from, tab), () => setActiveTabState(tab));
+    };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -216,10 +224,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   tabAllowedRef.current = tabAllowed;
   const setActiveTab = useCallback((tab: ActiveTab) => {
     if (activeTabRef.current === tab || !tabAllowedRef.current(tab)) return;
+    const from = activeTabRef.current;
     activeTabRef.current = tab;
     window.history.pushState({ tab }, '');
-    setActiveTabState(tab);
-    window.scrollTo({ top: 0 });
+    navTransition(navDir(from, tab), () => { setActiveTabState(tab); window.scrollTo({ top: 0 }); });
   }, []);
   const goBack = () => {
     if (window.history.state?.tab && window.history.state.tab !== 'home') window.history.back();
@@ -228,9 +236,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const goHome = () => {
     if (activeTab === 'home') return;
     activeTabRef.current = 'home';
-    setActiveTabState('home');
     window.history.pushState({ tab: 'home' }, '');
-    window.scrollTo({ top: 0 });
+    navTransition('pop', () => { setActiveTabState('home'); window.scrollTo({ top: 0 }); });
   };
   // Teklif listesinin durum filtresi; üstteki kutucuklar da bunu ayarlar
   const [quoteFilter, setQuoteFilter] = useState('all');
@@ -987,7 +994,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       <UpdateBanner />
 
       {/* Bilgisayar/tablette üst çubuk yok: ara, eşitle, bildirim, kılavuz, çıkış sol menünün altında; sürüm koyu bantta */}
-      <div className="sticky top-0 z-30 md:hidden">
+      <div className="vt-header sticky top-0 z-30 md:hidden">
       <Header
         syncStatus={syncStatus}
         onTriggerSync={() => performSync(true)}
@@ -1000,7 +1007,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       </div>
 
       {/* Main App Content Area */}
-      <main className="max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 flex-1 min-w-0">
+      <main className="vt-page max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 flex-1 min-w-0">
         {rejected.length > 0 && (
           <div className="mb-4 rounded-xl border border-red-200 bg-red-50 text-red-800 text-sm p-3 flex gap-3 items-start">
             <div className="flex-1 min-w-0">
