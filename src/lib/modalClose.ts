@@ -28,7 +28,7 @@ function animateOut(el: HTMLElement) {
   let done = false;
   const remove = () => { if (!done) { done = true; clone.remove(); } };
   clone.addEventListener('animationend', e => { if (e.target === clone) remove(); });
-  setTimeout(remove, 450);
+  setTimeout(remove, 300);
 }
 
 export function installCloseAnimations() {
@@ -40,7 +40,11 @@ export function installCloseAnimations() {
     if (t instanceof Element) scrolls.set(t, t.scrollTop);
   }, { capture: true, passive: true });
   new MutationObserver(records => {
-    if (reduce.matches || document.hidden) return;
+    if (reduce.matches || document.hidden || document.documentElement.dataset.nav) return;
+    // Pencere başka pencereyle değiştiyse (ör. teklif → düzenle) eski kopyayı oynatma: üst üste binmesin
+    const opened = records.some(r => Array.from(r.addedNodes).some(n => n instanceof HTMLElement
+      && (n.matches('.fixed.inset-0') || !!n.querySelector('.fixed.inset-0'))));
+    if (opened) return;
     for (const r of records) {
       r.removedNodes.forEach(n => {
         if (!(n instanceof HTMLElement) || n.classList.contains('ios-closing')) return;
