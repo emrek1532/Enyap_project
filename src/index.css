@@ -260,6 +260,17 @@ html[data-nav="fade"] ::view-transition-new(page) { animation: ios-fade-up .3s c
   }
 }
 
+/* Kapanış (lib/modalClose.ts kopyası): arka plan söner, telefonda aşağı kayar, geniş ekranda küçülerek kaybolur */
+@keyframes ios-backdrop-out { to { background-color: transparent; backdrop-filter: none; } }
+@keyframes ios-sheet-out { from { transform: none; } to { transform: translateY(100%); } }
+@keyframes ios-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.96); } }
+.fixed.inset-0.ios-closing { animation: ios-backdrop-out .35s ease-in forwards; }
+.fixed.inset-0.ios-closing:not(.flex-col) > * { animation: ios-sheet-out .35s cubic-bezier(.32, .72, 0, 1) forwards; }
+.fixed.inset-0.ios-closing.flex-col { animation: ios-pop-out .22s ease-in forwards; }
+@media (min-width: 640px) {
+  .fixed.inset-0.ios-closing:not(.flex-col) > * { animation: ios-pop-out .22s ease-in forwards; }
+}
+
 /* Düğmeye basınca iOS gibi hafif küçülüp solar, bırakınca yaylanarak döner */
 @media (prefers-reduced-motion: no-preference) {
   :where(button, a[href], [role="button"]):not(:disabled) {
