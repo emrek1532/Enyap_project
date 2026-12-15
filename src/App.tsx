@@ -49,6 +49,8 @@ import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchase, fetchPurchaseAs
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, patchRequest, subscribeRequests, addRequestFile } from './lib/requests';
 import { useSetting } from './lib/settings';
 import { BottomNav } from './components/BottomNav';
+import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
+import { useInbox } from './lib/notifInbox';
 import { readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
@@ -914,6 +916,18 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const myUrgentPo = purchases.filter(p => isUrgentFor(p, profile.id)).length;
   const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo };
   const navSections = MENU_ORDER.filter(tabAllowed).map(id => ({ id, ...SECTION_META[id], title: MENU_TITLE[id] || SECTION_META[id].title, badge: navBadge[id] || 0 }));
+  // Bildirim kutusu: gönderilen bildirimlerin kaydı; dokununca bildirimdeki adres uygulama içinde açılır
+  const inbox = useInbox(profile.id);
+  const [notifOpen, setNotifOpen] = useState(false);
+  const openNotif = (n: HomeNotif) => {
+    const p = new URLSearchParams((n.url || '').split('?')[1] || '');
+    const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note');
+    if (!q && !r && !nt) return;
+    setNotifOpen(false);
+    if (q) setOpenQuoteId(q);
+    else if (r) { setActiveTab('requests'); setOpenRequestId(r); }
+    else if (nt) { setActiveTab('notes'); setHighlightNote(nt); }
+  };
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo;
@@ -1052,6 +1066,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSync={() => performSync(true)}
               onSignOut={handleSignOut}
               userEmail={userEmail}
+              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); } }}
             />
           </>
         )}
@@ -1260,7 +1275,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
       <BottomNav
         sections={navSections}
-        primary={['quotes', 'requests', 'customers'].filter(id => tabAllowed(id as ActiveTab))}
+        primary={['quotes', 'requests'].filter(id => tabAllowed(id as ActiveTab))}
+        notifCount={inbox.unread}
+        onNotifs={() => { inbox.refresh(); setNotifOpen(true); }}
+        onSearch={() => openTool('search')}
         active={activeTab}
         onOpen={id => setActiveTab(id as ActiveTab)}
         onHome={goHome}
@@ -1268,6 +1286,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         userEmail={userEmail}
       />
 
+      {notifOpen && <NotificationsModal items={inbox.items} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
       {toolMode && (
         <QuickToolsModal
           mode={toolMode}

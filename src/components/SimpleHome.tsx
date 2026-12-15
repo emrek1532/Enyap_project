@@ -15,6 +15,7 @@ import type { ActiveTab } from './Sections';
 import { HERO_PHOTO } from './Sections';
 import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
+import { AppsSection, EditHomeModal, EditHomeButton, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
 import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
 
 type Tab = Exclude<ActiveTab, 'home'>;
@@ -95,7 +96,9 @@ export const SimpleHome: React.FC<{
   purchases?: PurchaseOrder[];
   meId?: string;
   onOpenPurchase?: (id: string) => void;
-}> = ({ purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
+  /** TASLAK: Uygulamalar bölümü, kart seçimi (Düzenle) ve bildirim kutusu; verilmezse ana sayfa eskisi gibi */
+  launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void };
+}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const now = new Date();
   const t = ymd(now);
@@ -279,6 +282,24 @@ export const SimpleHome: React.FC<{
     canAdd.collection && { key: 'c', label: 'Tahsilat', icon: Wallet, on: onNewCollection, tone: 'from-[#D3EEFB] to-[#EFF9FE] text-[#009FE3]', ring: 'bg-white/80' },
     canAdd.expense && { key: 'e', label: 'Harcama', icon: Receipt, on: onNewExpense, tone: 'from-[#D8F1F0] to-[#F0F9FA] text-[#008F79]', ring: 'bg-white/80' },
   ].filter(Boolean) as { key: string; label: string; icon: React.ElementType; on: () => void; tone: string; ring: string }[];
+  // Taslak: kart (widget) ve uygulama seçimi cihazda saklanır
+  const [hiddenW, setHiddenW] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('home-widgets-off') || '[]'); } catch { return []; } });
+  const [hiddenA, setHiddenA] = useState<string[]>(() => { try { return JSON.parse(localStorage.getItem('home-apps-off') || '[]'); } catch { return []; } });
+  const saveW = (l: string[]) => { setHiddenW(l); localStorage.setItem('home-widgets-off', JSON.stringify(l)); };
+  const saveA = (l: string[]) => { setHiddenA(l); localStorage.setItem('home-apps-off', JSON.stringify(l)); };
+  const [homeModal, setHomeModal] = useState<'edit' | null>(null);
+  const vis = (id: string) => !launcher || !hiddenW.includes(id);
+  const notifs = launcher?.notifs || [];
+  const widgetDefs = ([
+    hasInbox && { id: 'inbox', title: 'Gelen işler', sub: 'Sana atanan talepler, kontrol bekleyenler', icon: Inbox },
+    purchases && { id: 'po', title: 'Satın Alma · Terminler', sub: 'Geciken, bugün ve bu hafta gelecekler', icon: Truck },
+    launcher?.notifs && { id: 'notif', title: 'Son bildirimler', sub: 'Son 3 bildirim, okunmamış sayısı', icon: BellRing },
+    canQuotes && { id: 'sales', title: 'Satış Performansı', sub: 'Son 6 ay / yıl grafiği, ay sonu tahmini', icon: BarChart3 },
+    canQuotes && { id: 'decide', title: 'Takip · karar bekleyenler', sub: 'Bekleyen, bugün aranacak, süresi dolan', icon: Clock },
+    (canQuotes || canMoney) && { id: 'target', title: 'Aylık Hedef', sub: 'Hedefin yüzdesi ve ay sonu tahmini', icon: Target },
+    (canQuotes || canMoney) && { id: 'money', title: 'Para özeti', sub: 'Alacak, tahsilat, ürünler', icon: Coins },
+    { id: 'feed', title: 'Son İşlemler', sub: 'Son teklif, tahsilat ve harcamalar', icon: History },
+  ].filter(Boolean)) as WidgetDef[];
   const glass = 'bg-white/10 hover:bg-white/15 border border-white/15 text-white';
 
   return (
@@ -354,10 +375,12 @@ export const SimpleHome: React.FC<{
       )}
       </div>
 
+      {launcher && <AppsSection apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onOpen={launcher.onOpenApp} />}
+
       {/* 4. Gövde: bilgisayarda iki bağımsız sütun; tablette iki sütunlu ızgara; telefonda tek sütun */}
       <div className="relative flex flex-col gap-4 sm:gap-5 md:grid md:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
         <div className="max-lg:contents lg:flex lg:flex-col lg:gap-5 min-w-0">
-          {canQuotes && (
+          {canQuotes && vis('sales') && (
             <Card className="order-2 md:col-span-2" title="Satış Performansı" icon={BarChart3}
               right={<Tabs value={chart} onChange={k => setChart(k as Chart)} items={[['6m', 'Son 6 Ay'], ['year', 'Yıl'], ['all', 'Tümü']]} />}>
               <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 sm:px-5 text-xs text-slate-600">
@@ -372,13 +395,13 @@ export const SimpleHome: React.FC<{
               {showMore && <StatusSplit st={s.status} conv={conv} title={title} onPick={status => openQuotes({ status, from: monthFrom, to: monthTo })} />}
             </Card>
           )}
-          {canQuotes && (
+          {canQuotes && vis('decide') && (
             <DecisionList className="order-3 md:col-span-2" pending={pending} rates={rates}
               onOpen={onShowQuote || onOpenQuote} onAll={status => openQuotes({ status })}
               onApprove={onSetStatus ? q => onSetStatus(q.id, 'onaylandi') : undefined}
               onTomorrow={onPatchQuote ? q => onPatchQuote(q.id, { followUpAt: plusDays(1) }) : undefined} />
           )}
-          {feed.length > 0 && (
+          {feed.length > 0 && vis('feed') && (
             <Card className="order-6 md:col-span-2" title="Son İşlemler" icon={History} right={canQuotes ? <SeeAll onClick={() => openQuotes({ status: 'all' })} /> : undefined}>
               <ul className="px-2 sm:px-3 pb-3 divide-y divide-[#E2EAF3]">
                 {feed.map(f => {
@@ -406,7 +429,7 @@ export const SimpleHome: React.FC<{
           )}
         </div>
         <div className="max-lg:contents lg:flex lg:flex-col lg:gap-5 min-w-0">
-          {hasInbox && (
+          {hasInbox && vis('inbox') && (
             <TodoList className="order-1 md:col-span-2 lg:col-span-1" tone="sky" icon={Inbox} title="Gelen işler" n={myRequests.length + reviewQuotes.length}>
               {myRequests.slice(0, 4).map(r => (
                 <TodoRow key={r.id} onClick={() => onOpenRequest?.(r.id)} tag="Talep" title={r.customerName} sub={r.note} />
@@ -416,16 +439,19 @@ export const SimpleHome: React.FC<{
               ))}
             </TodoList>
           )}
-          {purchases && purchases.some(isOpenPo) && (
+          {launcher && notifs.length > 0 && vis('notif') && (
+            <NotifCard className="order-1 md:col-span-2 lg:col-span-1" items={notifs} onAll={() => launcher.onOpenNotifs?.()} />
+          )}
+          {purchases && purchases.some(isOpenPo) && vis('po') && (
             <PurchaseCard className="order-1 md:col-span-2 lg:col-span-1" orders={purchases} meId={meId}
               onOpen={id => onOpenPurchase?.(id)} onAll={() => onOpen('purchases')} />
           )}
-          {(canQuotes || canMoney) && !isYear && (
+          {(canQuotes || canMoney) && !isYear && vis('target') && (
             <Card className="order-4" title={canMoney ? 'Aylık Hedef' : 'Satış Hedefi'} icon={Target} right={<span className="text-xs font-bold text-[#006DBB]">{isCurrent ? 'Bu Ay' : AY_UZUN[period.m]}</span>}>
               <TargetCard cur={s.cur} canQuotes={canQuotes} canMoney={canMoney} day={isCurrent ? now.getDate() : s.dim} dim={s.dim} forecast={isCurrent && canQuotes ? forecast : undefined} />
             </Card>
           )}
-          {(canQuotes || canMoney || (showBalances && money3.debtors.length > 0)) && (
+          {(canQuotes || canMoney || (showBalances && money3.debtors.length > 0)) && vis('money') && (
             <div className={`order-5 min-w-0 flex ${isYear ? 'md:col-span-2 lg:col-span-1' : ''}`}>
               <MoneyCard data={money3} canQuotes={canQuotes} canMoney={canMoney} periodTitle={title}
                 onOpenCustomer={onOpenCustomer} onAllDebtors={() => onOpen('customers')} onAllPaid={() => onOpen('collections')} />
@@ -433,6 +459,8 @@ export const SimpleHome: React.FC<{
           )}
         </div>
       </div>
+      {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
+      {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
     </div>
   );
 };

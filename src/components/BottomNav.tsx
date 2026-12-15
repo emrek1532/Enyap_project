@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Home, MoreHorizontal, LogOut, Bell, BellOff, X } from 'lucide-react';
+import { Home, MoreHorizontal, LogOut, Bell, BellOff, X, Search } from 'lucide-react';
 import { disablePush, enablePush, pushEnabled, pushSupported } from '../lib/push';
 import { HelpGuide } from './HelpGuide';
 import { ShortcutKeys } from './ShortcutKeys';
@@ -23,7 +23,12 @@ export const BottomNav: React.FC<{
   onHome: () => void;
   onSignOut: () => void;
   userEmail: string;
-}> = ({ sections, primary, active, onOpen, onHome, onSignOut, userEmail }) => {
+  /** Bildirim kutusu (okunmamış sayısı) */
+  notifCount?: number;
+  onNotifs?: () => void;
+  /** Sağdaki yuvarlak arama düğmesi */
+  onSearch?: () => void;
+}> = ({ sections, primary, active, onOpen, onHome, onSignOut, userEmail, notifCount = 0, onNotifs, onSearch }) => {
   const [more, setMore] = useState(false);
   const main = primary.map(id => sections.find(s => s.id === id)).filter(Boolean) as NavSection[];
   const rest = sections.filter(s => !primary.includes(s.id));
@@ -36,21 +41,29 @@ export const BottomNav: React.FC<{
     } catch (e) { alert(e instanceof Error ? e.message : 'Bildirim açılamadı.'); }
   };
   const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0) => (
-    <button key={key} onClick={onClick}
-      className={`flex-1 min-w-0 flex flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-bold ${on ? 'text-brand-600' : 'text-slate-500'}`}>
-      <span className={`relative w-11 h-7 rounded-full flex items-center justify-center transition ${on ? 'bg-gradient-to-r from-brand-500 to-sky-500 text-white shadow-sm' : ''}`}><Icon className="w-5 h-5" /><Dot n={badge} className="-top-1.5 -right-1" /></span>
+    <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined}
+      className={`flex-1 min-w-0 h-[54px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold tracking-[-0.01em] transition ${on ? 'bg-[#EAF5FC] text-[#006DBB]' : 'text-[#5E7491]'}`}>
+      <span className="relative flex items-center justify-center"><Icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 2} /><Dot n={badge} className="-top-2 -right-3" /></span>
       <span className="truncate max-w-full">{label}</span>
     </button>
   );
   const moreActive = rest.some(s => s.id === active);
   return (
     <>
-      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/95 backdrop-blur rounded-t-3xl shadow-[0_-8px_24px_-12px_rgba(15,50,100,0.25)] border-t border-slate-100 pb-[env(safe-area-inset-bottom,0px)]">
-        <div className="flex items-stretch px-1 pt-1">
+      {/* Yüzen alt menü: hap biçiminde sekmeler + sağda ayrı yuvarlak arama düğmesi */}
+      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] flex items-center gap-1.5 pointer-events-none">
+        <div className="pointer-events-auto flex-1 min-w-0 h-[64px] rounded-full bg-white/95 backdrop-blur-xl border border-white shadow-[0_10px_30px_-12px_rgba(18,52,91,0.45)] flex items-center px-1">
           {item('home', 'Ana Sayfa', Home, active === 'home', onHome)}
           {main.map(s => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge))}
+          {onNotifs && item('notifs', 'Bildirimler', Bell, false, onNotifs, notifCount)}
           {item('more', 'Diğer', MoreHorizontal, more || moreActive, () => setMore(true), rest.reduce((a, s) => a + (s.badge || 0), 0))}
         </div>
+        {onSearch && (
+          <button onClick={onSearch} aria-label="Ara"
+            className="pointer-events-auto shrink-0 w-[58px] h-[58px] rounded-full bg-white/95 backdrop-blur-xl border border-white shadow-[0_10px_30px_-12px_rgba(18,52,91,0.45)] flex items-center justify-center text-[#173F73]">
+            <Search className="w-6 h-6" />
+          </button>
+        )}
       </nav>
       {more && (
         <div className="md:hidden fixed inset-0 z-50 bg-slate-900/50 flex items-end" onClick={() => setMore(false)}>
