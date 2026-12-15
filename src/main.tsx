@@ -19,6 +19,9 @@ window.setTimeout(() => sessionStorage.removeItem('enyap-chunk-reload'), 30000);
 // Geri tuşu önce açık pencereyi kapatır (App'in sayfa geçmişi dinleyicisinden önce kurulmalı)
 installModalBack();
 
+// Android'de ağır görsel efektler (bulanıklık) kapatılır: bkz. index.css html.is-android
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('is-android');
+
 createRoot(document.getElementById('root')!).render(<App />);
 
 // PWA: mobilde "Ana Ekrana Ekle" ile uygulama gibi kurulabilir ve çevrimdışı açılır

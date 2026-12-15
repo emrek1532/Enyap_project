@@ -219,7 +219,8 @@ html, body {
 
 /* Pencereler: telefonda alttan kayar (iOS sheet), geniş ekranda hafif büyüyerek belirir.
    Dolgu "backwards": animasyon bitince transform kalmaz (içteki sabit/yapışkan öğeleri bozmaz). */
-@keyframes ios-backdrop { from { background-color: transparent; backdrop-filter: none; } }
+/* Karartma yalnız opaklıkla (GPU'da): renk/bulanıklık animasyonu Android'de tam ekranı her karede boyatıyordu */
+@keyframes ios-backdrop { from { opacity: 0; } }
 @keyframes ios-sheet { from { transform: translateY(100%); } to { transform: none; } }
 @keyframes ios-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
@@ -232,7 +233,7 @@ html, body {
 }
 
 /* Kapanış (lib/modalClose.ts kopyası): arka plan söner, telefonda aşağı kayar, geniş ekranda küçülerek kaybolur */
-@keyframes ios-backdrop-out { to { background-color: transparent; backdrop-filter: none; } }
+@keyframes ios-backdrop-out { to { opacity: 0; } }
 @keyframes ios-sheet-out { from { transform: none; } to { transform: translateY(100%); } }
 @keyframes ios-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.97); } }
 .fixed.inset-0.ios-closing { animation: ios-backdrop-out .2s ease-in forwards; }
@@ -245,7 +246,8 @@ html, body {
 /* Düğmeye basınca iOS gibi hafif küçülüp solar */
 @media (prefers-reduced-motion: no-preference) {
   :where(button, a[href], [role="button"]):not(:disabled) {
-    transition-property: color, background-color, border-color, box-shadow, opacity, scale, translate, transform;
+    /* Yalnız GPU'da çalışan özellikler: renk/kenarlık/gölge geçişi Android'de her karede boyama yapıyordu */
+    transition-property: opacity, scale, translate, transform;
     transition-duration: .15s;
     transition-timing-function: ease-out;
     -webkit-tap-highlight-color: transparent;
@@ -255,4 +257,11 @@ html, body {
     opacity: .8;
     transition-duration: .05s;
   }
+}
+
+/* Android (Chrome): arka plan bulanıklığı (backdrop-filter) kaydırırken ve animasyonda her karede yeniden
+   hesaplanıyor, orta sınıf telefonlarda takılma yapıyordu. iPhone'da kalır; Android'de kapalı (main.tsx is-android). */
+html.is-android *, html.is-android *::before, html.is-android *::after {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
 }

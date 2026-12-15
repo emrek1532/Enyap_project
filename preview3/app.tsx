@@ -21,6 +21,7 @@ const { QuickToolsModal, toolList } = await import('../src/components/QuickTools
 const { Plus } = await import('lucide-react');
 const { navTransition, navDir } = await import('../src/lib/navTransition');
 const { KeepAlive } = await import('../src/components/KeepAlive');
+if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('is-android');
 (await import('../src/lib/modalClose')).installCloseAnimations();
 (await import('../src/lib/tabTransition')).installTabTransitions();
 (await import('../src/lib/appearAnimations')).installAppearAnimations();
