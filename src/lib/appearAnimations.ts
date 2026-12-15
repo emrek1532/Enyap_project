@@ -8,8 +8,8 @@
  */
 const ROWS = 'tbody > tr, .divide-y > *, ul > li, ol > li';
 const EASE = 'cubic-bezier(.32, .72, 0, 1)';
-const MAX_STAGGER = 10;
-const MAX_ROWS = 20;
+const MAX_STAGGER = 8;
+const MAX_ROWS = 16;
 
 let armedUntil = 0;
 const arm = (ms: number) => { armedUntil = Math.max(armedUntil, performance.now() + ms); };
@@ -26,7 +26,7 @@ function staggerRows(rows: Element[]) {
     if (!(row instanceof HTMLElement) || !onScreen(row)) continue;
     row.animate(
       [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 220, delay: Math.min(i, MAX_STAGGER) * 12, easing: EASE, fill: 'backwards' },
+      { duration: 180, delay: Math.min(i, MAX_STAGGER) * 10, easing: EASE, fill: 'backwards' },
     );
     i++;
   }
