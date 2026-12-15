@@ -23,6 +23,8 @@ const { navTransition, navDir } = await import('../src/lib/navTransition');
 (await import('../src/lib/modalClose')).installCloseAnimations();
 (await import('../src/lib/tabTransition')).installTabTransitions();
 (await import('../src/lib/appearAnimations')).installAppearAnimations();
+const { installModalBack, leaveModalEntry } = await import('../src/lib/modalBack');
+installModalBack();
 const { AccessContext } = await import('../src/lib/access');
 const admin = { id: 'x', email: 'e@x.com', fullName: 'Emre KARAKAYA', isAdmin: true, status: 'active', perms: {}, lastSeen: null, createdAt: '' } as any;
 const { NewQuoteModal } = await import('../src/components/NewQuoteModal');
@@ -148,7 +150,16 @@ const App = () => {
   const patch = (id: string, p: any) => setQs(l => l.map(x => (x.id === id ? { ...x, ...p, updatedAt: new Date().toISOString() } : x)));
   const [p, setP0] = React.useState<any>(q.get('p') || 'home');
   const pRef = React.useRef(p); pRef.current = p;
-  const setP = (t: any) => { if (t === pRef.current) return; const from = pRef.current; pRef.current = t; navTransition(navDir(from, t), () => { setP0(t); window.scrollTo({ top: 0 }); }); };
+  const setP = (t: any) => { if (t === pRef.current) return; const from = pRef.current; pRef.current = t;
+    leaveModalEntry(() => { const cur = window.history.state?.tab; if (t === 'home') { if (cur && cur !== 'home') window.history.back(); } else if (cur && cur !== 'home') window.history.replaceState({ tab: t }, ''); else window.history.pushState({ tab: t }, ''); });
+    navTransition(navDir(from, t), () => { setP0(t); window.scrollTo({ top: 0 }); }); };
+  // Sayfa geçmişi (uygulamadaki gibi): telefonun geri tuşu önceki sayfaya döner
+  React.useEffect(() => {
+    window.history.replaceState({ tab: pRef.current }, '');
+    const onPop = (e: PopStateEvent) => { const t = e.state?.tab || 'home'; if (t === pRef.current) return; pRef.current = t; setP0(t); };
+    window.addEventListener('popstate', onPop);
+    return () => window.removeEventListener('popstate', onPop);
+  }, []);
   const [tool, setTool] = React.useState<any>(q.get('tool'));
   const [rd, setRd] = React.useState<any>(null);
   const [f, setF] = React.useState('all');
