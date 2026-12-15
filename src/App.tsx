@@ -1028,7 +1028,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // "Yeni …" düğmeleri bandın altında değil, her listenin arama kutusunun yanında (NewButton)
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-[#eef4fb] via-[#F1F6FC] to-[#eaf1fa] text-slate-900 flex flex-col pb-24 md:pb-8 md:pl-60">
+    <div className="min-h-screen bg-gradient-to-br from-[#eef4fb] via-[#F1F6FC] to-[#eaf1fa] text-slate-900 flex flex-col pb-[calc(96px+env(safe-area-inset-bottom,0px))] md:pb-8 md:pl-60">
 
       <Sidebar
         sections={navSections}

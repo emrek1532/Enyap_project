@@ -42,26 +42,33 @@ export const BottomNav: React.FC<{
   };
   const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0) => (
     <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined}
-      className={`flex-1 min-w-0 h-[54px] rounded-full flex flex-col items-center justify-center gap-0.5 text-[11px] font-semibold tracking-[-0.01em] transition ${on ? 'bg-[#EAF5FC] text-[#006DBB]' : 'text-[#5E7491]'}`}>
-      <span className="relative flex items-center justify-center"><Icon className="w-[22px] h-[22px]" strokeWidth={on ? 2.4 : 2} /><Dot n={badge} className="-top-2 -right-3" /></span>
-      <span className="truncate max-w-full">{label}</span>
+      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-end pb-[7px] gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${on ? 'text-[#0B1B33] font-extrabold' : 'text-[#1F2937] font-semibold'}`}>
+      {on ? (
+        // Açık sayfa: simge bardan yukarı taşan parlak lacivert yuvarlakta
+        <span className="absolute left-1/2 -translate-x-1/2 -top-[20px] w-[46px] h-[46px] rounded-full bg-[linear-gradient(180deg,var(--color-brand-500)_0%,var(--color-brand-700)_55%,var(--color-brand-900)_100%)] text-white flex items-center justify-center shadow-[0_0_0_5px_#F1F6FC,inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_16px_-6px_rgba(4,55,101,0.6)]">
+          <Icon className="w-5 h-5" strokeWidth={2.4} /><Dot n={badge} className="-top-1 -right-1" />
+        </span>
+      ) : (
+        <span className="relative flex items-center justify-center"><Icon className="w-5 h-5" strokeWidth={2.1} /><Dot n={badge} className="-top-2 -right-3" /></span>
+      )}
+      <span>{label}</span>
     </button>
   );
   const moreActive = rest.some(s => s.id === active);
+  const bar = 'pointer-events-auto bg-white border border-slate-900/[0.08] shadow-[0_12px_26px_-12px_rgba(15,23,42,0.45)]';
   return (
     <>
-      {/* Yüzen alt menü: hap biçiminde sekmeler + sağda ayrı yuvarlak arama düğmesi */}
-      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] flex items-center gap-1.5 pointer-events-none">
-        <div className="pointer-events-auto flex-1 min-w-0 h-[64px] rounded-full bg-white/95 backdrop-blur-xl border border-white shadow-[0_10px_30px_-12px_rgba(18,52,91,0.45)] flex items-center px-1">
+      {/* Yüzen alt menü: beyaz hap, koyu yazılar; açık sekmenin simgesi yukarı taşan lacivert yuvarlakta + sağda arama */}
+      <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] flex items-end gap-1.5 pointer-events-none">
+        <div className={`${bar} flex-1 min-w-0 h-[58px] rounded-full flex items-end px-1 pb-[3px]`}>
           {item('home', 'Ana Sayfa', Home, active === 'home', onHome)}
           {main.map(s => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge))}
           {onNotifs && item('notifs', 'Bildirimler', Bell, false, onNotifs, notifCount)}
           {item('more', 'Diğer', MoreHorizontal, more || moreActive, () => setMore(true), rest.reduce((a, s) => a + (s.badge || 0), 0))}
         </div>
         {onSearch && (
-          <button onClick={onSearch} aria-label="Ara"
-            className="pointer-events-auto shrink-0 w-[58px] h-[58px] rounded-full bg-white/95 backdrop-blur-xl border border-white shadow-[0_10px_30px_-12px_rgba(18,52,91,0.45)] flex items-center justify-center text-[#173F73]">
-            <Search className="w-6 h-6" />
+          <button onClick={onSearch} aria-label="Ara" className={`${bar} shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full flex items-center justify-center text-[#0F172A]`}>
+            <Search className="w-[22px] h-[22px]" strokeWidth={2.3} />
           </button>
         )}
       </nav>
