@@ -37,7 +37,7 @@ export function ChipRow<K extends string>({ items, value, onChange }: {
       {items.map(it => {
         const on = it.key === value;
         return (
-          <button key={it.key} type="button" onClick={() => onChange(it.key)} aria-pressed={on}
+          <button key={it.key} type="button" role="tab" aria-selected={on} onClick={() => onChange(it.key)} aria-pressed={on}
             className={`shrink-0 h-8 px-3.5 rounded-full text-xs font-bold border whitespace-nowrap transition-colors ${on ? 'bg-[#006DBB] border-[#006DBB] text-white shadow-sm' : 'bg-white border-[#E2EAF3] text-[#173F73] hover:border-[#006DBB]/50 hover:bg-[#EAF5FC]'}`}>
             {it.label}
           </button>

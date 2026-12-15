@@ -3,6 +3,7 @@ import App from './App.tsx';
 import './index.css';
 import {startUpdateWatch} from './lib/appUpdate';
 import {installCloseAnimations} from './lib/modalClose';
+import {installTabTransitions} from './lib/tabTransition';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
@@ -18,3 +19,5 @@ startUpdateWatch();
 
 // Pencereler kapanırken iOS gibi aşağı kayarak / küçülerek kaybolur
 installCloseAnimations();
+// Sekmeye dokununca içerik seçilen yöne doğru kayarak belirir
+installTabTransitions();

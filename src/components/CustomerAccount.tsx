@@ -151,7 +151,7 @@ export const CustomerAccount: React.FC<{
   const toggleCol = (k: string) => setOpenCols(s => { const n = new Set(s); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
   const tabBtn = (t: Tab, label: string, n?: number) => (
-    <button key={t} onClick={() => { setTab(t); setLimit(60); }}
+    <button key={t} role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setLimit(60); }}
       className={`relative shrink-0 px-3 sm:px-4 pt-3 pb-2.5 text-[13px] sm:text-sm font-extrabold whitespace-nowrap transition-colors ${tab === t ? 'text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>
       {label}{n != null && <span className="ml-1 tabular-nums font-bold opacity-80">({n})</span>}
       {tab === t && <span className="absolute left-2 right-2 -bottom-px h-[3px] rounded-full bg-brand-600" />}
