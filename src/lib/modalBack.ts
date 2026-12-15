@@ -5,10 +5,12 @@
  * Arka planı kapatmayan pencereler (ör. teklif formu, yazılanlar kaybolmasın) geri tuşunda açık kalır.
  * Pencere ✕ ile kapanınca eklenen kayıt sessizce geri alınır, böylece geri tuşu yine önceki sayfaya gider.
  * App.tsx'teki sayfa geçmişi dinleyicisinden önce kurulur ve işlediği olayları ona iletmez.
+ * Geçmiş hep en çok üç katlıdır: ana sayfa → sayfa → pencere (sayfalar arası geçiş üst üste yazılmaz, App.tsx).
  */
 const SEL = '.fixed.inset-0:not(.ios-closing)';
 
-let skip = 0; // kendi yaptığımız history.back() olayları
+// Kendi yaptığımız history.back() olayları; her biri bitince (varsa) çalışacak iş
+const pending: ((() => void) | null)[] = [];
 
 function openModals(): HTMLElement[] {
   return Array.from(document.querySelectorAll<HTMLElement>(SEL)).filter(el => el.getClientRects().length > 0);
@@ -26,25 +28,42 @@ function topModal(list: HTMLElement[]): HTMLElement | undefined {
 const isModalState = () => !!window.history.state?.modal;
 
 function sync() {
+  if (pending.length) return; // geri gidiş sürüyor; bitince yeniden bakılır
   const open = openModals().length > 0;
   if (open && !isModalState()) {
     window.history.pushState({ ...(window.history.state || {}), modal: true }, '');
   } else if (!open && isModalState()) {
-    skip++;
+    pending.push(null);
     window.history.back();
   }
 }
 
+/**
+ * Sayfa değiştirmeden önce: geçmişte üstte pencere kaydı varsa önce o kaldırılır, iş sonra yapılır.
+ * Böylece pencereden başka sayfaya geçince eski kayıt geçmişte kalmaz.
+ */
+export function leaveModalEntry(fn: () => void) {
+  if (!isModalState()) { fn(); return; }
+  pending.push(fn);
+  window.history.back();
+}
+
+let queued = false;
+function schedule() {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; sync(); });
+}
+
 export function installModalBack() {
   if (typeof MutationObserver === 'undefined') return;
-  let queued = false;
-  const schedule = () => {
-    if (queued) return;
-    queued = true;
-    requestAnimationFrame(() => { queued = false; sync(); });
-  };
   window.addEventListener('popstate', e => {
-    if (skip > 0) { skip--; e.stopImmediatePropagation(); return; }
+    if (pending.length) {
+      e.stopImmediatePropagation();
+      pending.shift()?.();
+      schedule();
+      return;
+    }
     const list = openModals();
     if (list.length) {
       e.stopImmediatePropagation();
