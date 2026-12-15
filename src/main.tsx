@@ -5,6 +5,7 @@ import {startUpdateWatch} from './lib/appUpdate';
 import {installCloseAnimations} from './lib/modalClose';
 import {installTabTransitions} from './lib/tabTransition';
 import {installAppearAnimations} from './lib/appearAnimations';
+import {installModalBack} from './lib/modalBack';
 
 // Yeni sürüm yayınlanınca eski sürümün parça dosyası bulunamazsa sayfa bir kez yenilenir (beyaz ekran kalmasın)
 window.addEventListener('vite:preloadError', (e) => {
@@ -14,6 +15,9 @@ window.addEventListener('vite:preloadError', (e) => {
   window.location.reload();
 });
 window.setTimeout(() => sessionStorage.removeItem('enyap-chunk-reload'), 30000);
+
+// Geri tuşu önce açık pencereyi kapatır (App'in sayfa geçmişi dinleyicisinden önce kurulmalı)
+installModalBack();
 
 createRoot(document.getElementById('root')!).render(<App />);
 
