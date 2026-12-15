@@ -164,7 +164,7 @@ function Gate({ session }: { session: Session }) {
         status={profile?.status || 'missing'}
         email={session.user.email || ''}
         onRefresh={load}
-        onSignOut={async () => { clearLocalCache(); await supabase.auth.signOut(); }}
+        onSignOut={async () => { clearLocalCache(); await supabase.auth.signOut({ scope: 'local' }); }}
       />
     );
   }
@@ -174,7 +174,7 @@ function Gate({ session }: { session: Session }) {
         status={device === 'blocked' ? 'device-blocked' : 'device'}
         email={session.user.email || ''}
         onRefresh={checkDevice}
-        onSignOut={async () => { clearLocalCache(); await supabase.auth.signOut(); }}
+        onSignOut={async () => { clearLocalCache(); await supabase.auth.signOut({ scope: 'local' }); }}
       />
     );
   }
@@ -938,7 +938,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     }
     clearLocalCache();
     await releasePushOwner();
-    await supabase.auth.signOut();
+    await supabase.auth.signOut({ scope: 'local' });
   };
 
 

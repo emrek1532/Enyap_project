@@ -78,3 +78,9 @@ export async function countPendingDevices(): Promise<number> {
   const { count } = await supabase.from('user_devices').select('id', { count: 'exact', head: true }).eq('status', 'pending');
   return count || 0;
 }
+
+/** Girişten hemen önce: bu cihazın anahtarıyla giriş denemesi yazılır (sunucu kancası token verirken bakar) */
+export async function loginGate(email: string): Promise<void> {
+  const ua = navigator.userAgent;
+  await supabase.rpc('login_gate', { p_email: email, p_key: deviceKey(), p_label: deviceLabel(ua), p_ua: ua });
+}

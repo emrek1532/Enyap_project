@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Mail, Lock, User, Loader2 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { supabase } from '../lib/supabase';
+import { loginGate } from '../lib/devices';
 import { UserRole } from '../types';
 
 type Mode = 'signin' | 'signup';
@@ -23,9 +24,11 @@ export const AuthScreen: React.FC = () => {
     setInfo(null);
     try {
       if (mode === 'signin') {
+        await loginGate(email).catch(() => undefined);
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       } else {
+        await loginGate(email).catch(() => undefined);
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
