@@ -8,7 +8,7 @@ import { quoteTry, type Rates } from '../lib/rates';
 import { dayOf } from '../lib/dates';
 import { trNum } from '../lib/num';
 
-const card = 'bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)] min-w-0 overflow-hidden';
+export const card = 'bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)] min-w-0 overflow-hidden';
 const lira = (v: number) => `₺ ${trNum(Math.round(v))}`;
 const pad = (n: number) => String(n).padStart(2, '0');
 const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -16,7 +16,7 @@ const addDays = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n
 const daysBetween = (a: string, b: string) => Math.round((new Date(b).getTime() - new Date(a).getTime()) / 86400000);
 const trDate = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
-const Head: React.FC<{ icon: React.ElementType; title: string; n?: number; tone?: 'blue' | 'teal' | 'red'; onAll?: () => void }> = ({ icon: Icon, title, n, tone = 'blue', onAll }) => (
+export const Head: React.FC<{ icon: React.ElementType; title: string; n?: number; tone?: 'blue' | 'teal' | 'red'; onAll?: () => void }> = ({ icon: Icon, title, n, tone = 'blue', onAll }) => (
   <header className="px-4 sm:px-5 pt-4 pb-2 flex items-center gap-2.5">
     <span className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${tone === 'teal' ? 'bg-[#E6F7F4] text-[#00B49A]' : 'bg-[#F1F6FC] text-[#006DBB]'}`}><Icon className="w-4.5 h-4.5" /></span>
     <h2 className="flex-1 min-w-0 truncate text-[15px] font-black text-[#173F73]">{title}</h2>
@@ -24,7 +24,7 @@ const Head: React.FC<{ icon: React.ElementType; title: string; n?: number; tone?
     {onAll && <button onClick={onAll} className="flex items-center gap-1 text-[13px] font-bold text-[#006DBB]">Tümü <ArrowRight className="w-4 h-4" /></button>}
   </header>
 );
-const Row: React.FC<{ title: string; sub?: string; right?: React.ReactNode; chip?: [string, 'red' | 'blue' | 'teal' | 'gray']; onClick?: () => void }> = ({ title, sub, right, chip, onClick }) => (
+export const Row: React.FC<{ title: string; sub?: string; right?: React.ReactNode; chip?: [string, 'red' | 'blue' | 'teal' | 'gray']; onClick?: () => void }> = ({ title, sub, right, chip, onClick }) => (
   <li>
     <button onClick={onClick} className="w-full flex items-center gap-3 px-2 py-2 text-left rounded-xl hover:bg-[#F1F6FC]">
       {chip && <span className={`shrink-0 w-[78px] text-center text-[11px] font-black px-1 py-1 rounded-md whitespace-nowrap ${chip[1] === 'red' ? 'bg-[#FDECEC] text-[#B42318]' : chip[1] === 'teal' ? 'bg-[#E6F7F4] text-[#008F79]' : chip[1] === 'blue' ? 'bg-[#F1F6FC] text-[#006DBB]' : 'bg-slate-100 text-slate-600'}`}>{chip[0]}</span>}
@@ -36,7 +36,7 @@ const Row: React.FC<{ title: string; sub?: string; right?: React.ReactNode; chip
     </button>
   </li>
 );
-const Empty: React.FC<{ text: string }> = ({ text }) => <p className="px-5 pb-4 pt-1 text-[13px] text-[#5E7491]">{text}</p>;
+export const Empty: React.FC<{ text: string }> = ({ text }) => <p className="px-5 pb-4 pt-1 text-[13px] text-[#5E7491]">{text}</p>;
 
 /** 1. Görevlerim: bana atanan, bitmemiş notlar (hatırlatma saatiyle) */
 export const MyTasksCard: React.FC<{ notes: QuickNote[]; meId: string; onOpen: () => void }> = ({ notes, meId, onOpen }) => {
