@@ -166,7 +166,7 @@ const App = () => {
         { id: 'z', email: 'ayse@enyap.com', fullName: 'Ayşe Demir', isAdmin: false, status: 'pending', perms: {}, lastSeen: null, createdAt: '2026-11-06T10:00:00Z' },
       ] } as any)),
     nfOpen && h(NotificationsModal, { items: nf, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
-    h(BottomNav, { notifCount: nf.filter(n => !n.read).length, onNotifs: () => setNfOpen(true), onSearch: () => setTool('search'), sections: secs as any, primary: ['quotes', 'requests'], active: p, onOpen: setP, onHome: () => setP('home'), onSignOut: noop, userEmail: 'e@x.com' }),
+    h(BottomNav, { notifCount: nf.filter(n => !n.read).length, onNotifs: () => setNfOpen(true), onSearch: () => setTool('search'), sections: secs as any, primary: ['quotes', 'customers'], active: p, onOpen: setP, onHome: () => setP('home'), onSignOut: noop, userEmail: 'e@x.com' }),
     rd && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: () => setRd(null), customers, quotes, draft: rd }),
     q.get('modal') === 'new' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes }),
     q.get('modal') === 'edit' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes, editQuote: quotes[0] }),
