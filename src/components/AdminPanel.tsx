@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, ShieldCheck, Trash2, UserPlus, UserRound, Users, X } from 'lucide-react';
+import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, ShieldCheck, ShieldOff, Smartphone, Trash2, UserPlus, UserRound, Users, X } from 'lucide-react';
 import { ActivityLog, Quote } from '../types';
 import { FLAGS, Level, MODULES, PRESETS, Profile, createUser, levelOf, listProfiles, removeUser, renameUser, setUserPassword, updateProfile } from '../lib/access';
 import { ChipRow, ctrl, listCard, StatusPill, UnderlineTabs } from './ListUI';
 import { AuditRow, ENTITY, FIELD, NotifRow, OP, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
 import { trMoney } from '../lib/num';
+import { UserDevice, countPendingDevices, fetchDevices, setDeviceStatus } from '../lib/devices';
 
 type Perms = Profile['perms'];
 
@@ -536,7 +537,65 @@ const PersonDetail: React.FC<{ u: Profile; me: boolean; busy: boolean; tab: PTab
   );
 };
 
-type MainTab = 'people' | 'acts' | 'notifs';
+const DEV_STATUS: Record<UserDevice['status'], { label: string; cls: string }> = {
+  pending: { label: 'Onay bekliyor', cls: 'bg-amber-100 text-amber-800' },
+  approved: { label: 'Onaylı', cls: 'bg-emerald-100 text-emerald-800' },
+  blocked: { label: 'Engelli', cls: 'bg-rose-100 text-rose-700' },
+};
+
+/** Cihazlar: hangi kişi hangi cihazdan giriyor; yönetici onaylar / engeller (sayfa açılınca tek sorgu) */
+const DeviceList: React.FC<{ names: Map<string, string>; onCount: (n: number) => void }> = ({ names, onCount }) => {
+  const [rows, setRows] = useState<UserDevice[] | null>(null);
+  const [busy, setBusy] = useState('');
+  const [err, setErr] = useState('');
+  const load = () => fetchDevices().then(r => { setRows(r); onCount(r.filter(d => d.status === 'pending').length); }).catch(e => { setErr(e?.message || 'Cihazlar alınamadı.'); setRows([]); });
+  useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const act = async (d: UserDevice, st: UserDevice['status']) => {
+    setBusy(d.id); setErr('');
+    try { await setDeviceStatus(d.id, st); await load(); } catch (e: any) { setErr(e?.message || 'İşlem yapılamadı.'); }
+    finally { setBusy(''); }
+  };
+  if (!rows) return <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>;
+  const order = { pending: 0, approved: 1, blocked: 2 };
+  const list = [...rows].sort((a, b) => order[a.status] - order[b.status] || b.lastSeen.localeCompare(a.lastSeen));
+  return (
+    <>
+      {err && <div className="mx-4 mt-3 px-3 py-2 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-sm">{err}</div>}
+      {!list.length && <Empty text="Kayıtlı cihaz yok." />}
+      <div className="divide-y divide-slate-100">
+        {list.map(d => (
+          <div key={d.id} className={`flex flex-wrap items-center gap-3 px-4 py-3 ${d.status === 'pending' ? 'bg-amber-50/40' : ''}`}>
+            <span className="w-10 h-10 rounded-2xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><Smartphone className="w-5 h-5" /></span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-2 flex-wrap">
+                <span className="font-bold text-slate-900 break-words">{d.label || 'Cihaz'}</span>
+                <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${DEV_STATUS[d.status].cls}`}>{DEV_STATUS[d.status].label}</span>
+              </span>
+              <span className="block text-xs text-slate-600 break-words">{names.get(d.userId) || 'Kişi'}{d.ip ? ` · IP ${d.ip}` : ''}</span>
+              <span className="block text-[11px] text-slate-500">ilk {when(d.createdAt)} · son {when(d.lastSeen)}</span>
+            </span>
+            <span className="flex items-center gap-2 ml-auto">
+              {busy === d.id && <Loader2 className="w-4 h-4 animate-spin text-slate-500" />}
+              {d.status !== 'approved' && (
+                <button onClick={() => act(d, 'approved')} disabled={!!busy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-bold">
+                  <Check className="w-3.5 h-3.5" /> Onayla
+                </button>
+              )}
+              {d.status !== 'blocked' && (
+                <button onClick={() => act(d, 'blocked')} disabled={!!busy} className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 text-xs font-bold">
+                  <ShieldOff className="w-3.5 h-3.5" /> Engelle
+                </button>
+              )}
+            </span>
+          </div>
+        ))}
+      </div>
+      <p className="text-xs text-slate-500 px-4 py-3 border-t border-slate-100">Onaysız cihaz şifre doğru olsa da veri göremez. Engellenen cihazın açık oturumu kapanır. Aynı bilgisayarda her tarayıcı ayrı cihazdır.</p>
+    </>
+  );
+};
+
+type MainTab = 'people' | 'acts' | 'notifs' | 'devices';
 
 /** Yönetim: kişiler (yetki, hareket, bildirim, giriş, teklif), tüm hareketler ve tüm bildirimler (sadece yönetici görür) */
 export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; newRequest?: number; demoUsers?: Profile[]; quotes?: Quote[]; onOpenQuote?: (id: string) => void }> = ({ meId, newRequest, demoUsers, quotes = [], onOpenQuote }) => {
@@ -550,9 +609,10 @@ export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; ne
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [today, setToday] = useState<{ visits: number; audit: number; notifs: number } | null>(null);
+  const [devPending, setDevPending] = useState(0);
 
   const load = () => listProfiles().then(setUsers).catch(e => setErr(e.message || 'Kullanıcılar alınamadı.'));
-  useEffect(() => { if (!demoUsers) { load(); fetchTodayCounts().then(setToday).catch(() => undefined); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (!demoUsers) { load(); fetchTodayCounts().then(setToday).catch(() => undefined); countPendingDevices().then(setDevPending).catch(() => undefined); } }, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { if (newRequest) setAdding(true); }, [newRequest]);
 
   const runFor = (id: string) => async (fn: () => Promise<unknown>, ok?: string) => {
@@ -604,6 +664,7 @@ export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; ne
               { key: 'people', label: <span className="inline-flex items-center gap-1.5"><UserRound className="w-4 h-4" /> Kişiler <span className="text-xs text-slate-500">{users?.length ?? ''}</span></span> },
               { key: 'acts', label: <span className="inline-flex items-center gap-1.5"><History className="w-4 h-4" /> Hareketler</span> },
               { key: 'notifs', label: <span className="inline-flex items-center gap-1.5"><Bell className="w-4 h-4" /> Bildirimler</span> },
+              { key: 'devices', label: <span className="inline-flex items-center gap-1.5"><Smartphone className="w-4 h-4" /> Cihazlar {devPending > 0 && <span className="px-1.5 rounded-full bg-amber-500 text-white text-[11px]">{devPending}</span>}</span> },
             ]} />
           </div>
         </header>
@@ -677,6 +738,7 @@ export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; ne
         )}
         {main === 'acts' && <AuditList names={names} users={sorted} onOpenQuote={onOpenQuote} />}
         {main === 'notifs' && <NotifList names={names} users={sorted} onOpenQuote={onOpenQuote} />}
+        {main === 'devices' && <DeviceList names={names} onCount={setDevPending} />}
       </section>
 
       {adding && <AddUserModal onClose={() => setAdding(false)} onDone={load} />}
