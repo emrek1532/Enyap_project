@@ -16,6 +16,7 @@ const { PageHeader, SECTION_SUB, SECTION_META, HERO_IMG } = await import('../src
 const { Sidebar } = await import('../src/components/Sidebar');
 const { Header, BandTools } = await import('../src/components/Header');
 const { BottomNav } = await import('../src/components/BottomNav');
+const { NotificationsModal } = await import('../src/components/HomeLauncher');
 const { QuickToolsModal, toolList } = await import('../src/components/QuickTools');
 const { Plus } = await import('lucide-react');
 const { navTransition, navDir } = await import('../src/lib/navTransition');
@@ -115,7 +116,19 @@ const TITLE: any = { collections: 'Tahsilat', expenses: 'Harcama' };
 // &personal=1: ilk 3 harcama şahsi (biri şirkete ödendi) — Şahsi etiketi/filtre/kalan borç denemesi
 const demoExp = new URLSearchParams(location.search).get('personal') ? expenses.map((e, i) => (i < 3 ? { ...e, personal: true, personalPaidAt: i === 0 ? e.date : undefined } : e)) : expenses;
 const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'posuppliers', 'collections', 'expenses', 'notes', 'reports', 'admin'] as const).map(id => ({ id, ...SECTION_META[id], title: TITLE[id] || SECTION_META[id].title, badge: id === 'requests' ? 2 : id === 'quotes' ? 1 : 0 }));
+// Taslak ana sayfa (&launch=1): Uygulamalar, kart seçimi, bildirim kutusu
+const agoH = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
+const demoNotifs: any[] = [
+  { id: '1', kind: 'request', title: 'Sıla sana talep atadı: Afyon Mekanik', body: '10 adet 2" küresel vana, 2 ad 500 lt genleşme tankı', from: 'Sıla Nur Alçı', at: agoH(0.3), read: false },
+  { id: '2', kind: 'quote', title: 'Teklif onaylandı · işleme al: 69715 Gemfa Kazan', body: '1.842.600,00 TL · onaylayan Emre', from: 'Emre Karakaya', at: agoH(2), read: false },
+  { id: '3', kind: 'po', title: 'Malzeme geldi: Hacı Ayvaz → Afyon Mekanik', body: '2/6 kombi teslim alındı', from: 'Satın Alma', at: agoH(4), read: true },
+  { id: '4', kind: 'task', title: 'Ali sana görev yazdı: numune gönder', body: 'Kozanlar Jeotermal için vana numunesi', from: 'Ali Yılmaz', at: agoH(5.5), read: true },
+  { id: '5', kind: 'money', title: 'Çek alarmı: 1 çek 3 iş günü içinde', body: 'Enorpa Enerji 300.000,00 TL', from: 'Muhasebe', at: agoH(26), read: true },
+  { id: '6', kind: 'quote', title: 'Siparişe alındı: 69690 Özer Tesisat', from: 'Sıla Nur Alçı', at: agoH(28), read: true },
+];
 const App = () => {
+  const [nf, setNf] = React.useState<any[]>(demoNotifs);
+  const [nfOpen, setNfOpen] = React.useState(!!q.get('notifs'));
   const [qs, setQs] = React.useState<any[]>(liveQ);
   const patch = (id: string, p: any) => setQs(l => l.map(x => (x.id === id ? { ...x, ...p, updatedAt: new Date().toISOString() } : x)));
   const [p, setP0] = React.useState<any>(q.get('p') || 'home');
@@ -136,7 +149,8 @@ const App = () => {
     h('main', { className: 'vt-page max-w-7xl w-full mx-auto px-3 sm:px-6 pt-4 sm:pt-6 flex-1 min-w-0' },
       p !== 'home' && p !== 'materials' && h(PageHeader, { title: SECTION_META[p as 'quotes'].title, subtitle: SECTION_SUB[p as 'quotes'], icon: SECTION_META[p as 'quotes'].icon, onBack: () => setP('home'), action: action ? { label: action, icon: Plus, onClick: noop } : undefined, hero: HERO_IMG[p as 'quotes'], statsLine: true, statsRow: p === 'collections' || p === 'expenses' || p === 'quotes', stats: pageStats(p, { quotes, customers, collections, expenses, notes, activities } as any, rates, undefined, p === 'quotes' ? qv : null, lv) }),
       p === 'home' && h(SimpleHome, { purchases: pos, meId: ME, onOpenPurchase: () => setP('purchases'), showBalances: true, quotes: qs, customers, collections, expenses, sections: ['quotes', 'materials', 'customers', 'collections', 'expenses', 'reports'], onOpen: setP, onOpenQuotes: () => setP('quotes'), onOpenQuote: noop,
-        canAdd: allow, onNewQuote: noop, onNewCollection: noop, onNewExpense: noop, ...user, tools, onOpenTool: setTool, reviewQuotes: qs.filter((x: any) => x.reviewPending), myRequests: q.get('me') === 'sila' ? reqs.filter(r => r.assignedTo === SILA && r.status !== 'yuklendi') : [], onSetStatus: (id: string, status: any) => patch(id, { status }), onPatchQuote: patch, syncStatus: sync, onSync: noop, onSignOut: noop }),
+        canAdd: allow, onNewQuote: noop, onNewCollection: noop, onNewExpense: noop, ...user, tools, onOpenTool: setTool, reviewQuotes: qs.filter((x: any) => x.reviewPending), myRequests: q.get('me') === 'sila' || q.get('launch') ? reqs.filter(r => r.assignedTo === SILA && r.status !== 'yuklendi') : [], onSetStatus: (id: string, status: any) => patch(id, { status }), onPatchQuote: patch, syncStatus: sync, onSync: noop, onSignOut: noop,
+        launcher: { apps: secs.filter(x => x.id !== 'posuppliers').map(x => ({ ...x, badge: x.id === 'purchases' ? 1 : x.id === 'notes' ? 1 : x.badge })), onOpenApp: setP, notifs: nf, onOpenNotifs: () => setNfOpen(true) } }),
       p === 'posuppliers' && h(PoSuppliersPanel, { orders: pos, canEdit: true, onOpenOrder: noop, newRequest: q.get('po') === 'form' ? 1 : 0 } as any),
       p === 'purchases' && h(PurchasesPanel, { orders: pos, customers, quotes: [...quotes, { id: 'qdemo', quoteNumber: '69715', rev: 2, customerName: customers[0].name, status: 'onaylandi', approvedAt: new Date().toISOString(), createdAt: new Date().toISOString(), currency: 'TRY', totalAmount: 0, items: [['ECO SNL-65/250 4 KW 1450 D/D SANTRİFÜJ POMPA', 1], ['GENLEŞME TANKI 500 LT', 2], ['KÜRESEL VANA 2"', 10], ['PİSLİK TUTUCU DN65', 2], ['MANOMETRE 0-10 BAR', 4]].map(([n, q], i) => ({ id: 'qi' + i, productName: n, code: ['ECO.SNL65250', 'GT.500', 'KV.2', 'PT.DN65', ''][i], quantity: q, unit: 'Adet' })).concat([{ id: 'qb1', productName: 'BAYMAK DUOTEC COMBI 24 KW', code: 'BAY.0010024', quantity: 6, unit: 'Adet', unitPrice: 31500, discount: 5 }, { id: 'qb2', productName: 'BACA SETİ', code: 'BAY.0020060', quantity: 6, unit: 'Adet', unitPrice: 2900, discount: 5 }] as any) } as any], meId: ME, people: [{ id: ME, fullName: 'Emre' }, { id: SILA, fullName: 'Sıla' }], canEdit: true, canDelete: true, onSaved: noop, openId: q.get('po') && q.get('po') !== 'form' ? q.get('po') : null, newRequest: q.get('po') === 'form' ? 1 : 0 } as any),
       p === 'requests' && h(RequestsPanel, { requests: reqs, customers, quotes, meId: q.get('me') === 'sila' ? SILA : ME, assignees: people, canEdit: true, reading: new Set(q.get('reading') ? ['r2'] : []), onSaved: noop, onRead: noop, onDraft: (d: any) => { (window as any).__draft = d; setRd(d); }, onOpenQuote: noop, onExcelQuote: async () => undefined, openId: q.get('req') && q.get('req') !== 'form' ? 'r' + q.get('req') : null, newRequest: q.get('req') === 'form' ? 1 : 0, shared: q.get('shared') ? { text: 'Merhaba\n5 adet 1" pislik tutucu\n2 adet 24 kw kombi' } : null } as any),
@@ -151,7 +165,8 @@ const App = () => {
         { id: 'y', email: 'ali@enyap.com', fullName: 'Ali Yılmaz', isAdmin: false, status: 'active', perms: { quotes: 'edit', materials: 'view', notes: 'edit' }, lastSeen: '2026-11-06T15:20:00Z', createdAt: '2026-03-01T09:00:00Z' },
         { id: 'z', email: 'ayse@enyap.com', fullName: 'Ayşe Demir', isAdmin: false, status: 'pending', perms: {}, lastSeen: null, createdAt: '2026-11-06T10:00:00Z' },
       ] } as any)),
-    h(BottomNav, { sections: secs as any, primary: ['quotes', 'requests', 'customers'], active: p, onOpen: setP, onHome: () => setP('home'), onSignOut: noop, userEmail: 'e@x.com' }),
+    nfOpen && h(NotificationsModal, { items: nf, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
+    h(BottomNav, { notifCount: nf.filter(n => !n.read).length, onNotifs: () => setNfOpen(true), onSearch: () => setTool('search'), sections: secs as any, primary: ['quotes', 'requests'], active: p, onOpen: setP, onHome: () => setP('home'), onSignOut: noop, userEmail: 'e@x.com' }),
     rd && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: () => setRd(null), customers, quotes, draft: rd }),
     q.get('modal') === 'new' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes }),
     q.get('modal') === 'edit' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes, editQuote: quotes[0] }),
