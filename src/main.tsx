@@ -4,6 +4,7 @@ import './index.css';
 import {startUpdateWatch} from './lib/appUpdate';
 import {installCloseAnimations} from './lib/modalClose';
 import {installTabTransitions} from './lib/tabTransition';
+import {installAppearAnimations} from './lib/appearAnimations';
 
 createRoot(document.getElementById('root')!).render(<App />);
 
@@ -21,3 +22,5 @@ startUpdateWatch();
 installCloseAnimations();
 // Sekmeye dokununca içerik seçilen yöne doğru kayarak belirir
 installTabTransitions();
+// Liste satırları sırayla, açılır menüler büyüyerek, yeni bölümler yumuşakça belirir
+installAppearAnimations();
