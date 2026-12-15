@@ -215,11 +215,13 @@ html, body {
 .break-words { overflow-wrap: anywhere; }
 
 /* ===== iPhone tarzı geçişler ===== */
-/* Sayfa geçişi: yalnız sayfa içeriği kayar; üst çubuk, sol menü ve alt sekme çubuğu yerinde kalır */
-.vt-page { view-transition-name: page; }
-.vt-header { view-transition-name: appbar; }
-.vt-sidebar { view-transition-name: sidenav; }
-.vt-tabbar { view-transition-name: tabbar; }
+/* Sayfa geçişi (lib/navTransition.ts): yalnız sayfa içeriği kayar; üst çubuk, sol menü, alt sekme çubuğu yerinde kalır.
+   DİKKAT: view-transition-name öğeyi ayrı katman yapar; kalıcı verilirse sayfadaki pencereler üst çubuk/alt menünün
+   altında kalır. Bu yüzden adlar yalnız geçiş sürerken (html[data-nav]) verilir. */
+html[data-nav] .vt-page { view-transition-name: page; }
+html[data-nav] .vt-header { view-transition-name: appbar; }
+html[data-nav] .vt-sidebar { view-transition-name: sidenav; }
+html[data-nav] .vt-tabbar { view-transition-name: tabbar; }
 ::view-transition-old(root), ::view-transition-new(root),
 ::view-transition-old(appbar), ::view-transition-new(appbar),
 ::view-transition-old(sidenav), ::view-transition-new(sidenav),
@@ -227,61 +229,61 @@ html, body {
 ::view-transition-group(appbar), ::view-transition-group(sidenav), ::view-transition-group(tabbar) { z-index: 10; animation: none; }
 ::view-transition-group(page) { animation-duration: 0s; }
 html[data-nav] ::view-transition-old(page), html[data-nav] ::view-transition-new(page) {
-  animation-duration: .45s;
+  animation-duration: .3s;
   animation-timing-function: cubic-bezier(.32, .72, 0, 1);
   animation-fill-mode: both;
   mix-blend-mode: normal;
 }
 html[data-nav="push"] ::view-transition-old(page) { animation-name: ios-out-left; }
-html[data-nav="push"] ::view-transition-new(page) { animation-name: ios-in-right; box-shadow: -8px 0 24px rgba(15, 35, 70, .12); }
-html[data-nav="pop"] ::view-transition-old(page) { animation-name: ios-out-right; z-index: 1; box-shadow: -8px 0 24px rgba(15, 35, 70, .12); }
+html[data-nav="push"] ::view-transition-new(page) { animation-name: ios-in-right; }
+html[data-nav="pop"] ::view-transition-old(page) { animation-name: ios-out-right; z-index: 1; }
 html[data-nav="pop"] ::view-transition-new(page) { animation-name: ios-in-left; }
-html[data-nav="fade"] ::view-transition-old(page) { animation: ios-fade-out .22s ease both; }
-html[data-nav="fade"] ::view-transition-new(page) { animation: ios-fade-up .3s cubic-bezier(.32, .72, 0, 1) both; }
+html[data-nav="fade"] ::view-transition-old(page) { animation: ios-fade-out .12s ease both; }
+html[data-nav="fade"] ::view-transition-new(page) { animation: ios-fade-in .18s ease-out both; }
 
 @keyframes ios-in-right { from { transform: translateX(100%); } to { transform: none; } }
-@keyframes ios-out-left { from { transform: none; } to { transform: translateX(-30%); filter: brightness(.92); } }
-@keyframes ios-in-left { from { transform: translateX(-30%); filter: brightness(.92); } to { transform: none; } }
+@keyframes ios-out-left { from { transform: none; } to { transform: translateX(-25%); opacity: .6; } }
+@keyframes ios-in-left { from { transform: translateX(-25%); opacity: .6; } to { transform: none; } }
 @keyframes ios-out-right { from { transform: none; } to { transform: translateX(100%); } }
 @keyframes ios-fade-out { to { opacity: 0; } }
-@keyframes ios-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+@keyframes ios-fade-in { from { opacity: 0; } to { opacity: 1; } }
 
-/* Pencereler: telefonda alttan kayan sayfa (iOS sheet), geniş ekranda hafif büyüyerek belirir.
-   Dolgu "backwards": animasyon bitince transform kalmaz (içteki sabit pencereleri bozmaz). */
+/* Pencereler: telefonda alttan kayar (iOS sheet), geniş ekranda hafif büyüyerek belirir.
+   Dolgu "backwards": animasyon bitince transform kalmaz (içteki sabit/yapışkan öğeleri bozmaz). */
 @keyframes ios-backdrop { from { background-color: transparent; backdrop-filter: none; } }
 @keyframes ios-sheet { from { transform: translateY(100%); } to { transform: none; } }
-@keyframes ios-pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@keyframes ios-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: no-preference) {
-  .fixed.inset-0 { animation: ios-backdrop .3s ease-out backwards; }
-  .fixed.inset-0:not(.flex-col) > * { animation: ios-sheet .5s cubic-bezier(.32, .72, 0, 1) backwards; }
-  .fixed.inset-0.flex-col { animation: ios-pop .3s cubic-bezier(.32, .72, 0, 1) backwards; }
+  .fixed.inset-0 { animation: ios-backdrop .2s ease-out backwards; }
+  .fixed.inset-0:not(.flex-col) > * { animation: ios-sheet .28s cubic-bezier(.32, .72, 0, 1) backwards; }
+  .fixed.inset-0.flex-col { animation: ios-pop .18s cubic-bezier(.32, .72, 0, 1) backwards; }
   @media (min-width: 640px) {
-    .fixed.inset-0:not(.flex-col) > * { animation: ios-pop .32s cubic-bezier(.32, .72, 0, 1) backwards; }
+    .fixed.inset-0:not(.flex-col) > * { animation: ios-pop .18s cubic-bezier(.32, .72, 0, 1) backwards; }
   }
 }
 
 /* Kapanış (lib/modalClose.ts kopyası): arka plan söner, telefonda aşağı kayar, geniş ekranda küçülerek kaybolur */
 @keyframes ios-backdrop-out { to { background-color: transparent; backdrop-filter: none; } }
 @keyframes ios-sheet-out { from { transform: none; } to { transform: translateY(100%); } }
-@keyframes ios-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.96); } }
-.fixed.inset-0.ios-closing { animation: ios-backdrop-out .35s ease-in forwards; }
-.fixed.inset-0.ios-closing:not(.flex-col) > * { animation: ios-sheet-out .35s cubic-bezier(.32, .72, 0, 1) forwards; }
-.fixed.inset-0.ios-closing.flex-col { animation: ios-pop-out .22s ease-in forwards; }
+@keyframes ios-pop-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: scale(.97); } }
+.fixed.inset-0.ios-closing { animation: ios-backdrop-out .2s ease-in forwards; }
+.fixed.inset-0.ios-closing:not(.flex-col) > * { animation: ios-sheet-out .2s cubic-bezier(.4, 0, 1, 1) forwards; }
+.fixed.inset-0.ios-closing.flex-col { animation: ios-pop-out .14s ease-in forwards; }
 @media (min-width: 640px) {
-  .fixed.inset-0.ios-closing:not(.flex-col) > * { animation: ios-pop-out .22s ease-in forwards; }
+  .fixed.inset-0.ios-closing:not(.flex-col) > * { animation: ios-pop-out .14s ease-in forwards; }
 }
 
-/* Düğmeye basınca iOS gibi hafif küçülüp solar, bırakınca yaylanarak döner */
+/* Düğmeye basınca iOS gibi hafif küçülüp solar */
 @media (prefers-reduced-motion: no-preference) {
   :where(button, a[href], [role="button"]):not(:disabled) {
-    transition-property: color, background-color, border-color, box-shadow, opacity, scale, transform, filter;
-    transition-duration: .2s;
-    transition-timing-function: cubic-bezier(.32, .72, 0, 1);
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale, translate, transform;
+    transition-duration: .15s;
+    transition-timing-function: ease-out;
     -webkit-tap-highlight-color: transparent;
   }
   :where(button, a[href], [role="button"]):not(:disabled):active {
-    scale: .96;
-    opacity: .75;
-    transition-duration: .06s;
+    scale: .97;
+    opacity: .8;
+    transition-duration: .05s;
   }
 }
