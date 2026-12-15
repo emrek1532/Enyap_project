@@ -213,3 +213,64 @@ html, body {
 
 /* Uzun firma adları (boşluksuz "Malz.Tar.Dor.Karo…") esnek satırda dar ekranı taşırmasın: kelime ortasından da bölünebilir */
 .break-words { overflow-wrap: anywhere; }
+
+/* ===== iPhone tarzı geçişler ===== */
+/* Sayfa geçişi: yalnız sayfa içeriği kayar; üst çubuk, sol menü ve alt sekme çubuğu yerinde kalır */
+.vt-page { view-transition-name: page; }
+.vt-header { view-transition-name: appbar; }
+.vt-sidebar { view-transition-name: sidenav; }
+.vt-tabbar { view-transition-name: tabbar; }
+::view-transition-old(root), ::view-transition-new(root),
+::view-transition-old(appbar), ::view-transition-new(appbar),
+::view-transition-old(sidenav), ::view-transition-new(sidenav),
+::view-transition-old(tabbar), ::view-transition-new(tabbar) { animation: none; }
+::view-transition-group(appbar), ::view-transition-group(sidenav), ::view-transition-group(tabbar) { z-index: 10; animation: none; }
+::view-transition-group(page) { animation-duration: 0s; }
+html[data-nav] ::view-transition-old(page), html[data-nav] ::view-transition-new(page) {
+  animation-duration: .45s;
+  animation-timing-function: cubic-bezier(.32, .72, 0, 1);
+  animation-fill-mode: both;
+  mix-blend-mode: normal;
+}
+html[data-nav="push"] ::view-transition-old(page) { animation-name: ios-out-left; }
+html[data-nav="push"] ::view-transition-new(page) { animation-name: ios-in-right; box-shadow: -8px 0 24px rgba(15, 35, 70, .12); }
+html[data-nav="pop"] ::view-transition-old(page) { animation-name: ios-out-right; z-index: 1; box-shadow: -8px 0 24px rgba(15, 35, 70, .12); }
+html[data-nav="pop"] ::view-transition-new(page) { animation-name: ios-in-left; }
+html[data-nav="fade"] ::view-transition-old(page) { animation: ios-fade-out .22s ease both; }
+html[data-nav="fade"] ::view-transition-new(page) { animation: ios-fade-up .3s cubic-bezier(.32, .72, 0, 1) both; }
+
+@keyframes ios-in-right { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes ios-out-left { from { transform: none; } to { transform: translateX(-30%); filter: brightness(.92); } }
+@keyframes ios-in-left { from { transform: translateX(-30%); filter: brightness(.92); } to { transform: none; } }
+@keyframes ios-out-right { from { transform: none; } to { transform: translateX(100%); } }
+@keyframes ios-fade-out { to { opacity: 0; } }
+@keyframes ios-fade-up { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+
+/* Pencereler: telefonda alttan kayan sayfa (iOS sheet), geniş ekranda hafif büyüyerek belirir.
+   Dolgu "backwards": animasyon bitince transform kalmaz (içteki sabit pencereleri bozmaz). */
+@keyframes ios-backdrop { from { background-color: transparent; backdrop-filter: none; } }
+@keyframes ios-sheet { from { transform: translateY(100%); } to { transform: none; } }
+@keyframes ios-pop { from { opacity: 0; transform: scale(.94); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: no-preference) {
+  .fixed.inset-0 { animation: ios-backdrop .3s ease-out backwards; }
+  .fixed.inset-0:not(.flex-col) > * { animation: ios-sheet .5s cubic-bezier(.32, .72, 0, 1) backwards; }
+  .fixed.inset-0.flex-col { animation: ios-pop .3s cubic-bezier(.32, .72, 0, 1) backwards; }
+  @media (min-width: 640px) {
+    .fixed.inset-0:not(.flex-col) > * { animation: ios-pop .32s cubic-bezier(.32, .72, 0, 1) backwards; }
+  }
+}
+
+/* Düğmeye basınca iOS gibi hafif küçülüp solar, bırakınca yaylanarak döner */
+@media (prefers-reduced-motion: no-preference) {
+  :where(button, a[href], [role="button"]):not(:disabled) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, scale, transform, filter;
+    transition-duration: .2s;
+    transition-timing-function: cubic-bezier(.32, .72, 0, 1);
+    -webkit-tap-highlight-color: transparent;
+  }
+  :where(button, a[href], [role="button"]):not(:disabled):active {
+    scale: .96;
+    opacity: .75;
+    transition-duration: .06s;
+  }
+}
