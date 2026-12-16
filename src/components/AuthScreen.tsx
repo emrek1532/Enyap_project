@@ -11,7 +11,8 @@ export const AuthScreen: React.FC = () => {
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [fullName, setFullName] = useState('');
+  // Girişte de ad soyad istenir (cihaz onayında yönetici görür); bu cihazda hatırlanır
+  const [fullName, setFullName] = useState(() => { try { return localStorage.getItem('enyap-login-name') || ''; } catch { return ''; } });
   const [role, setRole] = useState<UserRole>('isparta');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,12 +24,13 @@ export const AuthScreen: React.FC = () => {
     setError(null);
     setInfo(null);
     try {
+      try { localStorage.setItem('enyap-login-name', fullName.trim()); } catch { /* yer yok */ }
       if (mode === 'signin') {
-        await loginGate(email).catch(() => undefined);
+        await loginGate(email, fullName.trim()).catch(() => undefined);
         const { error } = await supabase.auth.signInWithPassword({ email, password });
         if (error) throw error;
       } else {
-        await loginGate(email).catch(() => undefined);
+        await loginGate(email, fullName.trim()).catch(() => undefined);
         const { data, error } = await supabase.auth.signUp({
           email,
           password,
@@ -83,19 +85,20 @@ export const AuthScreen: React.FC = () => {
             </button>
           </div>
 
+          <div className="relative">
+            <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              required
+              autoComplete="name"
+              placeholder="Ad Soyad"
+              value={fullName}
+              onChange={(e) => setFullName(e.target.value)}
+              className={inputCls}
+            />
+          </div>
           {mode === 'signup' && (
             <>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
-                  required
-                  placeholder="Ad Soyad"
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  className={inputCls}
-                />
-              </div>
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">Konum / Ekip</label>
                 <select
