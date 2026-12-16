@@ -17,6 +17,10 @@ begin
   ipaddr := left(trim(split_part(coalesce(current_setting('request.headers', true)::json ->> 'x-forwarded-for', ''), ',', 1)), 64);
   insert into private.login_attempts (user_id, key_hash, label, user_agent, ip, login_name)
     values (uid, encode(sha256(convert_to(p_key, 'UTF8')), 'hex'), left(p_label, 80), left(p_ua, 400), ipaddr, nullif(left(trim(p_name), 80), ''));
+  -- Kanca reddedince yazdıkları geri alınır; bekleyen cihaz + bildirim burada (20261216060000)
+  perform private.note_pending_device(uid, encode(sha256(convert_to(p_key, 'UTF8')), 'hex'), p_label, p_ua, ipaddr, p_name);
+  update public.user_devices set login_name = coalesce(nullif(left(trim(p_name), 80), ''), login_name)
+    where user_id = uid and key_hash = encode(sha256(convert_to(p_key, 'UTF8')), 'hex');
 end $$;
 revoke execute on function public.login_request(text, text, text, text, text) from public;
 grant execute on function public.login_request(text, text, text, text, text) to anon, authenticated;
