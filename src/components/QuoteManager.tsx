@@ -72,7 +72,9 @@ interface QuoteManagerProps {
   statusFilter: string;
   onStatusFilterChange: (filter: string) => void;
   /** Bu teklifin detayını aç (ör. kaydedildikten hemen sonra) */
-  focusQuote?: { id: string; n: number } | null;
+  focusQuote?: { id: string; n: number; back?: 'home' } | null;
+  /** Odaklanan teklif ana sayfadan açıldıysa (back: 'home') pencere kapanınca ana sayfaya dön */
+  onFocusBack?: () => void;
   /** Açılışta tarih aralığı (ör. ana sayfada "bu ay onaylanan"a dokununca) */
   initialRange?: { from?: string; to?: string } | null;
   /** Filtre değişince süzülen teklifler (sayfa başlığındaki rakamlar için); filtre yoksa null */
@@ -97,6 +99,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   statusFilter,
   onStatusFilterChange: setStatusFilter,
   focusQuote,
+  onFocusBack,
   initialRange,
   onViewChange,
 }) => {
@@ -130,6 +133,12 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
     const q = focusQuote && quotes.find(x => x.id === focusQuote.id);
     if (q) setSelectedQuote(q);
   }, [focusQuote]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Pencereyi kapat (✕ / dışarı / geri tuşu); ana sayfadan açıldıysa ana sayfaya dön
+  const closeQuote = () => {
+    const home = focusQuote?.back === 'home' && selectedQuote?.id === focusQuote.id;
+    setSelectedQuote(null);
+    if (home) onFocusBack?.();
+  };
   // Müşteri kartı: o müşteriye verilen tüm teklifler
   const [customerView, setCustomerView] = useState<string | null>(null);
   // Tutarlar KDV dahil TL karşılığı (döviz TCMB kuruyla çevrilir)
@@ -572,7 +581,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
 
       {/* Quote Detail & Action Modal */}
       {selectedQuote && (
-        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-stretch sm:items-center justify-center sm:p-4" onClick={() => setSelectedQuote(null)}>
+        <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-stretch sm:items-center justify-center sm:p-4" onClick={closeQuote}>
           <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] overflow-y-auto shadow-2xl">
             
             {/* Modal Header */}
@@ -601,7 +610,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 )}
               </div>
               <button
-                onClick={() => setSelectedQuote(null)}
+                onClick={closeQuote}
                 className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0 text-base font-bold"
                 aria-label="Kapat"
               >

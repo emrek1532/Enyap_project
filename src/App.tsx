@@ -649,7 +649,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   }, []);
 
   // PDF ile revize edilen teklifi göster: Teklifler sayfası, teklif detayı ve PDF önizlemesi
-  const [focusQuote, setFocusQuote] = useState<{ id: string; n: number } | null>(null);
+  const [focusQuote, setFocusQuote] = useState<{ id: string; n: number; back?: 'home' } | null>(null);
   // Teklifler sayfasından çıkınca odak temizlenir; yoksa sekmeye her girişte aynı teklif yeniden açılır
   useEffect(() => { if (activeTab !== 'quotes') setFocusQuote(null); }, [activeTab]);
   const showSavedQuote = (q: Quote) => {
@@ -1082,7 +1082,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onOpen={setActiveTab}
               onOpenQuotes={v => { setQuoteFilter(v.status); setQuoteRange(v.from || v.to ? { from: v.from, to: v.to } : null); setActiveTab('quotes'); }}
               onOpenQuote={setEditingQuote}
-              onShowQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }}
+              onShowQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now(), back: 'home' }); }}
               canAdd={{ quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') }}
               onNewQuote={() => setIsNewQuoteOpen(true)}
               onNewCollection={() => { setLedgerStartNew('collections'); setActiveTab('collections'); }}
@@ -1201,6 +1201,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             statusFilter={quoteFilter}
             onStatusFilterChange={setQuoteFilter}
             focusQuote={focusQuote}
+            onFocusBack={goHome}
             initialRange={quoteRange}
             onViewChange={setQuoteView}
           />
