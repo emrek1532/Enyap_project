@@ -7,7 +7,8 @@ import { CityInput } from './TextSuggest';
 import { DateInput } from './DateInput';
 import { CURRENCY_LABEL, Currency, formatQuoteAmount } from '../lib/money';
 import { Material, MATERIAL_UNITS, foldTr, rememberMaterial } from '../lib/materials';
-import { SuggestInput, isTouch } from './SuggestInput';
+import { SuggestInput } from './SuggestInput';
+import { ChoiceInput } from './ChoiceInput';
 import { DecimalInput } from './DecimalInput';
 import { MaterialPicker } from './MaterialPicker';
 import { nextQuoteNumber, quoteNo, revBase, revOf } from '../lib/quoteRules';
@@ -46,6 +47,9 @@ interface NewQuoteModalProps {
 
 export { PAYMENT_TERMS } from '../lib/constants';
 import { PAYMENT_TERMS } from '../lib/constants';
+
+const UNIT_OPTS = MATERIAL_UNITS.map(u => ({ value: u, label: u }));
+const CUR_OPTS = [{ value: 'TRY', label: 'TL' }, { value: 'USD', label: 'USD' }, { value: 'EUR', label: 'EUR' }];
 
 /** Tarihi yeni güne taşır, günün saati aynı kalır (yerel saat) */
 const withDay = (iso: string, day: string) => {
@@ -201,8 +205,6 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     });
   };
 
-  // Tablette ekran klavyesinin "sonraki" oku Birim/Döviz seçimini açıp takılmasın: bu kutular parmakla seçilir
-  const touch = useMemo(isTouch, []);
   // Koddan malzeme seçilince ad zaten dolar; doğrudan miktara geç
   const focusQuantity = (input: HTMLInputElement) => {
     const qty = input.closest('[data-quote-item]')?.querySelector<HTMLInputElement>('input[data-qty]');
@@ -967,9 +969,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                     </div>
                     <div data-a="br">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">Birim</span>
-                      <select value={item.unit} tabIndex={touch ? -1 : undefined} onChange={(e) => handleItemChange(index, 'unit', e.target.value)} className="qf !px-1" title="Birim">
-                        {MATERIAL_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-                      </select>
+                      <ChoiceInput value={item.unit} options={UNIT_OPTS} onChange={(v) => handleItemChange(index, 'unit', v)} className="qf !px-1" title="Birim (harf yazın: a → Adet)" />
                     </div>
                     <div data-a="fiyat">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">B.Fiyat</span>
@@ -983,11 +983,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                     </div>
                     <div data-a="dvz">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">Döviz</span>
-                      <select value={item.currency || 'TRY'} tabIndex={touch ? -1 : undefined} onChange={(e) => handleItemChange(index, 'currency', e.target.value)} className="qf !px-1" title="Para birimi">
-                        <option value="TRY">TL</option>
-                        <option value="USD">USD</option>
-                        <option value="EUR">EUR</option>
-                      </select>
+                      <ChoiceInput value={item.currency || 'TRY'} options={CUR_OPTS} onChange={(v) => handleItemChange(index, 'currency', v)} className="qf !px-1" title="Para birimi (t/u/e)" />
                     </div>
                     <div data-a="isk">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">İsk%</span>
