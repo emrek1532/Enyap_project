@@ -94,10 +94,13 @@ export function SuggestInput<T>({
       const maxHeight = Math.max(120, Math.min(isNarrow ? 360 : 300, up ? above : below));
       const width = isNarrow ? vw - 16 : Math.min(Math.max(r.width, 420), vw - 16);
       const left = isNarrow ? 8 : Math.min(r.left, vw - width - 8);
-      setPos({
-        position: 'fixed', left, width, maxHeight, zIndex: 80,
-        ...(up ? { bottom: window.innerHeight - r.top + 2 } : { top: r.bottom + 2 }),
-      });
+      // Yukarı açılırken de "top" ile yerleştir: iPad'de klavye açıkken window.innerHeight ile
+      // sabit konumun alt kenarı uyuşmuyor, "bottom" kullanınca liste kutunun üstüne biniyordu.
+      // Kutu maxHeight boyunda, liste altına yaslı (kısa listede kutuyla liste arasında boşluk kalmaz).
+      setPos(up
+        ? { position: 'fixed', left, width, top: r.top - 2 - maxHeight, height: maxHeight, zIndex: 80,
+            display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', pointerEvents: 'none' }
+        : { position: 'fixed', left, width, top: r.bottom + 2, maxHeight, zIndex: 80, display: 'flex', flexDirection: 'column' });
     };
     place();
     window.addEventListener('scroll', place, true);
@@ -180,7 +183,8 @@ export function SuggestInput<T>({
         {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500 absolute right-2 top-1/2 -translate-y-1/2" />}
       </div>
       {visible && pos && createPortal(
-        <div style={pos} className="rounded-lg border border-slate-300 bg-white shadow-xl overflow-hidden flex flex-col">
+        <div style={pos}>
+        <div className="max-h-full min-h-0 rounded-lg border border-slate-300 bg-white shadow-xl overflow-hidden flex flex-col pointer-events-auto">
           {header}
           <ul ref={listRef} className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 overscroll-contain">
             {suggestions.map((item, i) => (
@@ -199,6 +203,7 @@ export function SuggestInput<T>({
             ))}
           </ul>
           {footer}
+        </div>
         </div>,
         document.body,
       )}
