@@ -7,7 +7,7 @@ import { CityInput } from './TextSuggest';
 import { DateInput } from './DateInput';
 import { CURRENCY_LABEL, Currency, formatQuoteAmount } from '../lib/money';
 import { Material, MATERIAL_UNITS, foldTr, rememberMaterial } from '../lib/materials';
-import { SuggestInput } from './SuggestInput';
+import { SuggestInput, isTouch } from './SuggestInput';
 import { DecimalInput } from './DecimalInput';
 import { MaterialPicker } from './MaterialPicker';
 import { nextQuoteNumber, quoteNo, revBase, revOf } from '../lib/quoteRules';
@@ -201,6 +201,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     });
   };
 
+  // Tablette ekran klavyesinin "sonraki" oku Birim/Döviz seçimini açıp takılmasın: bu kutular parmakla seçilir
+  const touch = useMemo(isTouch, []);
   // Koddan malzeme seçilince ad zaten dolar; doğrudan miktara geç
   const focusQuantity = (input: HTMLInputElement) => {
     const qty = input.closest('[data-quote-item]')?.querySelector<HTMLInputElement>('input[data-qty]');
@@ -965,7 +967,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                     </div>
                     <div data-a="br">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">Birim</span>
-                      <select value={item.unit} onChange={(e) => handleItemChange(index, 'unit', e.target.value)} className="qf !px-1" title="Birim">
+                      <select value={item.unit} tabIndex={touch ? -1 : undefined} onChange={(e) => handleItemChange(index, 'unit', e.target.value)} className="qf !px-1" title="Birim">
                         {MATERIAL_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
                       </select>
                     </div>
@@ -981,7 +983,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                     </div>
                     <div data-a="dvz">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">Döviz</span>
-                      <select value={item.currency || 'TRY'} onChange={(e) => handleItemChange(index, 'currency', e.target.value)} className="qf !px-1" title="Para birimi">
+                      <select value={item.currency || 'TRY'} tabIndex={touch ? -1 : undefined} onChange={(e) => handleItemChange(index, 'currency', e.target.value)} className="qf !px-1" title="Para birimi">
                         <option value="TRY">TL</option>
                         <option value="USD">USD</option>
                         <option value="EUR">EUR</option>
