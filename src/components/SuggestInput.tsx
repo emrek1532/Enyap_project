@@ -1,9 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
+import { isTouchDevice as isTouch, moveFocus } from '../lib/touchTab';
 
 /** Formda bir sonraki yazılabilir alana geçer (Enter ile seçimden sonra) */
 export function focusNextField(from: HTMLElement) {
+  // Dokunmatikte düğmeleri atlayan ortak sıra (Tab ile aynı)
+  if (isTouch() && moveFocus(from)) return;
   const scope = from.closest('form') || document.body;
   const fields = Array.from(scope.querySelectorAll<HTMLElement>('input, select, textarea, button'))
     .filter(el => !(el as HTMLInputElement).disabled && el.tabIndex >= 0 && el.offsetParent !== null);
@@ -13,9 +16,6 @@ export function focusNextField(from: HTMLElement) {
     if (next instanceof HTMLInputElement) next.select();
   }
 }
-
-/** Parmakla kullanılan cihaz mı (tablet/telefon) */
-export const isTouch = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
 
 function scrollParent(el: HTMLElement): HTMLElement | null {
   for (let p = el.parentElement; p; p = p.parentElement) {
@@ -148,8 +148,16 @@ export function SuggestInput<T>({
     setOpen(false);
     if (moveNext && inputRef.current) {
       const el = inputRef.current;
-      // Seçim state'e yazıldıktan sonra odak geçsin
-      window.setTimeout(() => { if (!focusAfterPick?.(el)) focusNextField(el); }, 0);
+      const go = () => { if (!focusAfterPick?.(el)) focusNextField(el); };
+      if (isTouch()) {
+        // iPad, tuşa basma anının dışındaki (zamanlayıcıdan) odak değişimini yok sayabiliyor:
+        // odağı hemen taşı; olmadıysa bir sonraki adımda tekrar dene
+        go();
+        window.setTimeout(() => { if (document.activeElement === el || document.activeElement === document.body) go(); }, 0);
+      } else {
+        // Seçim state'e yazıldıktan sonra odak geçsin
+        window.setTimeout(go, 0);
+      }
     }
   };
 
