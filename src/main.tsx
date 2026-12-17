@@ -6,6 +6,7 @@ import {installCloseAnimations} from './lib/modalClose';
 import {installTabTransitions} from './lib/tabTransition';
 import {installAppearAnimations} from './lib/appearAnimations';
 import {installModalBack} from './lib/modalBack';
+import {installTouchTab} from './lib/touchTab';
 
 // Yeni sürüm yayınlanınca eski sürümün parça dosyası bulunamazsa sayfa bir kez yenilenir (beyaz ekran kalmasın)
 window.addEventListener('vite:preloadError', (e) => {
@@ -18,6 +19,9 @@ window.setTimeout(() => sessionStorage.removeItem('enyap-chunk-reload'), 30000);
 
 // Geri tuşu önce açık pencereyi kapatır (App'in sayfa geçmişi dinleyicisinden önce kurulmalı)
 installModalBack();
+
+// Tablet ekran klavyesinde Tab ile sıradaki kutuya geç
+installTouchTab();
 
 // Android'de ağır görsel efektler (bulanıklık) kapatılır: bkz. index.css html.is-android
 if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('is-android');

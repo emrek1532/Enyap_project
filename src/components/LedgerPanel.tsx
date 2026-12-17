@@ -12,6 +12,7 @@ import { PrintDoc, useReportSender } from './ReportPrint';
 import { SuggestInput } from './SuggestInput';
 import { CollectionReceipt } from './CollectionReceipt';
 import { ReturnFormModal } from './ReturnFormModal';
+import { ChoiceInput } from './ChoiceInput';
 
 const CEK_SENET = '__cek_senet';
 export const COLLECTION_METHODS = ['Çek', 'Nakit', 'Havale/EFT', 'Kredi Kartı', 'Senet', IADE];
@@ -50,6 +51,8 @@ interface LedgerPanelProps {
 
 const LIST_PAGE = 25;
 const CURRENCIES: Currency[] = ['TRY', 'USD', 'EUR'];
+const CUR_OPTS = CURRENCIES.map(c => ({ value: c as string, label: CURRENCY_LABEL[c] }));
+const opts = (list: string[]) => list.map(m => ({ value: m, label: m }));
 
 const today = () => {
   const d = new Date();
@@ -987,9 +990,7 @@ const LedgerForm: React.FC<{
               <DateInput required value={form.date} onChange={v => set({ date: v })} className={inputCls} />
             </Field>
             <Field label="Ödeme Şekli">
-              <select value={form.method} onChange={e => set({ method: e.target.value })} className={`${inputCls} bg-white`}>
-                {methods.map(m => <option key={m} value={m}>{m}</option>)}
-              </select>
+              <ChoiceInput value={form.method} options={opts(methods)} onChange={v => set({ method: v })} className={`${inputCls} bg-white`} title="Ödeme şekli (harf yazın)" />
             </Field>
           </div>
 
@@ -1048,9 +1049,7 @@ const LedgerForm: React.FC<{
                 className={`${inputCls} tabular-nums`} />
             </Field>
             <Field label="Para Birimi">
-              <select value={form.currency} onChange={e => set({ currency: e.target.value as Currency })} className={`${inputCls} bg-white`}>
-                {CURRENCIES.map(c => <option key={c} value={c}>{CURRENCY_LABEL[c]}</option>)}
-              </select>
+              <ChoiceInput value={form.currency} options={CUR_OPTS} onChange={v => set({ currency: v as Currency })} className={`${inputCls} bg-white`} title="Para birimi (t/u/e)" />
             </Field>
           </div>
 
@@ -1274,9 +1273,7 @@ const MultiCollectionForm: React.FC<{
                 return (
                   <div key={r.key} data-row className={`crow max-md:!grid max-md:!grid-cols-2 max-md:gap-2 max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:my-2 max-md:p-3 px-2 py-1.5 ${i % 2 ? 'bg-slate-50/70' : 'bg-white'} focus-within:bg-brand-50/50`}>
                     <span className="text-[11px] font-bold text-slate-500 tabular-nums self-center">{i + 1}.</span>
-                    <select value={r.method} onChange={e => setRow(i, { method: e.target.value })} className={c} title="Ödeme şekli">
-                      {methods.map(m => <option key={m} value={m}>{m}</option>)}
-                    </select>
+                    <ChoiceInput value={r.method} options={opts(methods)} onChange={v => setRow(i, { method: v })} className={c} title="Ödeme şekli (harf yazın)" />
                     <input disabled={!due} placeholder={due ? 'Borçlu' : '—'} value={due ? r.drawer || '' : ''} onChange={e => setRow(i, { drawer: e.target.value })} className={c} title="Borçlu (çeki/senedi veren)" />
                     <TextSuggest disabled={!cek} options={BANKS} snap placeholder="Banka" value={cek ? r.bankName || '' : ''} onChange={v => setRow(i, { bankName: v })} className={c} title="Banka" />
                     <TextSuggest disabled={!cek} options={branchList} placeholder="Şube" value={cek ? r.bankBranch || '' : ''} onChange={v => setRow(i, { bankBranch: v })} className={c} title="Şube" />
@@ -1285,9 +1282,7 @@ const MultiCollectionForm: React.FC<{
                     <DateInput disabled={!due} value={due ? r.dueDate || '' : ''} onChange={v => setRow(i, { dueDate: v })} className={c} title="Vade" />
                     <DecimalInput data-amt placeholder="Tutar" value={r.amount || 0} onValueChange={v => setRow(i, { amount: v })}
                       onFocus={e => e.target.select()} className={`${c} text-right tabular-nums`} title="Tutar" />
-                    <select value={r.currency} onChange={e => setRow(i, { currency: e.target.value as Currency })} className={`${c} !px-1`} title="Para birimi">
-                      {CURRENCIES.map(cu => <option key={cu} value={cu}>{CURRENCY_LABEL[cu]}</option>)}
-                    </select>
+                    <ChoiceInput value={r.currency} options={CUR_OPTS} onChange={v => setRow(i, { currency: v as Currency })} className={`${c} !px-1`} title="Para birimi (t/u/e)" />
                     <button type="button" tabIndex={-1} disabled={rows.length === 1} onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
                       className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 self-center justify-self-end" title="Satırı sil">
                       <Trash2 className="w-4 h-4" />
@@ -1437,14 +1432,10 @@ const MultiExpenseForm: React.FC<{
                   <DateInput value={r.date} onChange={v => setRow(i, { date: v })} className={c} title="Tarih" />
                   <TextSuggest dataAttrs={{ 'data-cat': '' }} options={categories} placeholder="Kategori" value={r.category} onChange={v => setRow(i, { category: v })} className={c} title="Kategori" />
                   <CityInput value={r.region} onChange={v => setRow(i, { region: v })} className={c} title="Şehir" />
-                  <select value={r.method} onChange={e => setRow(i, { method: e.target.value })} className={c} title="Ödeme şekli">
-                    {methods.map(m => <option key={m} value={m}>{m}</option>)}
-                  </select>
+                  <ChoiceInput value={r.method} options={opts(methods)} onChange={v => setRow(i, { method: v })} className={c} title="Ödeme şekli (harf yazın)" />
                   <DecimalInput placeholder="Tutar" value={r.amount || 0} onValueChange={v => setRow(i, { amount: v })}
                     onFocus={e => e.target.select()} className={`${c} text-right tabular-nums`} title="Tutar" />
-                  <select value={r.currency} onChange={e => setRow(i, { currency: e.target.value as Currency })} className={`${c} !px-1`} title="Para birimi">
-                    {CURRENCIES.map(cu => <option key={cu} value={cu}>{CURRENCY_LABEL[cu]}</option>)}
-                  </select>
+                  <ChoiceInput value={r.currency} options={CUR_OPTS} onChange={v => setRow(i, { currency: v as Currency })} className={`${c} !px-1`} title="Para birimi (t/u/e)" />
                   <input placeholder="Açıklama" value={r.description} onChange={e => setRow(i, { description: e.target.value })} className={c} title="Açıklama" />
                   <button type="button" tabIndex={-1} disabled={rows.length === 1} onClick={() => setRows(rs => rs.filter((_, j) => j !== i))}
                     className="p-1.5 rounded-md text-slate-500 hover:text-red-600 hover:bg-red-50 disabled:opacity-30 self-center justify-self-end" title="Satırı sil">

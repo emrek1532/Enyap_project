@@ -49,6 +49,7 @@ export { PAYMENT_TERMS } from '../lib/constants';
 import { PAYMENT_TERMS } from '../lib/constants';
 
 const UNIT_OPTS = MATERIAL_UNITS.map(u => ({ value: u, label: u }));
+const TERM_OPTS = PAYMENT_TERMS.map(t => ({ value: t, label: t }));
 const CUR_OPTS = [{ value: 'TRY', label: 'TL' }, { value: 'USD', label: 'USD' }, { value: 'EUR', label: 'EUR' }];
 
 /** Tarihi yeni güne taşır, günün saati aynı kalır (yerel saat) */
@@ -889,10 +890,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
               </div>
               <div className="col-span-1 sm:col-span-2 ">
                 <label className="ql">Vade{isEdit ? '' : ' *'}</label>
-                <select required={!isEdit} value={paymentTerm} onChange={(e) => setPaymentTerm(e.target.value)} className="qf">
-                  <option value="">Seçiniz</option>
-                  {PAYMENT_TERMS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
+                <ChoiceInput required={!isEdit} value={paymentTerm} options={TERM_OPTS} onChange={setPaymentTerm} placeholder="Seçiniz" className="qf" title="Vade (p Peşin, k Kredi kartı, 6 / 9 gün)" />
               </div>
               {localDup && !isEdit && <p className="col-span-2 sm:col-span-12 text-[11px] text-amber-700 -mt-1">Bu teklif no sistemde var; kaydedince yeni kayıt açılmaz, mevcut teklifin üstüne yazılır (değiştiyse -R1, -R2… olur).</p>}
               {localDup && isEdit && <p className="col-span-2 sm:col-span-12 text-[11px] text-amber-700 -mt-1">Bu teklif no başka bir teklifte de var.</p>}
