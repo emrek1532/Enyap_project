@@ -14,6 +14,17 @@ export function focusNextField(from: HTMLElement) {
   }
 }
 
+/** Parmakla kullanılan cihaz mı (tablet/telefon) */
+export const isTouch = () => typeof window !== 'undefined' && !!window.matchMedia?.('(pointer: coarse)').matches;
+
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
+}
+
 /**
  * Yazdıkça öneri listesi açan alan. ↑/↓ ile gezilir; Enter veya Tab ilk (seçili) öneriyi
  * alır ve bir sonraki alana geçer. Öneri yoksa alan serbest metin gibi davranır.
@@ -78,7 +89,7 @@ export function SuggestInput<T>({
       const isNarrow = vw < 640;
       setNarrow(isNarrow);
       const below = vh - r.bottom - 8;
-      const above = r.top - 8;
+      const above = r.top - (vv?.offsetTop ?? 0) - 8;
       const up = below < 180 && above > below;
       const maxHeight = Math.max(120, Math.min(isNarrow ? 360 : 300, up ? above : below));
       const width = isNarrow ? vw - 16 : Math.min(Math.max(r.width, 420), vw - 16);
@@ -92,12 +103,33 @@ export function SuggestInput<T>({
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
     return () => {
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
     };
   }, [visible, suggestions.length]);
+
+  // Dokunmatik ekranda (tablet/telefon) ekran klavyesi açıkken alanın altında liste için yer
+  // kalmıyorsa alanı görünen bölümün üstüne kaydır; liste klavyenin arkasında kalmasın.
+  useEffect(() => {
+    if (!visible || !isTouch()) return;
+    const t = window.setTimeout(() => {
+      const el = inputRef.current;
+      if (!el || document.activeElement !== el) return;
+      const vv = window.visualViewport;
+      const top = vv?.offsetTop ?? 0;
+      const bottom = top + (vv?.height ?? window.innerHeight);
+      const r = el.getBoundingClientRect();
+      if (bottom - r.bottom >= 260) return;
+      const box = scrollParent(el);
+      if (!box) return;
+      box.scrollBy({ top: r.top - (top + 72) });
+    }, 250); // klavye açılıp görünen alan küçülsün
+    return () => window.clearTimeout(t);
+  }, [visible]);
 
   const pick = (item: T, moveNext: boolean) => {
     onPick(item);
