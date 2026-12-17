@@ -13,6 +13,7 @@ import { SuggestInput } from './SuggestInput';
 import { CollectionReceipt } from './CollectionReceipt';
 import { ReturnFormModal } from './ReturnFormModal';
 import { ChoiceInput } from './ChoiceInput';
+import { flushSync } from 'react-dom';
 
 const CEK_SENET = '__cek_senet';
 export const COLLECTION_METHODS = ['Çek', 'Nakit', 'Havale/EFT', 'Kredi Kartı', 'Senet', IADE];
@@ -1175,11 +1176,12 @@ const MultiCollectionForm: React.FC<{
     focusRow.current = rs.length;
     return [...rs, { ...l, key: newKey(), checkNo: nextNo(l.checkNo), dueDate: nextMonth(l.dueDate) }];
   });
-  useEffect(() => {
+  // Yeni satır çizilir çizilmez (aynı tuş vuruşu içinde) odaklan: iPad gecikmeli odağı yok sayabiliyor
+  React.useLayoutEffect(() => {
     if (focusRow.current === null) return;
     const el = tableRef.current?.querySelectorAll<HTMLElement>('[data-row]')[focusRow.current]?.querySelector<HTMLInputElement>('[data-amt]');
     focusRow.current = null;
-    window.setTimeout(() => { el?.focus(); el?.select?.(); }, 30);
+    el?.focus(); el?.select?.();
   }, [rows.length]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1191,7 +1193,7 @@ const MultiCollectionForm: React.FC<{
     const fields = Array.from(rowEls[ri].querySelectorAll<HTMLElement>('input:not(:disabled), select:not(:disabled)'));
     if (fields[fields.length - 1] !== t || !(rows[ri].amount > 0)) return;
     e.preventDefault();
-    addRow();
+    flushSync(addRow); // satır hemen çizilsin, odak aynı tuş vuruşunda geçsin
   };
 
   const filled = rows.filter(r => r.amount > 0);
@@ -1340,11 +1342,11 @@ const MultiExpenseForm: React.FC<{
     focusRow.current = rs.length;
     return [...rs, { key: newKey(), date: l.date, category: '', region: l.region, method: l.method, amount: 0, currency: l.currency, description: '' }];
   });
-  useEffect(() => {
+  React.useLayoutEffect(() => {
     if (focusRow.current === null) return;
     const el = tableRef.current?.querySelectorAll<HTMLElement>('[data-row]')[focusRow.current]?.querySelector<HTMLInputElement>('[data-cat]');
     focusRow.current = null;
-    window.setTimeout(() => el?.focus(), 30);
+    el?.focus();
   }, [rows.length]);
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -1356,7 +1358,7 @@ const MultiExpenseForm: React.FC<{
     const fields = Array.from(rowEls[ri].querySelectorAll<HTMLElement>('input:not(:disabled):not([tabindex="-1"]), select:not(:disabled)'));
     if (fields[fields.length - 1] !== t || !(rows[ri].amount > 0)) return;
     e.preventDefault();
-    addRow();
+    flushSync(addRow); // satır hemen çizilsin, odak aynı tuş vuruşunda geçsin
   };
 
   // Fiş fotoğrafından satır doldurma (cihazda yazı tanıma)

@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { dayOf, localDay } from '../lib/dates';
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, FileText, FileUp, Info, Link2, ListChecks, ListPlus, Loader2, Plus, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Quote, QuoteItem, UserRole, Customer } from '../types';
@@ -235,7 +236,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   // ---- Kalem sırası: yukarı / aşağı taşı, araya ekle ----
   const pendingFocus = useRef<{ id: string; sel: string; pos?: number } | null>(null);
   const focusItemLater = (id: string, sel = 'input') => { pendingFocus.current = { id, sel }; };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const p = pendingFocus.current;
     if (!p) return;
     pendingFocus.current = null;
@@ -267,7 +268,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   // ---- Klavye ile kalem girişi ----
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const focusNewItem = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusNewItem.current) return;
     focusNewItem.current = false;
     const rows = document.querySelectorAll<HTMLElement>('#newQuoteForm [data-quote-item]');
@@ -279,7 +280,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   /** Kalemleri bitirip alt kısma geç: sondaki boş kalemi at, Not alanına odaklan */
   const finishItems = () => {
     setItems(prev => (prev.length > 1 && isEmptyItem(prev[prev.length - 1]) ? prev.slice(0, -1) : prev));
-    window.setTimeout(() => notesRef.current?.focus(), 0);
+    notesRef.current?.focus(); // hemen (iPad gecikmeli odağı yok sayabiliyor)
   };
 
   /** Kalem satırı araçları: taşı, araya ekle, sil */
@@ -329,7 +330,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       if (isEmptyItem(last)) return;
       e.preventDefault();
       focusNewItem.current = true;
-      handleAddItem();
+      flushSync(handleAddItem); // kalem hemen çizilsin, odak aynı tuş vuruşunda geçsin (iPad)
     } else if (target.closest('[data-name-cell]') && isEmptyItem(last) && items.length > 1) {
       // Boş yeni kalemde adı da boş geçerse kalem girişi bitti: alt kısma in
       e.preventDefault();
