@@ -82,14 +82,23 @@ export function SuggestInput<T>({
     const place = () => {
       const el = inputRef.current;
       if (!el) return;
-      const r = el.getBoundingClientRect();
+      // iPad'de klavye açılınca sayfa kayar ve "fixed" katman kutunun ölçüldüğü düzleme göre kayar.
+      // Sol üst köşeye konan görünmez bir işaretle farkı ölç, tüm hesabı o düzleme çevir.
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none';
+      document.body.appendChild(probe);
+      const p0 = probe.getBoundingClientRect();
+      probe.remove();
+      const b = el.getBoundingClientRect();
+      const r = { top: b.top - p0.top, bottom: b.bottom - p0.top, left: b.left - p0.left, width: b.width };
       const vv = window.visualViewport;
       const vw = vv?.width ?? window.innerWidth;
-      const vh = (vv?.height ?? window.innerHeight) + (vv?.offsetTop ?? 0);
+      const vTop = (vv?.offsetTop ?? 0) - p0.top; // görünen alanın üstü (fixed düzleminde)
+      const vh = (vv?.height ?? window.innerHeight) + vTop;
       const isNarrow = vw < 640;
       setNarrow(isNarrow);
       const below = vh - r.bottom - 8;
-      const above = r.top - (vv?.offsetTop ?? 0) - 8;
+      const above = r.top - vTop - 8;
       const up = below < 180 && above > below;
       const maxHeight = Math.max(120, Math.min(isNarrow ? 360 : 300, up ? above : below));
       const width = isNarrow ? vw - 16 : Math.min(Math.max(r.width, 420), vw - 16);
