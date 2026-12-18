@@ -715,10 +715,10 @@ const DecisionList: React.FC<{
         <button onClick={() => onAll(SHOW_ALL[tab])} className="text-[13px] font-bold text-[#006DBB] shrink-0">Tümü ({tab === 'calls' ? calls.length : tab === 'expiring' ? exp.length : pending.length})</button>
       </header>
       {tabs.length > 1 && (
-        <div className="px-4 sm:px-5 pb-2 flex gap-1.5 overflow-x-auto" role="tablist">
+        <div className="px-4 sm:px-5 pb-2 flex gap-1.5 max-[400px]:gap-1 overflow-x-auto no-scrollbar" role="tablist">
           {tabs.map(([k, l, n]) => (
             <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`shrink-0 h-9 px-3.5 rounded-full text-xs font-bold border ${tab === k ? 'bg-[#173F73] border-[#173F73] text-white' : 'bg-white border-[#E2EAF3] text-slate-600'}`}>
+              className={`shrink-0 h-9 px-3.5 max-[400px]:px-2.5 rounded-full text-xs max-[400px]:text-[11.5px] font-bold border ${tab === k ? 'bg-[#173F73] border-[#173F73] text-white' : 'bg-white border-[#E2EAF3] text-slate-600'}`}>
               {l} <span className={tab === k ? 'text-sky-200' : 'text-slate-400'}>{n}</span>
             </button>
           ))}
