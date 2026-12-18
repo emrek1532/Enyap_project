@@ -11,6 +11,7 @@ import { MaterialPicker } from './MaterialPicker';
 import type { Material } from '../lib/materials';
 import { DateInput } from './DateInput';
 import { listCard, rowCls, theadCls, useWide } from './ListUI';
+import { addressLine, taxLine } from '../lib/cariInfo';
 import {
   COST_LABELS, DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoStatus, PoSupplier, PurchaseOrder,
   ReceiptIssue, STAGES, Stage, costTl, costTotals, createPurchase, daysLeft, ensurePoSupplier, fetchPoSuppliers, fetchPurchaseAssignees, isOpenPo, laneOf,
@@ -1358,7 +1359,14 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
     setCards(l => [r, ...(l || []).filter(x => x.id !== r.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')));
     setEdit(null);
   };
-  const rowOrders = edit?.row ? orders.filter(o => supplierKey(o.supplierName) === edit.row!.key).sort((a, b) => b.orderDate.localeCompare(a.orderDate)).slice(0, 15) : [];
+  // Kartta düzenleme: kayıttan sonra kart açık kalır, yeni bilgiyle
+  const saveKeep = async (s: PoSupplier) => {
+    const r = await savePoSupplier(s);
+    setCards(l => [r, ...(l || []).filter(x => x.id !== r.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')));
+    setEdit(e => (e ? { ...e, s: r } : e));
+  };
+  // Kart açılınca tedarikçinin tüm siparişleri (yeni üstte; bellekten, ek sorgu yok)
+  const rowOrders = useMemo(() => (edit?.row ? orders.filter(o => supplierKey(o.supplierName) === edit.row!.key).sort((a, b) => b.orderDate.localeCompare(a.orderDate)) : []), [edit?.row, orders]);
 
   return (
     <div className="space-y-4">
@@ -1428,9 +1436,9 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
           </div>
         )}
 
-      {edit && (
-        <SupplierEditor init={edit.s} canEdit={canEdit} orders={rowOrders} onOpenOrder={id => { setEdit(null); onOpenOrder(id); }} onSave={save} onClose={() => setEdit(null)} />
-      )}
+      {edit && (edit.row || edit.s.id
+        ? <SupplierAccount key={edit.row?.key || edit.s.id} init={edit.s} canEdit={canEdit} orders={rowOrders} onOpenOrder={id => { setEdit(null); onOpenOrder(id); }} onSave={saveKeep} onClose={() => setEdit(null)} />
+        : <SupplierEditor init={edit.s} canEdit={canEdit} orders={[]} onOpenOrder={() => undefined} onSave={save} onClose={() => setEdit(null)} />)}
     </div>
   );
 };
@@ -1490,5 +1498,221 @@ const SupplierEditor: React.FC<{ init: PoSupplier; canEdit: boolean; orders: Pur
         </div>
       )}
     </Shell>
+  );
+};
+
+/* ---------- Tedarikçi kartı (Müşteri kartı gibi: özet, sekmeler, siparişler, malzemeler, müşteriler) ---------- */
+
+const ACARD = 'bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)]';
+type SupTab = 'info' | 'orders' | 'items' | 'customers';
+const moneyText = (t: Partial<Record<PoCurrency, number>>) => (Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => `${trMoney(t[c]!)} ${CUR[c]}`).join(' + ');
+const addTotals = (a: Partial<Record<PoCurrency, number>>, b: Partial<Record<PoCurrency, number>>) => {
+  const r = { ...a };
+  (Object.keys(b) as PoCurrency[]).forEach(c => { r[c] = (r[c] || 0) + (b[c] || 0); });
+  return r;
+};
+
+const SupplierAccount: React.FC<{ init: PoSupplier; canEdit: boolean; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; onSave: (s: PoSupplier) => Promise<void>; onClose: () => void }> = ({ init, canEdit, orders, onOpenOrder, onSave, onClose }) => {
+  const [tab, setTab] = useState<SupTab>('orders');
+  const [edit, setEdit] = useState<PoSupplier | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [q, setQ] = useState('');
+  const [limit, setLimit] = useState(60);
+  const s = init;
+  const ph = waPhone(s.phone);
+  const live = orders.filter(o => o.status !== 'iptal');
+  const openN = live.filter(isOpenPo).length;
+  const delivered = live.map(deliveredLate).filter((d): d is number => d != null);
+  const onTime = delivered.filter(d => d >= 0).length;
+  const total = live.reduce((t, o) => addTotals(t, costTotals(o)), {} as Partial<Record<PoCurrency, number>>);
+  const last = live[0]?.orderDate;
+
+  // Sipariş verilen malzemeler: her kalem, hangi müşteri için, ne zaman
+  const f = foldTr(q.trim());
+  const lines = useMemo(() => live.flatMap(o => o.items.map(i => ({ o, i }))), [orders]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shownLines = lines.filter(({ o, i }) => !f || foldTr(`${i.name} ${i.code || ''} ${o.customerName || 'stok'}`).includes(f));
+  const shownOrders = live.concat(orders.filter(o => o.status === 'iptal')).filter(o => !f || foldTr(`${o.customerName || 'stok'} ${o.items.map(i => `${i.name} ${i.code || ''}`).join(' ')}`).includes(f));
+  // Kimin için: müşteri başına sipariş sayısı, kalem, son tarih
+  const forWhom = useMemo(() => {
+    const m = new Map<string, { name: string; n: number; items: number; last: string; total: Partial<Record<PoCurrency, number>> }>();
+    live.forEach(o => {
+      const name = o.customerName?.trim() || 'Stok için';
+      const k = foldTr(name);
+      const r = m.get(k) || { name, n: 0, items: 0, last: '', total: {} };
+      r.n++; r.items += o.items.length; if (o.orderDate > r.last) r.last = o.orderDate; r.total = addTotals(r.total, costTotals(o));
+      m.set(k, r);
+    });
+    return [...m.values()].sort((a, b) => b.n - a.n || b.last.localeCompare(a.last));
+  }, [orders]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const save = () => {
+    if (!edit) return;
+    if (!edit.name.trim()) { setErr('Firma adını yazın.'); return; }
+    setBusy(true); setErr('');
+    onSave(edit).then(() => setEdit(null), e => setErr((e as Error)?.message?.includes('duplicate') ? 'Bu adla tedarikçi zaten var.' : (e as Error)?.message || 'Kaydedilemedi')).finally(() => setBusy(false));
+  };
+
+  const tabBtn = (t: SupTab, label: string, n?: number) => (
+    <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => { setTab(t); setLimit(60); }}
+      className={`relative shrink-0 px-3 sm:px-4 pt-3 pb-2.5 text-[13px] sm:text-sm font-extrabold whitespace-nowrap ${tab === t ? 'text-brand-700' : 'text-slate-500 hover:text-slate-800'}`}>
+      {label}{n != null && <span className="ml-1 tabular-nums font-bold opacity-80">({n})</span>}
+      {tab === t && <span className="absolute left-2 right-2 -bottom-px h-[3px] rounded-full bg-brand-600" />}
+    </button>
+  );
+  const stat = (Icon: React.ElementType, label: string, value: string, sub: string, ring: string, onClick?: () => void) => (
+    <button type="button" onClick={onClick} className={`${ACARD} w-full h-full text-left flex items-center gap-3 p-3 min-w-0 ${onClick ? '' : 'cursor-default'}`}>
+      <span className={`w-10 h-10 rounded-full flex items-center justify-center shrink-0 ${ring}`}><Icon className="w-5 h-5" /></span>
+      <span className="min-w-0 flex-1">
+        <span className="block text-[11px] sm:text-xs font-bold text-slate-500 truncate">{label}</span>
+        <span className="block font-black tabular-nums text-base sm:text-lg text-slate-900 break-words leading-tight">{value}</span>
+        <span className="block text-[11px] text-slate-500 truncate">{sub}</span>
+      </span>
+    </button>
+  );
+  const infoRow = (Icon: React.ElementType, label: string, value?: React.ReactNode) => (
+    <div className="flex items-center gap-3 py-2.5 border-t border-slate-100 first:border-t-0">
+      <Icon className="w-4 h-4 text-slate-500 shrink-0" />
+      <span className="w-24 sm:w-32 shrink-0 text-[13px] text-slate-500">{label}</span>
+      <span className="min-w-0 flex-1 text-[13px] sm:text-sm font-semibold text-slate-900 [overflow-wrap:anywhere]">{value || '—'}</span>
+    </div>
+  );
+  const fld = (k: keyof PoSupplier, label: string, mode?: 'tel' | 'email') => edit && (
+    <div><label className={lbl}>{label}</label><input value={(edit[k] as string) || ''} inputMode={mode} onChange={e => setEdit({ ...edit, [k]: e.target.value })} className={inp} /></div>
+  );
+  const search = (ph2: string) => (
+    <div className="relative">
+      <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+      <input type="search" value={q} onChange={e => setQ(e.target.value)} placeholder={ph2} className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#E3E9F1] bg-[#FAFBFD] text-sm focus:outline-none focus:ring-2 focus:ring-sky-100" />
+    </div>
+  );
+  const more = (n: number) => n > limit && <button type="button" onClick={() => setLimit(l => l + 100)} className="w-full py-2.5 text-xs font-semibold text-sky-700">Daha fazla göster ({n - limit})</button>;
+  const addr = addressLine(s), tax = taxLine(s);
+
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="bg-[#F1F6FC] w-full sm:max-w-5xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[94vh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-4 bg-gradient-to-br from-[#0b2a4c] to-[#15457a] text-white pt-safe-4">
+          <div className="flex items-start sm:items-center gap-3">
+            <span className="w-11 h-11 sm:w-14 sm:h-14 rounded-2xl bg-white/10 border border-white/15 flex items-center justify-center shrink-0"><Factory className="w-6 h-6 sm:w-7 sm:h-7 text-sky-100" /></span>
+            <div className="min-w-0 flex-1">
+              <div className="text-[11px] text-sky-200/80 font-bold uppercase tracking-wide">Tedarikçi kartı</div>
+              <h3 className="font-black text-lg sm:text-2xl tracking-tight leading-tight break-words">{s.name}</h3>
+              <p className="text-xs sm:text-sm text-sky-200/90 break-words">{[s.contact, s.phone, s.province].filter(Boolean).join(' · ') || 'İletişim bilgisi yok'}</p>
+            </div>
+            {ph && <a href={`tel:+${ph}`} aria-label="Ara" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 shrink-0"><Phone className="w-4 h-4" /></a>}
+            {ph && <a href={`https://wa.me/${ph}`} target="_blank" rel="noreferrer" aria-label="WhatsApp" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 shrink-0"><MessageCircle className="w-4 h-4" /></a>}
+            <button type="button" onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 shrink-0"><X className="w-5 h-5" /></button>
+          </div>
+        </div>
+
+        <div className="p-3 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto flex-1">
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+            {stat(Truck, 'Toplam sipariş', String(live.length), `${openN} açık`, 'bg-sky-50 text-sky-700', () => setTab('orders'))}
+            {stat(PackageCheck, 'Malzeme kalemi', String(lines.length), `${forWhom.length} müşteri/iş için`, 'bg-emerald-50 text-emerald-600', () => setTab('items'))}
+            {stat(AlarmClock, 'Termine uyma', delivered.length >= 3 ? `%${Math.round((onTime / delivered.length) * 100)}` : delivered.length ? `${onTime}/${delivered.length}` : '—', delivered.length >= 3 ? `${onTime}/${delivered.length} zamanında` : 'az veri', 'bg-amber-50 text-amber-600')}
+            {stat(CheckCircle2, 'Alış toplamı', moneyText(total) || '—', last ? `son sipariş ${fmt(last)}` : 'sipariş yok', 'bg-indigo-50 text-indigo-600')}
+          </div>
+
+          <section className={`${ACARD} overflow-hidden`}>
+            <div className="flex px-2 sm:px-3 border-b border-slate-200 overflow-x-auto no-scrollbar">
+              {tabBtn('orders', 'Siparişler', orders.length)}
+              {tabBtn('items', 'Malzemeler', lines.length)}
+              {tabBtn('customers', 'Kimin için', forWhom.length)}
+              {tabBtn('info', 'Genel bilgiler')}
+            </div>
+            <div className="p-3 sm:p-4 space-y-3 min-w-0">
+              {tab === 'orders' && (orders.length === 0 ? <p className="text-sm text-slate-500 py-4 text-center">Bu tedarikçiye sipariş verilmedi.</p> : <>
+                {search('Müşteri, ürün, kod…')}
+                <div className="rounded-2xl border border-[#E2EAF3] divide-y divide-[#EEF3F9] overflow-hidden">
+                  {shownOrders.slice(0, limit).map(o => {
+                    const t = moneyText(costTotals(o));
+                    return (
+                      <button key={o.id} type="button" onClick={() => onOpenOrder(o.id)} className="w-full text-left px-3 py-2.5 flex items-start gap-3 hover:bg-[#F8FAFC]">
+                        <span className="hidden sm:block text-[12px] text-slate-500 w-[72px] shrink-0 tabular-nums pt-0.5">{fmt(o.orderDate)}</span>
+                        <span className="flex-1 min-w-0">
+                          <span className="block font-semibold text-slate-800 break-words leading-snug">{o.customerName || 'Stok için'}</span>
+                          <span className="block text-[12px] text-slate-500 break-words leading-snug">{o.items.map(i => `${i.name} × ${i.qty}`).join(', ') || 'Kalem yok'}</span>
+                          <span className="block text-[11.5px] text-slate-400"><span className="sm:hidden">Sipariş {fmt(o.orderDate)} · </span>Termin {fmt(o.dueDate)}{o.deliveredAt ? ` · geldi ${fmt(o.deliveredAt)}` : ''}</span>
+                        </span>
+                        <span className="shrink-0 text-right space-y-1">
+                          <StageTag o={o} />
+                          {t && <span className="block text-[12px] font-semibold text-slate-700 tabular-nums">{t}</span>}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+                {more(shownOrders.length)}
+              </>)}
+
+              {tab === 'items' && (lines.length === 0 ? <p className="text-sm text-slate-500 py-4 text-center">Sipariş verilen malzeme yok.</p> : <>
+                {search('Ürün, kod, müşteri…')}
+                <div className="rounded-2xl border border-[#E2EAF3] overflow-hidden">
+                  <div className="hidden sm:grid grid-cols-[1fr_minmax(0,0.8fr)_90px_80px] gap-3 px-3 py-2 bg-[#F8FAFC] text-[11px] font-semibold text-slate-600">
+                    <span>Malzeme</span><span>Kimin için</span><span className="text-right">Adet</span><span className="text-right">Tarih</span>
+                  </div>
+                  {shownLines.slice(0, limit).map(({ o, i }) => (
+                    <button key={`${o.id}-${i.id}`} type="button" onClick={() => onOpenOrder(o.id)} className="w-full text-left grid grid-cols-[1fr_auto] sm:grid-cols-[1fr_minmax(0,0.8fr)_90px_80px] gap-x-3 px-3 py-2 border-t border-[#F1F4F8] first:border-t-0 hover:bg-[#F8FAFC] items-center">
+                      <span className="min-w-0 text-[13px] text-slate-800 break-words leading-snug">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}
+                        <span className="sm:hidden block text-[12px] text-slate-500">→ {o.customerName || 'Stok için'} · {fmt(o.orderDate)}</span></span>
+                      <span className="hidden sm:block min-w-0 text-[12.5px] text-slate-600 break-words leading-snug">{o.customerName || 'Stok için'}</span>
+                      <span className="text-right text-[13px] tabular-nums whitespace-nowrap">{i.qty} {i.unit}{i.price ? <span className="block text-[11px] text-slate-500">{trMoney(i.price)} {CUR[o.currency]}</span> : null}</span>
+                      <span className="hidden sm:block text-right text-[12px] text-slate-500 tabular-nums">{fmt(o.orderDate)}</span>
+                    </button>
+                  ))}
+                </div>
+                {more(shownLines.length)}
+              </>)}
+
+              {tab === 'customers' && (forWhom.length === 0 ? <p className="text-sm text-slate-500 py-4 text-center">Sipariş yok.</p> : (
+                <div className="rounded-2xl border border-[#E2EAF3] divide-y divide-[#EEF3F9] overflow-hidden">
+                  {forWhom.map(r => (
+                    <button key={r.name} type="button" onClick={() => { setQ(r.name === 'Stok için' ? 'stok' : r.name); setTab('orders'); }} className="w-full text-left px-3 py-2.5 flex items-center gap-3 hover:bg-[#F8FAFC]">
+                      <span className="flex-1 min-w-0">
+                        <span className="block font-semibold text-slate-800 break-words leading-snug">{r.name}</span>
+                        <span className="block text-[12px] text-slate-500">{r.n} sipariş · {r.items} kalem · son {fmt(r.last)}</span>
+                      </span>
+                      {moneyText(r.total) && <span className="shrink-0 text-[12.5px] font-semibold text-slate-700 tabular-nums">{moneyText(r.total)}</span>}
+                    </button>
+                  ))}
+                </div>
+              ))}
+
+              {tab === 'info' && (edit ? (
+                <div className="space-y-3">
+                  <div className="grid sm:grid-cols-2 gap-3">
+                    {fld('name', 'Firma adı')}{fld('contact', 'Yetkili')}{fld('phone', 'Telefon', 'tel')}{fld('email', 'E-posta', 'email')}
+                    {fld('street', 'Cadde')}{fld('lane', 'Sokak')}{fld('district', 'İlçe')}{fld('province', 'İl')}
+                    {fld('postalCode', 'Posta kodu')}{fld('taxOffice', 'Vergi dairesi')}{fld('taxNo', 'Vergi no')}
+                  </div>
+                  {fld('note', 'Not')}
+                  {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+                  <div className="flex gap-2">
+                    <button type="button" onClick={() => { setEdit(null); setErr(''); }} className={`flex-1 h-10 rounded-xl ${ghost} text-sm font-semibold`}>Vazgeç</button>
+                    <button type="button" onClick={save} disabled={busy} className={`flex-1 h-10 rounded-xl ${primary} text-sm font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50`}>{busy && <Loader2 className="w-4 h-4 animate-spin" />}Kaydet</button>
+                  </div>
+                </div>
+              ) : (
+                <div>
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="font-black text-slate-900 flex-1">Tedarikçi bilgileri</span>
+                    {canEdit && <button type="button" onClick={() => setEdit({ ...s })} aria-label="Düzenle" className="w-8 h-8 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center hover:bg-brand-100"><Pencil className="w-4 h-4" /></button>}
+                  </div>
+                  {infoRow(Factory, 'Firma adı', s.name)}
+                  {infoRow(MessageCircle, 'Yetkili', s.contact)}
+                  {infoRow(Phone, 'Telefon', s.phone && <a href={`tel:+${ph}`} className="text-brand-700 hover:underline">{s.phone}</a>)}
+                  {infoRow(MessageCircle, 'E-posta', s.email && <a href={`mailto:${s.email}`} className="text-brand-700 hover:underline break-all">{s.email}</a>)}
+                  {addr && infoRow(Warehouse, 'Adres', addr)}
+                  {tax && infoRow(Paperclip, 'Vergi', tax)}
+                  {s.mikroCode && infoRow(Paperclip, 'Mikro kodu', s.mikroCode)}
+                  {infoRow(Pencil, 'Not', s.note)}
+                </div>
+              ))}
+            </div>
+          </section>
+        </div>
+      </div>
+    </div>
   );
 };
