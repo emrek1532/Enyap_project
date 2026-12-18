@@ -268,7 +268,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
   // Ana sayfaya dönüş: geçmişte sayfa kaydı geri alınır (ana sayfa kaydı hep altta durur)
   const goHome = () => {
-    if (activeTabRef.current === 'home') return;
+    // Zaten ana sayfadaysa (aşağı kaydırılmışken logo / Ana Sayfa) en üste döner
+    if (activeTabRef.current === 'home') { window.scrollTo({ top: 0 }); return; }
     activeTabRef.current = 'home';
     leaveModalEntry(() => {
       if (window.history.state?.tab && window.history.state.tab !== 'home') window.history.back();

@@ -1,7 +1,7 @@
 import { isIade } from '../lib/constants';
 import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
-import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
 import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
@@ -411,10 +411,10 @@ export const SimpleHome: React.FC<{
       </div>
 
 
-      {/* 4. Gövde: bilgisayarda iki bağımsız sütun; tablette iki sütunlu ızgara; telefonda tek sütun */}
-      <div className="relative flex flex-col gap-4 sm:gap-5 md:grid md:grid-cols-2 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] lg:items-start">
-        <div className="max-lg:contents lg:flex lg:flex-col lg:gap-5 min-w-0">
-          {canQuotes && vis('sales') && (
+      {/* 4. Gövde: telefon ve dikey tablette tek sütun (yan menüyle içerik dar, iki sütun sıkışıyordu); geniş ekranda (lg+) kartlar iki sütuna yüksekliğe göre dağıtılır (BalancedCols) */}
+      {(() => {
+        const fixedCards = ([
+          canQuotes && vis('sales') && ['sales', (
             <Card className="order-2 md:col-span-2" title="Satış Performansı" icon={BarChart3}
               right={<Tabs value={chart} onChange={k => setChart(k as Chart)} items={[['6m', 'Son 6 Ay'], ['year', 'Yıl'], ['all', 'Tümü']]} />}>
               <div className="flex flex-wrap gap-x-4 gap-y-1 px-4 sm:px-5 text-xs text-slate-600">
@@ -428,14 +428,14 @@ export const SimpleHome: React.FC<{
                   : openQuotes({ status: 'all', from: b.from, to: b.to })} />
               {showMore && <StatusSplit st={s.status} conv={conv} title={title} onPick={status => openQuotes({ status, from: monthFrom, to: monthTo })} />}
             </Card>
-          )}
-          {canQuotes && vis('decide') && (
+          )],
+          canQuotes && vis('decide') && ['decide', (
             <DecisionList className="order-3 md:col-span-2" pending={pending} rates={rates}
               onOpen={onShowQuote || onOpenQuote} onAll={status => openQuotes({ status })}
               onApprove={onSetStatus ? q => onSetStatus(q.id, 'onaylandi') : undefined}
               onTomorrow={onPatchQuote ? q => onPatchQuote(q.id, { followUpAt: plusDays(1) }) : undefined} />
-          )}
-          {feed.length > 0 && vis('feed') && (
+          )],
+          feed.length > 0 && vis('feed') && ['feed', (
             <Card className="order-6 md:col-span-2" title="Son İşlemler" icon={History} right={canQuotes ? <SeeAll onClick={() => openQuotes({ status: 'all' })} /> : undefined}>
               <ul className="px-2 sm:px-3 pb-3 divide-y divide-[#E2EAF3]">
                 {feed.map(f => {
@@ -460,10 +460,10 @@ export const SimpleHome: React.FC<{
                 })}
               </ul>
             </Card>
-          )}
-        </div>
-        <div className="max-lg:contents lg:flex lg:flex-col lg:gap-5 min-w-0">
-          {hasInbox && vis('inbox') && (
+          )],
+        ] as (false | null | undefined | '' | 0 | [string, React.ReactNode])[]).filter(Boolean) as [string, React.ReactNode][];
+        const sideCards = ([
+          hasInbox && vis('inbox') && ['inbox', (
             <TodoList className="order-1 md:col-span-2 lg:col-span-1" tone="sky" icon={Inbox} title="Gelen işler" n={myRequests.length + reviewQuotes.length}>
               {myRequests.slice(0, 4).map(r => (
                 <TodoRow key={r.id} onClick={() => onOpenRequest?.(r.id)} tag="Talep" title={r.customerName} sub={r.note} />
@@ -472,55 +472,100 @@ export const SimpleHome: React.FC<{
                 <TodoRow key={q.id} onClick={() => (onShowQuote || onOpenQuote)(q)} tag="Kontrol" title={q.customerName} sub={`${quoteNo(q)} · ${lira(quoteTry(q, rates))}`} />
               ))}
             </TodoList>
-          )}
-          {launcher?.draft && <>
-            {vis('d-today') && <div className="order-1 md:col-span-2 lg:col-span-1"><TodayCard quotes={quotes} collections={collections} rates={rates} /></div>}
-            {vis('d-tasks') && <div className="order-1 md:col-span-2 lg:col-span-1"><MyTasksCard notes={launcher.draft.notes} meId={launcher.draft.meId} onOpen={() => onOpen('notes')} /></div>}
-            {vis('d-order') && canQuotes && <div className="order-1 md:col-span-2 lg:col-span-1"><OrderWaitingCard quotes={quotes} rates={rates} onOpen={onShowQuote || onOpenQuote} /></div>}
-            {vis('d-checks') && canMoney && <div className="order-1 md:col-span-2 lg:col-span-1"><DueChecksCard collections={collections} onOpen={() => onOpen('collections')} /></div>}
-            {vis('d-quiet') && canQuotes && <div className="order-4 md:col-span-2 lg:col-span-1"><QuietCustomersCard quotes={quotes} customers={customers} rates={rates} onOpen={n => onOpenCustomer?.(n)} /></div>}
-            {vis('d-rates') && <div className="order-4"><RatesCard rates={rates} /></div>}
-          </>}
-          {launcher && notifs.length > 0 && vis('notif') && (
+          )],
+          launcher?.draft && vis('d-today') && ['d-today', <div className="order-1 md:col-span-2 lg:col-span-1"><TodayCard quotes={quotes} collections={collections} rates={rates} /></div>],
+          launcher?.draft && vis('d-tasks') && ['d-tasks', <div className="order-1 md:col-span-2 lg:col-span-1"><MyTasksCard notes={launcher.draft.notes} meId={launcher.draft.meId} onOpen={() => onOpen('notes')} /></div>],
+          launcher?.draft && vis('d-order') && canQuotes && ['d-order', <div className="order-1 md:col-span-2 lg:col-span-1"><OrderWaitingCard quotes={quotes} rates={rates} onOpen={onShowQuote || onOpenQuote} /></div>],
+          launcher?.draft && vis('d-checks') && canMoney && ['d-checks', <div className="order-1 md:col-span-2 lg:col-span-1"><DueChecksCard collections={collections} onOpen={() => onOpen('collections')} /></div>],
+          launcher?.draft && vis('d-quiet') && canQuotes && ['d-quiet', <div className="order-4 md:col-span-2 lg:col-span-1"><QuietCustomersCard quotes={quotes} customers={customers} rates={rates} onOpen={n => onOpenCustomer?.(n)} /></div>],
+          launcher?.draft && vis('d-rates') && ['d-rates', <div className="order-4 md:col-span-2"><RatesCard rates={rates} /></div>],
+          launcher && notifs.length > 0 && vis('notif') && ['notif', (
             <NotifCard className="order-1 md:col-span-2 lg:col-span-1" items={notifs} onAll={() => launcher.onOpenNotifs?.()} />
-          )}
-          {purchases && purchases.some(isOpenPo) && vis('po') && (
+          )],
+          purchases && purchases.some(isOpenPo) && vis('po') && ['po', (
             <PurchaseCard className="order-1 md:col-span-2 lg:col-span-1" orders={purchases} meId={meId}
               onOpen={id => onOpenPurchase?.(id)} onAll={() => onOpen('purchases')} />
-          )}
-          {(canQuotes || canMoney) && !isYear && vis('target') && (
+          )],
+          (canQuotes || canMoney) && !isYear && vis('target') && ['target', (
             <Card className="order-4" title={canMoney ? 'Aylık Hedef' : 'Satış Hedefi'} icon={Target} right={<span className="text-xs font-bold text-[#006DBB]">{isCurrent ? 'Bu Ay' : AY_UZUN[period.m]}</span>}>
               <TargetCard cur={s.cur} canQuotes={canQuotes} canMoney={canMoney} day={isCurrent ? now.getDate() : s.dim} dim={s.dim} forecast={isCurrent && canQuotes ? forecast : undefined} />
             </Card>
-          )}
-          {(canQuotes || canMoney || (showBalances && money3.debtors.length > 0)) && vis('money') && (
+          )],
+          (canQuotes || canMoney || (showBalances && money3.debtors.length > 0)) && vis('money') && ['money', (
             <div className={`order-5 min-w-0 flex ${isYear ? 'md:col-span-2 lg:col-span-1' : ''}`}>
               <MoneyCard data={money3} canQuotes={canQuotes} canMoney={canMoney} periodTitle={title}
                 onOpenCustomer={onOpenCustomer} onAllDebtors={() => onOpen('customers')} onAllPaid={() => onOpen('collections')} />
             </div>
-          )}
-        </div>
-      </div>
-      {launcher?.draft && (() => {
-        const c = { quotes, collections, customers, rates, d: { ...launcher.draft, target: targets.sales }, onOpen: (w: string) => onOpen(w as Tab) };
-        return (
-          <div className="grid gap-4 md:grid-cols-2 mt-4">
-            {vis('d-todo') && <SmartTodoCard {...c} />}
-            {vis('d-week') && <WeekStripCard {...c} />}
-            {vis('d-pipe') && canQuotes && <PipelineCard {...c} />}
-            {vis('d-likely') && canQuotes && <LikelyWinsCard {...c} />}
-            {vis('d-coach') && canQuotes && <TargetCoachCard {...c} />}
-            {vis('d-expected') && canMoney && <ExpectedPaymentsCard {...c} />}
-            {vis('d-debtors') && showBalances && <OverdueDebtorsCard {...c} />}
-            {vis('d-late') && purchases && <LateForCustomerCard {...c} />}
-            {vis('d-reqspeed') && canQuotes && <RequestSpeedCard {...c} />}
-          </div>
+          )],
+        ] as (false | null | undefined | '' | 0 | [string, React.ReactNode])[]).filter(Boolean) as [string, React.ReactNode][];
+        const c = launcher?.draft ? { quotes, collections, customers, rates, d: { ...launcher.draft, target: targets.sales }, onOpen: (w: string) => onOpen(w as Tab) } : null;
+        const draftCards = (c ? [
+          vis('d-todo') && ['d-todo', <SmartTodoCard {...c} />],
+          vis('d-week') && ['d-week', <WeekStripCard {...c} />],
+          vis('d-pipe') && canQuotes && ['d-pipe', <PipelineCard {...c} />],
+          vis('d-likely') && canQuotes && ['d-likely', <LikelyWinsCard {...c} />],
+          vis('d-coach') && canQuotes && ['d-coach', <TargetCoachCard {...c} />],
+          vis('d-expected') && canMoney && ['d-expected', <ExpectedPaymentsCard {...c} />],
+          vis('d-debtors') && showBalances && ['d-debtors', <OverdueDebtorsCard {...c} />],
+          vis('d-late') && purchases && ['d-late', <LateForCustomerCard {...c} />],
+          vis('d-reqspeed') && canQuotes && ['d-reqspeed', <RequestSpeedCard {...c} />],
+        ] : []).filter(Boolean) as [string, React.ReactNode][];
+        const frag = (list: [string, React.ReactNode][]) => list.map(([k, n]) => <React.Fragment key={k}>{n}</React.Fragment>);
+        if (wide) return (
+          <BalancedCols fixed={frag(fixedCards)} pool={[...sideCards, ...draftCards]}
+            ver={`${quotes.length}.${collections.length}.${purchases?.length || 0}.${notifs.length}.${period.kind}${period.y}${period.m}.${chart}`} />
         );
+        return <>
+          <div className="relative flex flex-col gap-4 sm:gap-5">{frag(fixedCards)}{frag(sideCards)}</div>
+          {draftCards.length > 0 && <div className="flex flex-col gap-4 sm:gap-5 mt-4 sm:mt-5">{frag(draftCards)}</div>}
+        </>;
       })()}
       {/* Uygulamalar her zaman kartların altında */}
       {launcher && <div className="mt-4"><AppsSection apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onOpen={launcher.onOpenApp} /></div>}
       {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
       {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
+    </div>
+  );
+};
+
+/** Geniş ekran (lg+) ana sayfa gövdesi: solda sabit kartlar (satış, karar, son işlemler), havuzdaki kartlar sırayla
+ *  o an kısa kalan sütuna konur; böylece bir sütun biterken öteki uzayıp boşluk kalmaz. Yükseklik yalnız kart listesi,
+ *  genişlik ya da veri değişince bir kez ölçülür (yerleşim değişince tekrar ölçülmez; titreme olmaz). */
+const BalancedCols: React.FC<{ fixed: React.ReactNode; pool: [string, React.ReactNode][]; ver: string }> = ({ fixed, pool, ver }) => {
+  const ref = useRef<HTMLDivElement>(null);
+  const [leftKeys, setLeftKeys] = useState<string[]>([]);
+  const [w, setW] = useState(0);
+  useEffect(() => {
+    const el = ref.current; if (!el) return;
+    const ro = new ResizeObserver(() => setW(Math.round(el.clientWidth / 40)));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  const sig = `${pool.map(p => p[0]).join(',')}|${w}|${ver}`;
+  const done = useRef('');
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el || !w || done.current === sig) return;
+    done.current = sig;
+    const GAP = 20;
+    const hOf = (sel: string) => (el.querySelector(sel) as HTMLElement | null)?.offsetHeight || 0;
+    let l = hOf('[data-bk-fixed]'), r = 0;
+    const next: string[] = [];
+    for (const [k] of pool) {
+      const h = hOf(`[data-bk="${k}"]`);
+      if (!h) continue;
+      if (l < r) { l += (l ? GAP : 0) + h; next.push(k); } else r += (r ? GAP : 0) + h;
+    }
+    setLeftKeys(prev => (prev.join(',') === next.join(',') ? prev : next));
+  });
+  const cell = ([k, n]: [string, React.ReactNode]) => <div key={k} data-bk={k} className="min-w-0 flex flex-col [&>*]:flex-1 empty:hidden">{n}</div>;
+  return (
+    <div ref={ref} className="relative grid gap-5 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start">
+      <div className="flex flex-col gap-5 min-w-0">
+        <div data-bk-fixed className="flex flex-col gap-5 min-w-0 empty:hidden">{fixed}</div>
+        {pool.filter(p => leftKeys.includes(p[0])).map(cell)}
+      </div>
+      <div className="flex flex-col gap-5 min-w-0">{pool.filter(p => !leftKeys.includes(p[0])).map(cell)}</div>
     </div>
   );
 };
