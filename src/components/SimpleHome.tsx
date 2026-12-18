@@ -512,7 +512,7 @@ export const SimpleHome: React.FC<{
         ] : []).filter(Boolean) as [string, React.ReactNode][];
         const frag = (list: [string, React.ReactNode][]) => list.map(([k, n]) => <React.Fragment key={k}>{n}</React.Fragment>);
         if (wide) return (
-          <BalancedCols fixed={frag(fixedCards)} pool={[...sideCards, ...draftCards]}
+          <BalancedCols fixed={frag(fixedCards)} hasFixed={fixedCards.length > 0} pool={[...sideCards, ...draftCards]}
             ver={`${quotes.length}.${collections.length}.${purchases?.length || 0}.${notifs.length}.${period.kind}${period.y}${period.m}.${chart}`} />
         );
         return <>
@@ -528,12 +528,16 @@ export const SimpleHome: React.FC<{
   );
 };
 
-/** Geniş ekran (lg+) ana sayfa gövdesi: solda sabit kartlar (satış, karar, son işlemler), havuzdaki kartlar sırayla
- *  o an kısa kalan sütuna konur; böylece bir sütun biterken öteki uzayıp boşluk kalmaz. Yükseklik yalnız kart listesi,
- *  genişlik ya da veri değişince bir kez ölçülür (yerleşim değişince tekrar ölçülmez; titreme olmaz). */
-const BalancedCols: React.FC<{ fixed: React.ReactNode; pool: [string, React.ReactNode][]; ver: string }> = ({ fixed, pool, ver }) => {
+/** Geniş ekran (lg+) ana sayfa gövdesi. Kartlar ölçülen yüksekliğe göre o an en kısa sütuna konur, böylece bir sütun
+ *  biterken öteki uzayıp boşluk kalmaz. Sütun sayısı kart sayısına göre: sol ana kartlar (satış, karar, son işlemler) varsa
+ *  geniş + dar iki sütun (başka kart yoksa ana kartlar tam genişlik); yoksa eşit sütunlar: 1 kart tam genişlik, 2 kart yarım
+ *  yarım, 3+ kart xl'de 3, lg'de 2 sütun. Yükseklik yalnız kart listesi, genişlik ya da veri değişince bir kez ölçülür
+ *  (yerleşim değişince tekrar ölçülmez; titreme olmaz). */
+const BalancedCols: React.FC<{ fixed: React.ReactNode; hasFixed: boolean; pool: [string, React.ReactNode][]; ver: string }> = ({ fixed, hasFixed, pool, ver }) => {
+  const xl = useWide('xl');
   const ref = useRef<HTMLDivElement>(null);
-  const [leftKeys, setLeftKeys] = useState<string[]>([]);
+  const n = hasFixed ? (pool.length ? 2 : 1) : Math.max(1, Math.min(pool.length, xl ? 3 : 2));
+  const [place, setPlace] = useState<Record<string, number>>({});
   const [w, setW] = useState(0);
   useEffect(() => {
     const el = ref.current; if (!el) return;
@@ -541,7 +545,7 @@ const BalancedCols: React.FC<{ fixed: React.ReactNode; pool: [string, React.Reac
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const sig = `${pool.map(p => p[0]).join(',')}|${w}|${ver}`;
+  const sig = `${pool.map(p => p[0]).join(',')}|${w}|${n}|${ver}`;
   const done = useRef('');
   useLayoutEffect(() => {
     const el = ref.current;
@@ -549,23 +553,38 @@ const BalancedCols: React.FC<{ fixed: React.ReactNode; pool: [string, React.Reac
     done.current = sig;
     const GAP = 20;
     const hOf = (sel: string) => (el.querySelector(sel) as HTMLElement | null)?.offsetHeight || 0;
-    let l = hOf('[data-bk-fixed]'), r = 0;
-    const next: string[] = [];
-    for (const [k] of pool) {
+    const tot = Array.from({ length: n }, (_, c) => (c === 0 && hasFixed ? hOf('[data-bk-fixed]') : 0));
+    const next: Record<string, number> = {};
+    pool.forEach(([k], idx) => {
       const h = hOf(`[data-bk="${k}"]`);
-      if (!h) continue;
-      if (l < r) { l += (l ? GAP : 0) + h; next.push(k); } else r += (r ? GAP : 0) + h;
-    }
-    setLeftKeys(prev => (prev.join(',') === next.join(',') ? prev : next));
+      if (!h) { next[k] = hasFixed ? n - 1 : idx % n; return; }
+      // Eşitlikte: ana kartlar varsa sağ sütun, yoksa soldaki sütun
+      let best = hasFixed ? n - 1 : 0;
+      for (let c = 0; c < n; c++) if (tot[c] < tot[best]) best = c;
+      tot[best] += (tot[best] ? GAP : 0) + h;
+      next[k] = best;
+    });
+    setPlace(prev => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
   });
-  const cell = ([k, n]: [string, React.ReactNode]) => <div key={k} data-bk={k} className="min-w-0 flex flex-col [&>*]:flex-1 empty:hidden">{n}</div>;
+  const colOf = (k: string, idx: number) => Math.min(n - 1, place[k] ?? (hasFixed ? n - 1 : idx % n));
+
+  const tmpl = hasFixed
+    ? (n === 1 ? 'grid-cols-1' : 'grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]')
+    : n === 3 ? 'grid-cols-3' : n === 2 ? 'grid-cols-2' : 'grid-cols-1';
+  // Sütun başına tek kart düşüyorsa kartlar aynı boyda (kısa kartın altı boş kalmasın)
+  const even = !hasFixed && pool.length <= n;
+  // Kart bazen bir div içinde (sıra sınıfı için): o div de esner, kart onu doldurur
+  const cell = ([k, node]: [string, React.ReactNode]) => (
+    <div key={k} data-bk={k} className={`min-w-0 flex flex-col [&>*]:flex-1 empty:hidden ${even ? '[&>div]:flex [&>div]:flex-col [&>div>*]:flex-1' : ''}`}>{node}</div>
+  );
   return (
-    <div ref={ref} className="relative grid gap-5 grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] items-start">
-      <div className="flex flex-col gap-5 min-w-0">
-        <div data-bk-fixed className="flex flex-col gap-5 min-w-0 empty:hidden">{fixed}</div>
-        {pool.filter(p => leftKeys.includes(p[0])).map(cell)}
-      </div>
-      <div className="flex flex-col gap-5 min-w-0">{pool.filter(p => !leftKeys.includes(p[0])).map(cell)}</div>
+    <div ref={ref} className={`relative grid gap-5 ${even ? 'items-stretch' : 'items-start'} ${tmpl}`}>
+      {Array.from({ length: n }, (_, c) => (
+        <div key={c} className={`flex flex-col gap-5 min-w-0 ${even ? '[&>[data-bk]]:flex-1' : ''}`}>
+          {c === 0 && hasFixed && <div data-bk-fixed className="flex flex-col gap-5 min-w-0">{fixed}</div>}
+          {pool.filter(([k], idx) => colOf(k, idx) === c).map(cell)}
+        </div>
+      ))}
     </div>
   );
 };
