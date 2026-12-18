@@ -16,7 +16,9 @@ import {
   COST_LABELS, DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoStatus, PoSupplier, PurchaseOrder,
   ReceiptIssue, STAGES, Stage, costTl, costTotals, createPurchase, daysLeft, ensurePoSupplier, fetchPoSuppliers, fetchPurchaseAssignees, isOpenPo, laneOf,
   patchPurchase, poFileUrl, progressOf, removePurchase, saleOf, savePoSupplier, stageOf, supplierKey, todayIso, uploadPoFile,
+  convertCur, fetchMaterialPrices,
 } from '../lib/purchases';
+type Rates = { USD: number; EUR: number };
 
 /* ---------- küçük yardımcılar ---------- */
 
@@ -207,7 +209,7 @@ export const PurchasesPanel: React.FC<{
     </div>
 
       {formOpen && (
-        <OrderForm customers={customers} quotes={quotes} orders={orders} people={people} meId={meId} suppliers={suppliers}
+        <OrderForm customers={customers} quotes={quotes} orders={orders} people={people} meId={meId} suppliers={suppliers} rates={rates}
           onClose={() => setFormOpen(false)}
           onSaved={list => { setFormOpen(false); list.forEach(onSaved); if (list.length === 1) setDetailId(list[0].id); fetchPoSuppliers().then(setSuppliers, () => undefined); }} />
       )}
@@ -255,9 +257,10 @@ const stageLabel = (o: PurchaseOrder) => {
   return STAGES.find(x => x.key === st)!.label;
 };
 /** Aşama rozeti (Onay bekliyor / Onaylandı / Yolda …) */
-const StageTag: React.FC<{ o: PurchaseOrder }> = ({ o }) => (
+const StageTag: React.FC<{ o: PurchaseOrder }> = ({ o }) => (<>
   <span className={`inline-flex items-center text-[11.5px] px-2 py-0.5 rounded-md font-semibold whitespace-nowrap ${STAGE_TONE[stageOf(o)]}`}>{stageLabel(o)}</span>
-);
+  {o.removeRequest && <span title={`Silme isteği: ${o.removeRequest.reason}`} className="ml-1 inline-flex items-center text-[11.5px] px-2 py-0.5 rounded-md font-semibold whitespace-nowrap bg-rose-50 text-rose-600">Silme isteği</span>}
+</>);
 
 const ArrivedBtn: React.FC<{ onClick: () => void; direct?: boolean }> = ({ onClick, direct }) => (
   <button type="button" onClick={e => { e.stopPropagation(); onClick(); }} title={direct ? 'Müşteriye teslim edildi' : 'Hepsi geldi'}
@@ -429,7 +432,7 @@ const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<Po
         placeholder={field === 'code' ? 'Kod' : 'Malzeme adı ya da kod'}
         inputClassName={`w-full h-8 px-2 rounded-lg border text-[13px] min-w-0 ${field === 'code' ? 'font-semibold text-slate-600' : ''} ${i.code ? 'border-emerald-300/35' : 'border-slate-200'}`}
         onChange={t => set(field === 'code' ? { code: t } : { name: t })}
-        onPick={(m: Material) => { set({ code: m.code, name: m.name, unit: m.unit || i.unit }); setEdit(false); }} />
+        onPick={(m: Material) => { set({ code: m.code, name: m.name, unit: m.unit || i.unit, ...(m.price > 0 ? { listPrice: m.price, listCur: (m.currency || 'TRY') as PoCurrency, price: undefined } : { listPrice: undefined, listCur: undefined }) }); setEdit(false); }} />
     </div>
   );
 };
@@ -446,7 +449,7 @@ const ItemsEditor: React.FC<{ items: PoItem[]; onChange: (i: PoItem[]) => void; 
       {items.map(i => (
         <div key={i.id} className="grid grid-cols-[1fr_64px_64px_28px] sm:grid-cols-[1fr_80px_72px_28px] gap-1.5 px-2.5 py-1.5 border-t border-[#F1F4F8] items-center">
           {receive || readOnly
-            ? <span className="min-w-0 text-[13px] leading-snug text-slate-800 break-words">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}{i.price ? <span className="block text-[11.5px] text-slate-500 tabular-nums">{trMoney(i.price)} × {i.qty} = <b className="font-semibold text-slate-600">{trMoney(i.price * i.qty)} {CUR[cur]}</b></span> : null}</span>
+            ? <span className="min-w-0 text-[13px] leading-snug text-slate-800 break-words">{i.name}{i.code ? <span className="block text-[11px] font-semibold text-slate-500">{i.code}</span> : null}{i.price ? <span className="block text-[11.5px] text-slate-500 tabular-nums">{trMoney(i.price)} × {i.qty} = <b className="font-semibold text-slate-600">{trMoney(i.price * i.qty)} {CUR[cur]}</b>{i.listPrice ? ` · liste ${trMoney(i.listPrice)} ${CUR[i.listCur || cur]}${i.disc ? ` −%${String(i.disc).replace('.', ',')}` : ''}` : ''}</span> : null}</span>
             : <MatCell field="name" i={i} set={p => set(i.id, p)} />}
           {receive
             ? <input inputMode="decimal" value={String(i.received || 0)} disabled={readOnly} onChange={e => set(i.id, { received: Math.min(i.qty, parseNum(e.target.value)) })}
@@ -537,6 +540,8 @@ const CostsEditor: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; 
 /** Formda kalem: hangi tedarikçiden alınacağı (kayıtta her tedarikçi ayrı sipariş olur) */
 /** sale/saleCur: teklifteki satış birim fiyatı (iskonto sonrası; yalnız formda ipucu, kaydedilmez) */
 type FormItem = PoItem & { supplier: string; pick: boolean; sale?: number; saleCur?: string };
+/** Kayda giden kalem: formdaki yardımcı alanlar atılır */
+const cleanItem = ({ supplier: _s, pick: _p, sale: _sa, saleCur: _sc, ...i }: FormItem): PoItem => ({ ...i, price: i.price || undefined, listPrice: i.listPrice || undefined, disc: i.disc || undefined, listCur: i.listPrice ? i.listCur : undefined });
 const lineSum = (list: PoItem[]) => list.reduce((t, i) => t + (i.price || 0) * (i.qty || 0), 0);
 /** Tedarikçi bazında sipariş bilgisi: termin gün/hafta olarak girilir */
 type DueUnit = 'gun' | 'hafta';
@@ -601,9 +606,9 @@ const ShipToggle: React.FC<{ value: boolean; onChange: (v: boolean) => void }> =
 );
 
 const OrderForm: React.FC<{
-  customers: Customer[]; quotes: Quote[]; orders: PurchaseOrder[]; people: PoPerson[]; meId: string; suppliers: PoSupplier[];
+  customers: Customer[]; quotes: Quote[]; orders: PurchaseOrder[]; people: PoPerson[]; meId: string; suppliers: PoSupplier[]; rates: Rates;
   onClose: () => void; onSaved: (o: PurchaseOrder[]) => void;
-}> = ({ customers, quotes, orders, people, meId, suppliers: cards, onClose, onSaved }) => {
+}> = ({ customers, quotes, orders, people, meId, suppliers: cards, rates, onClose, onSaved }) => {
   const today = todayIso();
   const [customer, setCustomer] = useState('');
   const [stock, setStock] = useState(false);
@@ -619,6 +624,7 @@ const OrderForm: React.FC<{
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
+  const [allQuotes, setAllQuotes] = useState(false);
 
   // Tedarikçi önerisi: Tedarikçiler listesi + daha önce sipariş verilenler (sıklığa göre; yazım farkları tek ad)
   const supOptions = useMemo<SupOption[]>(() => {
@@ -641,7 +647,7 @@ const OrderForm: React.FC<{
   }, [customers, customer, approvedCustomers]);
   const cMatch = findCustomer(customers, customer);
   const custQuotes = useMemo(() => (cMatch && !stock
-    ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || '')).slice(0, 8)
+    ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || ''))
     : []), [quotes, cMatch, stock]);
   const ready = stock || (!!customer.trim() && (!!quoteId || noQuote));
 
@@ -655,7 +661,22 @@ const OrderForm: React.FC<{
     const all: FormItem[] = x.items.filter(i => i.productName?.trim()).map(i => ({ id: uid(), name: i.productName, code: i.code, qty: i.quantity || 1, unit: i.unit || 'Adet', received: 0, supplier: done.get(foldTr(i.productName)) || '', pick: false, sale: (i.unitPrice || 0) * (1 - (i.discount || 0) / 100), saleCur: i.currency || x.currency }));
     setItems(all.filter(i => !done.has(foldTr(i.name))));
     setSkipped(all.filter(i => done.has(foldTr(i.name))));
+    // Malzemeler'de fiyatı olan kalemlere liste fiyatı gelir (tek sorgu); alış iskontosu girilir
+    fetchMaterialPrices(all.map(i => i.code || '')).then(m => {
+      if (!m.size) return;
+      const add = (l: FormItem[]) => l.map(i => { const p = i.code && m.get(i.code.trim()); return p && i.listPrice == null ? { ...i, listPrice: p.price, listCur: p.currency } : i; });
+      setItems(add); setSkipped(add);
+    }, () => undefined);
   };
+  // Teklif yoksa / eski teklif görünmüyorsa: malzeme kodu ya da adı yazarak giriş
+  const startManual = () => {
+    setQuoteId(null); setSkipped([]);
+    if (noQuote) { setNoQuote(false); setItems([]); return; }
+    setNoQuote(true); setItems([{ id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: '', pick: false }]);
+  };
+  /** Tedarikçi kartının para birimi: elle seçilen, yoksa teklifte satıldığı para birimi, yoksa liste fiyatınınki */
+  const curOf = (g: { key: string; items: FormItem[] }): PoCurrency =>
+    (groups[g.key]?.costs[0]?.currency || g.items.find(i => i.saleCur)?.saleCur || g.items.find(i => i.listCur)?.listCur || 'TRY') as PoCurrency;
   const setItem = (id: string, p: Partial<FormItem>) => setItems(list => list.map(i => (i.id === id ? { ...i, ...p } : i)));
   const picked = items.filter(i => i.pick);
   // Toplu atama: seçili kalemlere, seçili yoksa tedarikçisi boş olanlara
@@ -695,13 +716,13 @@ const OrderForm: React.FC<{
         const d = grp(g.key);
         const days = spanDays(d.n, d.unit);
         const due = days ? addDays(orderDate, days) : null;
-        const cur = d.costs[0]?.currency || 'TRY';
+        const cur = curOf(g);
         const auto = lineSum(g.items);
         const costs = auto > 0 ? [{ id: uid(), label: 'Ürün bedeli', amount: Math.round(auto * 100) / 100, currency: cur }] : d.costs.filter(c => c.amount > 0);
         const input: PoInput = {
           supplierName: g.name, customerName: stock ? '' : cMatch?.name || customer, quoteId: stock ? null : quoteId,
           orderNo: '', orderDate, dueDate: due, shipDirect: !stock && d.direct, costs, amount: null, currency: cur,
-          items: g.items.map(({ supplier: _s, pick: _p, sale: _sa, saleCur: _sc, ...i }) => (i.price ? i : { ...i, price: undefined })), note, assignedTo: to, orderedBy: by,
+          items: g.items.map(cleanItem), note, assignedTo: to, orderedBy: by,
         };
         saved.push(await createPurchase({ ...input, confirmedAt: due && d.confirmed ? new Date().toISOString() : null }));
         if (!cards.some(c => supplierKey(c.name) === supplierKey(g.name))) await ensurePoSupplier(g.name);
@@ -741,9 +762,9 @@ const OrderForm: React.FC<{
         {!stock && customer.trim() && !cMatch && !custSuggest.length && <p className="text-[12px] text-amber-600 mt-1.5">Carilerde bu ad yok; listeden seçin.</p>}
         {!stock && customer.trim() && (cMatch || !custSuggest.length) && (
           <div className="mt-3">
-            <div className="text-[12.5px] text-slate-500 mb-1.5">{custQuotes.length ? 'Onaylı teklifi seçin, kalemler gelsin' : 'Bu müşterinin onaylı teklifi yok'}</div>
+            <div className="text-[12.5px] text-slate-500 mb-1.5">{custQuotes.length ? 'Onaylı teklifi seçin, kalemler gelsin; teklif bulunamıyorsa malzeme kodu / adıyla girin' : 'Bu müşterinin onaylı teklifi yok; malzeme kodu / adıyla girin'}</div>
             <div className="flex flex-wrap gap-1.5">
-              {custQuotes.map(x => {
+              {(allQuotes ? custQuotes : custQuotes.slice(0, 8)).map(x => {
                 const n = orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').length;
                 return (
                   <button key={x.id} type="button" onClick={() => pickQuote(x)}
@@ -752,8 +773,9 @@ const OrderForm: React.FC<{
                   </button>
                 );
               })}
-              <button type="button" onClick={() => { setQuoteId(null); setItems([]); setSkipped([]); setNoQuote(v => !v); }}
-                className={`h-9 px-3 rounded-lg border border-dashed text-[12.5px] font-medium ${noQuote ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#D9E1EC] text-slate-500 hover:bg-slate-50'}`}>Teklifsiz devam</button>
+              {!allQuotes && custQuotes.length > 8 && <button type="button" onClick={() => setAllQuotes(true)} className="h-9 px-3 rounded-lg text-[12.5px] font-semibold text-sky-700">Eski teklifler ({custQuotes.length - 8})</button>}
+              <button type="button" onClick={startManual}
+                className={`h-9 px-3 rounded-lg border border-dashed text-[12.5px] font-medium inline-flex items-center gap-1 ${noQuote ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#D9E1EC] text-slate-600 hover:bg-slate-50'}`}><Search className="w-3.5 h-3.5" /> Malzeme kodu / adıyla gir</button>
             </div>
           </div>
         )}
@@ -776,6 +798,7 @@ const OrderForm: React.FC<{
               <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItems(l => l.filter(x => x.id !== i.id))} pick />
             ))}
             {items.length === 0 && <p className="px-3 py-2 text-[12px] text-slate-400">Kalem eklemeden de tek tedarikçiye sipariş girebilirsiniz.</p>}
+            {noQuote && items.length > 0 && <p className="px-3 py-1.5 text-[12px] text-slate-400 border-t border-[#F1F4F8]">Kod ya da ad yazın, Malzemeler'den seçin: fiyatı varsa liste fiyatı gelir, alış iskontosunu girersiniz. Listede olmayanı elle yazın.</p>}
             <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: '', pick: false }])}
               className="w-full px-3 py-2.5 border-t border-[#F1F4F8] text-[13px] font-medium text-sky-700 text-left hover:bg-[#F8FAFC] inline-flex items-center gap-1"><Plus className="w-4 h-4" /> Kalem ekle</button>
           </div>
@@ -794,6 +817,7 @@ const OrderForm: React.FC<{
           <div className="space-y-3">
             {supList.map(g => {
               const d = grp(g.key);
+              const gc = curOf(g);
               return (
                 <div key={g.key} className={`${card} overflow-hidden`}>
                   <div className="px-3.5 pt-3 pb-2 flex items-start gap-2">
@@ -802,9 +826,10 @@ const OrderForm: React.FC<{
                       <div className="font-semibold text-slate-800 break-words leading-snug">{g.name}</div>
                       <div className="text-[12px] text-slate-400">{g.items.length ? `${g.items.length} kalem` : 'Kalemsiz sipariş'}</div>
                     </div>
+                    {g.items.some(i => i.listPrice) && <DiscAll onApply={v => setItems(l => l.map(i => (supKey(i.supplier) === g.key && i.listPrice ? { ...i, disc: v } : i)))} />}
                   </div>
                   {g.items.map(i => (
-                    <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItem(i.id, { supplier: '', pick: false })} removeTitle="Bu tedarikçiden çıkar" priceCur={(d.costs[0]?.currency || 'TRY') as PoCurrency} />
+                    <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItem(i.id, { supplier: '', pick: false })} removeTitle="Bu tedarikçiden çıkar" priceCur={gc} rates={rates} />
                   ))}
                   <div className="px-3.5 py-3 border-t border-[#EEF2F7] bg-[#FAFBFD] space-y-3">
                     <div>
@@ -815,7 +840,7 @@ const OrderForm: React.FC<{
                       )}
                     </div>
                     <div className="grid sm:grid-cols-2 gap-3 items-end">
-                      <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} auto={lineSum(g.items)} />
+                      <CostInputs costs={d.costs} onChange={c => setGrp(g.key, { costs: c })} auto={lineSum(g.items)} cur={gc} />
                       {!stock && <div><div className={lbl}>Teslim</div><ShipToggle value={d.direct} onChange={v => setGrp(g.key, { direct: v })} /></div>}
                     </div>
                   </div>
@@ -845,7 +870,7 @@ const OrderForm: React.FC<{
 };
 
 /** Kalem satırı (telefon dostu): ad tam görünür; altında kod · adet · birim */
-const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRemove: () => void; pick?: boolean; removeTitle?: string; priceCur?: PoCurrency }> = ({ i, set, onRemove, pick, removeTitle = 'Kaldır', priceCur }) => (
+const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRemove: () => void; pick?: boolean; removeTitle?: string; priceCur?: PoCurrency; rates?: Rates }> = ({ i, set, onRemove, pick, removeTitle = 'Kaldır', priceCur, rates }) => (
   <div className={`px-3 py-2 border-t border-[#F1F4F8] flex gap-2 items-start ${i.pick ? 'bg-sky-50/50' : ''}`}>
     {pick && <input type="checkbox" checked={i.pick} onChange={e => set({ pick: e.target.checked })} aria-label="Seç" className="mt-2.5 w-4 h-4 shrink-0" />}
     <div className="min-w-0 flex-1 space-y-1.5">
@@ -856,26 +881,68 @@ const ItemRow: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; onRe
           className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[13px] text-right tabular-nums" />
         <input value={i.unit} onChange={e => set({ unit: e.target.value })} aria-label="Birim" className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[12.5px] text-slate-600" />
       </div>
-      {priceCur && <PriceLine i={i} set={set} cur={priceCur} />}
+      {priceCur && <PriceLine i={i} set={set} cur={priceCur} rates={rates} />}
     </div>
     <button type="button" title={removeTitle} onClick={onRemove} className="w-7 h-8 rounded-lg text-slate-300 hover:text-rose-500 flex items-center justify-center shrink-0"><X className="w-4 h-4" /></button>
   </div>
 );
 
 /** Alış birim fiyatı (teklif girer gibi): fiyat × adet = satır tutarı; teklifteki satış fiyatı ipucu olarak görünür */
-const PriceLine: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; cur: PoCurrency }> = ({ i, set, cur }) => {
+const PriceLine: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; cur: PoCurrency; rates?: Rates }> = ({ i, set, cur, rates = { USD: 1, EUR: 1 } }) => {
   const [text, setText] = useState<string | null>(null);
+  const [lText, setLText] = useState<string | null>(null);
+  const [dText, setDText] = useState<string | null>(null);
   const line = (i.price || 0) * (i.qty || 0);
+  const lc = (i.listCur || cur) as PoCurrency;
+  // Liste fiyatı varsa alış = liste × (1 − iskonto), sipariş para birimine çevrilir (liste, iskonto ya da para birimi değişince)
+  useEffect(() => {
+    if (!i.listPrice) return;
+    const v = Math.round(convertCur(i.listPrice * (1 - (i.disc || 0) / 100), lc, cur, rates) * 100) / 100;
+    if (v !== i.price) set({ price: v });
+  }, [i.listPrice, i.disc, lc, cur]); // eslint-disable-line react-hooks/exhaustive-deps
+  const box = 'flex h-8 rounded-lg border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300';
   return (
+    <div className="space-y-1">
+    {i.listPrice != null && (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <div className={`${box} w-36`} title="Malzemeler'deki liste fiyatı (değiştirilebilir)">
+          <span className="px-1.5 flex items-center bg-[#F8FAFC] border-r border-[#EEF2F7] text-[11px] text-slate-400">Liste</span>
+          <input inputMode="decimal" value={lText ?? (i.listPrice ? trMoney(i.listPrice) : '')} aria-label="Liste fiyatı"
+            onChange={e => { setLText(e.target.value); set({ listPrice: parseNum(e.target.value) || 0 }); }} onBlur={() => setLText(null)}
+            className="flex-1 min-w-0 px-2 text-[13px] text-right tabular-nums outline-none" />
+          <span className="px-1.5 flex items-center bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12px] text-slate-400">{CUR[lc]}</span>
+        </div>
+        <div className={`${box} w-24`}>
+          <span className="px-1.5 flex items-center bg-[#F8FAFC] border-r border-[#EEF2F7] text-[11px] text-slate-400">İsk. %</span>
+          <input inputMode="decimal" value={dText ?? (i.disc ? String(i.disc).replace('.', ',') : '')} placeholder="0" aria-label="Alış iskontosu"
+            onChange={e => { setDText(e.target.value); set({ disc: Math.min(100, parseNum(e.target.value)) || undefined }); }} onBlur={() => setDText(null)}
+            className="flex-1 min-w-0 px-2 text-[13px] text-right tabular-nums outline-none" />
+        </div>
+        <button type="button" onClick={() => set({ listPrice: undefined, listCur: undefined, disc: undefined })} className="text-[12px] text-slate-400 hover:text-slate-600">Elle gir</button>
+      </div>
+    )}
     <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
       <div className="flex h-8 w-36 rounded-lg border border-[#E3E9F1] bg-white overflow-hidden focus-within:ring-2 focus-within:ring-sky-100 focus-within:border-sky-300">
         <input inputMode="decimal" value={text ?? (i.price ? trMoney(i.price) : '')} placeholder="Alış birim fiyat" aria-label="Alış birim fiyatı"
-          onChange={e => { setText(e.target.value); set({ price: parseNum(e.target.value) || undefined }); }} onBlur={() => setText(null)}
+          onChange={e => { setText(e.target.value); set({ price: parseNum(e.target.value) || undefined, ...(i.listPrice ? { listPrice: undefined, listCur: undefined, disc: undefined } : {}) }); }} onBlur={() => setText(null)}
           className="flex-1 min-w-0 px-2 text-[13px] text-right tabular-nums outline-none" />
         <span className="px-1.5 flex items-center bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12px] text-slate-400">{CUR[cur]}</span>
       </div>
       {line > 0 && <span className="text-[12.5px] text-slate-500 tabular-nums">= <b className="font-semibold text-slate-700">{trMoney(line)} {CUR[cur]}</b></span>}
       {!!i.sale && <span className="text-[12px] text-slate-400 tabular-nums">Satış: {trMoney(i.sale)} {CUR[(i.saleCur || 'TRY') as PoCurrency] || i.saleCur}</span>}
+    </div>
+    </div>
+  );
+};
+
+/** Tedarikçinin tüm (liste fiyatlı) kalemlerine aynı alış iskontosu */
+const DiscAll: React.FC<{ onApply: (v: number | undefined) => void }> = ({ onApply }) => {
+  const [v, setV] = useState('');
+  return (
+    <div className="flex items-center gap-1 shrink-0">
+      <input inputMode="decimal" value={v} onChange={e => setV(e.target.value)} placeholder="İsk. %" aria-label="Hepsine iskonto"
+        className="w-16 h-8 px-2 rounded-lg border border-[#E3E9F1] text-[12.5px] text-right tabular-nums" />
+      <button type="button" disabled={!v.trim()} onClick={() => { onApply(Math.min(100, parseNum(v)) || undefined); setV(''); }} className="h-8 px-2 rounded-lg text-[12px] font-semibold text-sky-700 disabled:opacity-40">Hepsine</button>
     </div>
   );
 };
@@ -905,12 +972,12 @@ const DueQuick: React.FC<{ base: string; n: string; unit: DueUnit; onChange: (n:
 };
 
 /** Tutar: tutar ve para birimi tek kutuda (costs dizisine "Ürün bedeli" olarak yazılır) */
-const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; auto?: number }> = ({ costs, onChange, auto = 0 }) => {
+const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; auto?: number; cur?: PoCurrency }> = ({ costs, onChange, auto = 0, cur = 'TRY' }) => {
   const [text, setText] = useState('');
   const [typing, setTyping] = useState(false);
   const l = 'Ürün bedeli';
   const c = costs.find(x => x.label === l);
-  const set = (p: Partial<PoCost>) => onChange(c ? costs.map(x => (x === c ? { ...x, ...p } : x)) : [...costs, { id: uid(), label: l, amount: 0, currency: 'TRY', ...p }]);
+  const set = (p: Partial<PoCost>) => onChange(c ? costs.map(x => (x === c ? { ...x, ...p } : x)) : [...costs, { id: uid(), label: l, amount: 0, currency: cur, ...p }]);
   return (
     <div>
       <label className={lbl}>Tutar (KDV hariç){auto > 0 && <span className="font-normal text-slate-400"> · kalemlerden</span>}</label>
@@ -919,7 +986,7 @@ const CostInputs: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; a
           onChange={e => { setTyping(true); setText(e.target.value); set({ amount: parseNum(e.target.value) }); }}
           onBlur={() => setTyping(false)}
           className={`flex-1 min-w-0 px-3 text-sm text-right tabular-nums outline-none ${auto > 0 ? 'bg-[#F8FAFC] font-semibold text-slate-700' : ''}`} />
-        <select value={c?.currency || 'TRY'} onChange={e => set({ currency: e.target.value as PoCurrency })}
+        <select value={c?.currency || cur} onChange={e => set({ currency: e.target.value as PoCurrency })}
           className="px-1.5 bg-[#F8FAFC] border-l border-[#EEF2F7] text-[12.5px] text-slate-500 outline-none">
           {(['TRY', 'USD', 'EUR'] as const).map(x => <option key={x} value={x}>{CUR[x]}</option>)}
         </select>
@@ -971,7 +1038,9 @@ const waPhone = (p?: string) => {
   return d;
 };
 const ISSUE: [ReceiptIssue, string][] = [['yok', 'Sorun yok'], ['eksik', 'Eksik geldi'], ['hasarli', 'Hasarlı geldi']];
-type Panel = 'confirm' | 'receive' | 'due' | null;
+type Panel = 'confirm' | 'receive' | 'due' | 'remove' | null;
+/** "148.500,00 TL + 300,00 USD" */
+const curText = (t: Partial<Record<PoCurrency, number>>) => (Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => `${trMoney(t[c]!)} ${CUR[c]}`).join(' + ');
 
 const OrderDetail: React.FC<{
   o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
@@ -995,6 +1064,8 @@ const OrderDetail: React.FC<{
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [more, setMore] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [rmReason, setRmReason] = useState('');
   // Başka siparişe geçince açık paneller kapanır (yan panelde bileşen aynı kalır)
   useEffect(() => { setPanel(null); setEditNote(null); setFollow(''); setErr(''); setRecBy(meId); setWaybill(o.receipt?.waybillNo || ''); setIssue(o.receipt?.issue || 'yok'); setIssueNote(o.receipt?.issueNote || ''); }, [o.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const today = todayIso();
@@ -1041,6 +1112,24 @@ const OrderDetail: React.FC<{
   // Satış / alış / kâr (KDV hariç, teklif kalem fiyatlarından; döviz bugünkü kurla)
   const sale = saleOf(o, quote, rates);
   const buy = costTl({ costs: costs.filter(c => c.amount > 0), amount: null, currency: o.currency }, rates);
+  // Satış hangi para birimindeyse o gösterilir; alış da aynı para birimindeyse kâr da o birimde, değilse TL
+  const buyCur = costTotals({ costs: costs.filter(c => c.amount > 0), amount: null, currency: o.currency });
+  const saleCurs = sale ? (Object.keys(sale.byCur) as PoCurrency[]).filter(c => sale.byCur[c]) : [];
+  const buyCurs = (Object.keys(buyCur) as PoCurrency[]).filter(c => buyCur[c]);
+  const one = saleCurs.length === 1 && (!buyCurs.length || (buyCurs.length === 1 && buyCurs[0] === saleCurs[0])) ? saleCurs[0] : null;
+  const profit = sale && buy ? (one ? sale.byCur[one]! - (buyCur[one] || 0) : sale.tl - buy) : null;
+  const profitBase = sale ? (one ? sale.byCur[one]! : sale.tl) : 0;
+  // Silme: yönetici siler; diğerleri neden yazıp istek gönderir
+  const doRemove = () => {
+    if (!confirm(`${o.supplierName} siparişi silinsin mi?`)) return;
+    setBusy('Siliniyor…');
+    removePurchase(o.id).then(r => { onSaved(r); onClose(); }, e => { setErr((e as Error)?.message || 'Silinemedi'); setBusy(''); });
+  };
+  const sendRemove = () => {
+    const t = rmReason.trim();
+    if (!t) { setErr('Silme nedenini yazın.'); return; }
+    run('Gönderiliyor…', { removeRequest: { by: meId, byName: me, at: new Date().toISOString(), reason: t } }).then(ok => { if (ok) { setPanel(null); setRmReason(''); } });
+  };
 
   // Geçmiş: sipariş, onay, yola çıkış, termin değişiklikleri, teslim, fatura ve takip notları tek zaman çizelgesinde
   const events = useMemo(() => {
@@ -1136,12 +1225,12 @@ const OrderDetail: React.FC<{
         )}
         {sale && (
           <div className="mt-2 grid grid-cols-3 gap-2">
-            <Info k="Satış (tekliften)" v={`${trMoney(sale.tl)} TL`} />
-            <Info k="Alış" v={buy ? `${trMoney(buy)} TL` : '—'} />
-            <Info k="Kâr" v={buy ? <span className={sale.tl - buy >= 0 ? 'text-emerald-700' : 'text-rose-600'}>{trMoney(sale.tl - buy)} TL · %{Math.round(((sale.tl - buy) / (sale.tl || 1)) * 100)}</span> : 'Tutar girilince'} />
+            <Info k="Satış (tekliften)" v={curText(sale.byCur)} />
+            <Info k="Alış" v={buy ? curText(buyCur) : '—'} />
+            <Info k="Kâr" v={profit != null ? <span className={profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>{trMoney(profit)} {one ? CUR[one] : 'TL'} · %{Math.round((profit / (profitBase || 1)) * 100)}</span> : 'Tutar girilince'} />
           </div>
         )}
-        {sale && <p className="mt-1 text-[11px] text-slate-500">KDV hariç; satış teklifin kalem fiyatlarından{sale.matched < o.items.length ? ` (${o.items.length - sale.matched} kalem teklifte bulunamadı)` : ''}; döviz bugünkü kurla.</p>}
+        {sale && <p className="mt-1 text-[11px] text-slate-500">KDV hariç; satış teklifin kalem fiyatlarından, satıldığı para biriminde{sale.matched < o.items.length ? ` (${o.items.length - sale.matched} kalem teklifte bulunamadı)` : ''}{!one && profit != null ? '; para birimleri farklı, kâr bugünkü kurla TL' : ''}.</p>}
       </div>
 
       {/* Kısa bilgi satırı; düzenleme "Ayrıntılar"da */}
@@ -1217,17 +1306,117 @@ const OrderDetail: React.FC<{
         </ol>
       </div>
 
+      {o.removeRequest && (
+        <div className="rounded-xl bg-rose-50/70 border border-rose-100 p-3 space-y-2">
+          <div className="text-[13px] text-rose-800"><b className="font-semibold">Silme isteği</b> · {o.removeRequest.byName || names.get(o.removeRequest.by) || '—'} · {fmt(o.removeRequest.at)}</div>
+          <div className="text-[13px] text-slate-700">Neden: {o.removeRequest.reason}</div>
+          {canDelete ? (
+            <div className="flex gap-2">
+              <button type="button" disabled={!!busy} onClick={doRemove} className={`${btn} flex-1 bg-rose-600 hover:bg-rose-700 text-white`}><Trash2 className="w-4 h-4" /> Onayla ve sil</button>
+              <button type="button" disabled={!!busy} onClick={() => run('Kaydediliyor…', { removeRequest: null })} className={`${btn} flex-1 ${ghost}`}>Reddet</button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="flex-1 text-[12px] text-slate-500">Yönetici onayı bekleniyor.</span>
+              {o.removeRequest.by === meId && <button type="button" disabled={!!busy} onClick={() => run('Kaydediliyor…', { removeRequest: null })} className="text-[12.5px] font-semibold text-sky-700">İsteği geri al</button>}
+            </div>
+          )}
+        </div>
+      )}
+      {panel === 'remove' && !o.removeRequest && (
+        <div className="rounded-xl bg-rose-50/60 border border-rose-100 p-3 space-y-2">
+          <label className={lbl}>Neden silinsin? (yöneticiye onaya gider)</label>
+          <input autoFocus value={rmReason} onChange={e => setRmReason(e.target.value)} placeholder="Ör. yanlışlıkla iki kez girildi" className={inp} />
+          <button type="button" onClick={sendRemove} disabled={!!busy || !rmReason.trim()} className={`${btn} w-full ${primary}`}>Yöneticiye gönder</button>
+        </div>
+      )}
+
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
       {busy && <div className="text-xs text-slate-500 inline-flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {busy}</div>}
 
       {canEdit && (
         <div className="flex flex-wrap items-center gap-2 pt-1">
+          <button type="button" onClick={() => setEditing(true)} className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-sky-700 inline-flex items-center gap-1.5"><Pencil className="w-4 h-4" /> Düzenle</button>
           {open && <button type="button" onClick={() => { if (confirm('Sipariş iptal edilsin mi?')) run('Kaydediliyor…', { status: 'iptal' }); }} className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600">İptal et</button>}
           {!open && <button type="button" onClick={() => run('Kaydediliyor…', { status: o.items.some(i => i.received > 0) && o.status === 'geldi' ? 'kismi' : 'acik' })} className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-sky-700">Yeniden aç</button>}
-          {canDelete && <button type="button" onClick={() => { if (confirm(`${o.supplierName} siparişi silinsin mi?`)) { setBusy('Siliniyor…'); removePurchase(o.id).then(r => { onSaved(r); onClose(); }, e => { setErr((e as Error)?.message || 'Silinemedi'); setBusy(''); }); } }}
+          {canDelete && <button type="button" onClick={doRemove}
             className="ml-auto h-10 px-3 text-xs font-semibold text-rose-700 inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Sil</button>}
+          {!canDelete && !o.removeRequest && <button type="button" onClick={() => setPanel(panel === 'remove' ? null : 'remove')}
+            className="ml-auto h-10 px-3 text-xs font-semibold text-rose-700 inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Silme isteği</button>}
         </div>
       )}
+      {editing && <OrderEdit o={o} quote={quote} suppliers={suppliers} orders={orders} rates={rates} onClose={() => setEditing(false)} onSaved={r => { onSaved(r); setEditing(false); }} />}
+    </Shell>
+  );
+};
+
+/** Girilmiş siparişi düzeltme: tedarikçi, müşteri, tarih, kalemler (liste fiyatı / iskonto / alış), para birimi, tutar, not */
+const OrderEdit: React.FC<{ o: PurchaseOrder; quote?: Quote; suppliers: PoSupplier[]; orders: PurchaseOrder[]; rates: Rates; onClose: () => void; onSaved: (o: PurchaseOrder) => void }> = ({ o, quote, suppliers: cards, orders, rates, onClose, onSaved }) => {
+  const saleMap = useMemo(() => {
+    const m = new Map<string, { sale: number; cur: string }>();
+    quote?.items.forEach(qi => {
+      const v = { sale: (qi.unitPrice || 0) * (1 - (qi.discount || 0) / 100), cur: qi.currency || quote.currency };
+      if (qi.code) m.set(foldTr(qi.code), v);
+      if (qi.productName) m.set(foldTr(qi.productName), v);
+    });
+    return m;
+  }, [quote]);
+  const toForm = (i: PoItem): FormItem => { const s2 = (i.code && saleMap.get(foldTr(i.code))) || saleMap.get(foldTr(i.name)); return { ...i, supplier: o.supplierName, pick: false, sale: s2?.sale, saleCur: s2?.cur }; };
+  const [supplier, setSupplier] = useState(o.supplierName);
+  const [customer, setCustomer] = useState(o.customerName || '');
+  const [orderDate, setOrderDate] = useState(o.orderDate);
+  const [items, setItems] = useState<FormItem[]>(() => o.items.map(toForm));
+  const initCosts = o.costs.length ? o.costs : o.amount ? [{ id: 'amount', label: 'Ürün bedeli', amount: o.amount, currency: o.currency }] : [];
+  const [costs, setCosts] = useState<PoCost[]>(initCosts);
+  const [note, setNote] = useState(o.note || '');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const cur = (costs.find(c => c.label === 'Ürün bedeli')?.currency || costs[0]?.currency || o.currency) as PoCurrency;
+  const auto = lineSum(items);
+  const supOptions = useMemo<SupOption[]>(() => {
+    const m = new Map<string, SupOption>();
+    cards.forEach(c => m.set(supplierKey(c.name), { name: c.name, sub: c.contact || c.phone || '' }));
+    orders.forEach(x => { const k = supplierKey(x.supplierName); if (!m.has(k)) m.set(k, { name: x.supplierName.trim(), sub: '' }); });
+    return [...m.values()];
+  }, [cards, orders]);
+  const setItem = (id: string, p: Partial<FormItem>) => setItems(l => l.map(i => (i.id === id ? { ...i, ...p } : i)));
+  const save = async () => {
+    if (!supplier.trim()) { setErr('Tedarikçiyi yazın.'); return; }
+    const list = items.filter(i => i.name.trim()).map(cleanItem);
+    const other = costs.filter(c => c.label !== 'Ürün bedeli' && c.amount > 0);
+    const next = auto > 0 ? [{ id: uid(), label: 'Ürün bedeli', amount: Math.round(auto * 100) / 100, currency: cur }, ...other] : costs.filter(c => c.amount > 0);
+    setBusy(true); setErr('');
+    try {
+      const r = await patchPurchase(o.id, { supplierName: supplier, customerName: customer, orderDate, items: list, costs: next, amount: null, currency: cur, note });
+      if (!cards.some(c => supplierKey(c.name) === supplierKey(supplier))) await ensurePoSupplier(supplier);
+      onSaved(r);
+    } catch (e) { setErr((e as Error)?.message || 'Kaydedilemedi'); setBusy(false); }
+  };
+  return (
+    <Shell wide title="Siparişi düzenle" sub={o.supplierName} onClose={onClose}
+      footer={<div className="flex items-center gap-3">
+        {err ? <div className="flex-1 text-xs text-rose-600 bg-rose-50 rounded-lg px-3 py-2">{err}</div> : <div className="flex-1" />}
+        <button type="button" onClick={onClose} className={`hidden sm:inline-flex h-11 px-5 rounded-xl ${ghost} text-sm font-semibold items-center`}>Vazgeç</button>
+        <button type="button" onClick={save} disabled={busy} className={`flex-1 sm:flex-none h-11 px-6 rounded-xl ${primary} font-semibold inline-flex items-center justify-center gap-2 disabled:opacity-50`}>
+          {busy && <Loader2 className="w-4 h-4 animate-spin" />} Kaydet
+        </button>
+      </div>}>
+      <div className="grid sm:grid-cols-[1fr_1fr_170px] gap-3">
+        <div><label className={lbl}>Tedarikçi</label><SupplierInput value={supplier} onChange={setSupplier} list={supOptions} className={inp} /></div>
+        <div><label className={lbl}>Müşteri (boş = stok)</label><input value={customer} onChange={e => setCustomer(e.target.value)} className={inp} /></div>
+        <div><label className={lbl}>Sipariş tarihi</label><DateInput value={orderDate} onChange={setOrderDate} className={inp} /></div>
+      </div>
+      <Step title={`Kalemler (${items.length})`} right={items.some(i => i.listPrice) ? <DiscAll onApply={v => setItems(l => l.map(i => (i.listPrice ? { ...i, disc: v } : i)))} /> : undefined}>
+        <div className={`${card} overflow-hidden`}>
+          {items.map(i => <ItemRow key={i.id} i={i} set={p => setItem(i.id, p)} onRemove={() => setItems(l => l.filter(x => x.id !== i.id))} priceCur={cur} rates={rates} />)}
+          <button type="button" onClick={() => setItems(l => [...l, { id: uid(), name: '', qty: 1, unit: 'Adet', received: 0, supplier: o.supplierName, pick: false }])}
+            className="w-full px-3 py-2.5 border-t border-[#F1F4F8] text-[13px] font-medium text-sky-700 text-left hover:bg-[#F8FAFC] inline-flex items-center gap-1"><Plus className="w-4 h-4" /> Kalem ekle</button>
+        </div>
+      </Step>
+      <div className="grid sm:grid-cols-2 gap-3 items-end">
+        <CostInputs costs={costs} onChange={setCosts} auto={auto} cur={cur} />
+        <div><label className={lbl}>Not</label><input value={note} onChange={e => setNote(e.target.value)} className={inp} /></div>
+      </div>
     </Shell>
   );
 };
