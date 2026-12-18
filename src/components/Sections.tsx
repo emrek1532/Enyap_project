@@ -33,7 +33,7 @@ export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
   returns: 'Firmalardan iade alınan malzemelerin formları.',
   materials: 'Malzeme envanterinizi, stok durumunuzu ve firma fiyat listelerinizi yönetin.',
   reports: 'Satış, tahsilat ve harcama raporları.',
-  notes: 'Notlarınız ve son hareketler.',
+  notes: 'Notlarınız ve görevleriniz.',
   admin: 'Kişiler, hareketler ve bildirimler.',
 };
 
