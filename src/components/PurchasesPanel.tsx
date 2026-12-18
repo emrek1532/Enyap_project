@@ -1550,7 +1550,12 @@ const SupplierAccount: React.FC<{ init: PoSupplier; canEdit: boolean; orders: Pu
   const f = foldTr(q.trim());
   const lines = useMemo(() => live.flatMap(o => o.items.map(i => ({ o, i }))), [orders]); // eslint-disable-line react-hooks/exhaustive-deps
   const shownLines = lines.filter(({ o, i }) => !f || foldTr(`${i.name} ${i.code || ''} ${o.customerName || 'stok'}`).includes(f));
-  const shownOrders = live.concat(orders.filter(o => o.status === 'iptal')).filter(o => !f || foldTr(`${o.customerName || 'stok'} ${o.items.map(i => `${i.name} ${i.code || ''}`).join(' ')}`).includes(f));
+  // Siparişler sekmesinde durum süzgeci: Tümü / Açık / Tamamlanan / İptal
+  const [ost, setOst] = useState<'all' | 'open' | 'done' | 'cancel'>('all');
+  const ostOf = (o: PurchaseOrder) => (o.status === 'iptal' ? 'cancel' : isOpenPo(o) ? 'open' : 'done');
+  const ostN = { all: orders.length, open: 0, done: 0, cancel: 0 };
+  orders.forEach(o => { ostN[ostOf(o)]++; });
+  const shownOrders = live.concat(orders.filter(o => o.status === 'iptal')).filter(o => ost === 'all' || ostOf(o) === ost).filter(o => !f || foldTr(`${o.customerName || 'stok'} ${o.items.map(i => `${i.name} ${i.code || ''}`).join(' ')}`).includes(f));
   // Kimin için: müşteri başına sipariş sayısı, kalem, son tarih
   const forWhom = useMemo(() => {
     const m = new Map<string, { name: string; n: number; items: number; last: string; total: Partial<Record<PoCurrency, number>> }>();
@@ -1642,6 +1647,15 @@ const SupplierAccount: React.FC<{ init: PoSupplier; canEdit: boolean; orders: Pu
             <div className="p-3 sm:p-4 space-y-3 min-w-0">
               {tab === 'orders' && (orders.length === 0 ? <p className="text-sm text-slate-500 py-4 text-center">Bu tedarikçiye sipariş verilmedi.</p> : <>
                 {search('Müşteri, ürün, kod…')}
+                <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+                  {([['all', 'Tümü'], ['open', 'Açık'], ['done', 'Tamamlanan'], ['cancel', 'İptal']] as const).filter(([k]) => k !== 'cancel' || ostN.cancel > 0).map(([k, l]) => (
+                    <button key={k} type="button" onClick={() => { setOst(k); setLimit(60); }} aria-pressed={ost === k}
+                      className={`shrink-0 h-8 px-3 rounded-full border text-[12.5px] font-semibold whitespace-nowrap ${ost === k ? 'bg-brand-600 border-brand-600 text-white' : 'bg-white border-slate-200 text-slate-600'}`}>
+                      {l} <span className="opacity-70 tabular-nums">{ostN[k]}</span>
+                    </button>
+                  ))}
+                </div>
+                {shownOrders.length === 0 && <p className="text-sm text-slate-500 py-3 text-center">Bu süzgece uyan sipariş yok.</p>}
                 <div className="rounded-2xl border border-[#E2EAF3] divide-y divide-[#EEF3F9] overflow-hidden">
                   {shownOrders.slice(0, limit).map(o => {
                     const t = moneyText(costTotals(o));
