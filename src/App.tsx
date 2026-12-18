@@ -1233,11 +1233,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           />
         )}
 
-        {/* Tab 4: Notlar & Akış */}
+        {/* Tab 4: Notlar */}
         {activeTab === 'notes' && (
           <QuickNotesPanel
             notes={data.notes}
-            activities={data.activities}
             currentRole={currentRole}
             onSaveNote={handleSaveNote}
             onDeleteNote={canRemove ? handleDeleteNote : noRemove}
