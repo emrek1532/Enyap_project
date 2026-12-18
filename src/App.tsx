@@ -1178,6 +1178,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             canEdit={can(profile, 'purchases', 'edit')}
             onOpenOrder={id => { setActiveTab('purchases'); setOpenPurchaseId(id); }}
             newRequest={newRequest}
+            quotes={data.quotes}
+            meId={profile.id}
+            people={poPeople}
+            canDelete={profile.isAdmin}
+            onSaved={upsertPo}
+            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
           />
         )}
 

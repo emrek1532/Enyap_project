@@ -1321,7 +1321,19 @@ const Info: React.FC<{ k: string; v: React.ReactNode }> = ({ k, v }) => (
 
 type SupRow = { key: string; card?: PoSupplier; name: string; open: number; total: number; done: number; onTime: number; last?: string };
 
-export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: boolean; onOpenOrder: (id: string) => void; newRequest?: number }> = ({ orders, canEdit, onOpenOrder, newRequest }) => {
+export const PoSuppliersPanel: React.FC<{
+  orders: PurchaseOrder[]; canEdit: boolean; onOpenOrder: (id: string) => void; newRequest?: number;
+  /** Verilirse sipariş, tedarikçi kartının üstünde açılır (kart kapanmaz) */
+  quotes?: Quote[]; meId?: string; people?: PoPerson[]; canDelete?: boolean; onSaved?: (p: PurchaseOrder) => void; onOpenQuote?: (quoteId: string) => void;
+}> = ({ orders, canEdit, onOpenOrder, newRequest, quotes, meId, people: given, canDelete, onSaved, onOpenQuote }) => {
+  const [orderId, setOrderId] = useState<string | null>(null);
+  const inPlace = !!(quotes && meId && onSaved);
+  const [fetchedPeople, setFetchedPeople] = useState<PoPerson[] | null>(null);
+  const people = fetchedPeople && fetchedPeople.length > (given?.length || 0) ? fetchedPeople : given || [];
+  useEffect(() => { if (orderId && people.length < 2) fetchPurchaseAssignees().then(setFetchedPeople, () => undefined); }, [orderId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = useMemo(() => new Map(people.map(p => [p.id, p.fullName])), [people]);
+  const rates = useRates(quotes || []);
+  const order = orderId ? orders.find(o => o.id === orderId) || null : null;
   const [cards, setCards] = useState<PoSupplier[] | null>(null);
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
@@ -1437,8 +1449,14 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
         )}
 
       {edit && (edit.row || edit.s.id
-        ? <SupplierAccount key={edit.row?.key || edit.s.id} init={edit.s} canEdit={canEdit} orders={rowOrders} onOpenOrder={id => { setEdit(null); onOpenOrder(id); }} onSave={saveKeep} onClose={() => setEdit(null)} />
+        ? <SupplierAccount key={edit.row?.key || edit.s.id} init={edit.s} canEdit={canEdit} orders={rowOrders} onOpenOrder={id => { if (inPlace) setOrderId(id); else { setEdit(null); onOpenOrder(id); } }} onSave={saveKeep} onClose={() => setEdit(null)} />
         : <SupplierEditor init={edit.s} canEdit={canEdit} orders={[]} onOpenOrder={() => undefined} onSave={save} onClose={() => setEdit(null)} />)}
+      {/* Sipariş, kartın üstünde açılır; kapatınca kart yerinde kalır */}
+      {order && inPlace && (
+        <OrderDetail o={order} orders={orders} onOpenOrder={setOrderId} quotes={quotes!} people={people} names={names} meId={meId!} canEdit={canEdit} canDelete={!!canDelete}
+          suppliers={cards || []} onSupplierSaved={s => setCards(l => [s, ...(l || []).filter(x => x.id !== s.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')))} rates={rates}
+          onSaved={onSaved!} onOpenQuote={onOpenQuote ? id => { setEdit(null); onOpenQuote(id); } : undefined} onClose={() => setOrderId(null)} />
+      )}
     </div>
   );
 };
