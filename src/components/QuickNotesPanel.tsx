@@ -1,14 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, Check, ChevronDown, ClipboardCheck, Pin, Trash2 } from 'lucide-react';
-import { QuickNote, ActivityLog, UserRole } from '../types';
+import { Bell, Check, ClipboardCheck, Pin, Trash2 } from 'lucide-react';
+import { QuickNote, UserRole } from '../types';
 import { NoteComposer } from './NoteComposer';
 import { formatReminder } from '../lib/noteTime';
-import { listCard, UnderlineTabs, IconBtn, useWide } from './ListUI';
+import { listCard, UnderlineTabs, IconBtn } from './ListUI';
 import { fetchNoteAssignees, type Assignee } from '../lib/requests';
 
 interface QuickNotesPanelProps {
   notes: QuickNote[];
-  activities: ActivityLog[];
   currentRole: UserRole;
   onSaveNote: (note: QuickNote) => void;
   onDeleteNote: (id: string) => void;
@@ -20,7 +19,7 @@ interface QuickNotesPanelProps {
 type Filter = 'open' | 'tasks' | 'remind' | 'done';
 
 /** Notlar: üstte yazma kutusu (ses + hatırlatma), altında sade liste */
-export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, activities, currentRole, onSaveNote, onDeleteNote, highlightId, meId }) => {
+export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, currentRole, onSaveNote, onDeleteNote, highlightId, meId }) => {
   // Bana atanmış açık görev varsa sayfa "Görevler" sekmesiyle açılır
   const [filter, setFilter] = useState<Filter>(() => notes.some(n => !n.done && n.assignedTo && n.assignedTo === meId) ? 'tasks' : 'open');
   const [assignees, setAssignees] = useState<Assignee[]>([]);
@@ -28,8 +27,6 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, activit
   const nameOf = (id?: string | null) => assignees.find(a => a.id === id)?.fullName || '';
   const isTask = (n: QuickNote) => !!n.assignedTo;
   const [editing, setEditing] = useState<QuickNote | null>(null);
-  const [showActivity, setShowActivity] = useState(false);
-  const wide = useWide('md');
 
   const list = useMemo(() => {
     const f = notes.filter(n => (filter === 'done' ? n.done : !n.done) && (filter !== 'remind' || !!n.remindAt) && (filter !== 'tasks' || isTask(n)));
@@ -50,7 +47,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, activit
   const tabLabel = (label: string, n: number) => <>{label} <span className="ml-0.5 px-1.5 py-0.5 rounded-full bg-slate-100 text-slate-600 text-[11px] tabular-nums">{n}</span></>;
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_320px] items-start">
+    <div className="max-w-4xl">
      <div className="space-y-3 min-w-0">
       <NoteComposer
         currentRole={currentRole}
@@ -117,25 +114,6 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, activit
       </div>
      </div>
 
-      {/* Son hareketler: tablet/bilgisayarda açık (geniş ekranda sağda), telefonda katlanır */}
-      <div className={`${listCard} overflow-hidden lg:sticky lg:top-4`}>
-        <button onClick={() => setShowActivity(s => !s)} className="w-full flex items-center gap-2 px-4 py-3 text-sm font-bold text-slate-800 md:pointer-events-none">
-          <span className="w-8 h-8 rounded-xl bg-brand-50 text-brand-600 flex items-center justify-center"><Activity className="w-4 h-4" /></span> Son hareketler
-          <ChevronDown className={`w-4 h-4 ml-auto text-slate-500 transition md:hidden ${showActivity ? 'rotate-180' : ''}`} />
-        </button>
-        {(showActivity || wide) && (
-          <div className="divide-y divide-slate-100 border-t border-slate-100 max-h-96 lg:max-h-[calc(100vh-10rem)] overflow-y-auto">
-            {activities.length === 0 && <p className="py-6 text-center text-xs text-slate-500">Henüz hareket yok.</p>}
-            {activities.slice(0, 40).map(a => (
-              <div key={a.id} className="px-4 py-2.5 text-xs">
-                <div className="font-bold text-slate-800">{a.action}</div>
-                <div className="text-slate-500 break-words">{a.description}</div>
-                <div className="text-[11px] text-slate-500 mt-0.5">{new Date(a.timestamp).toLocaleString('tr-TR')}</div>
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
     </div>
   );
 };

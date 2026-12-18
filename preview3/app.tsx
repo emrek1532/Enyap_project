@@ -186,7 +186,7 @@ const App = () => {
       p === 'customers' && h(CustomersPanel, { customers, quotes, collections, showCollections: true, onSaveCollection: noop, onSaveCustomer: noop, onDeleteCustomer: noop, onCreateQuoteForCustomer: noop, currentRole: 'isparta' } as any),
       p === 'materials' && h(MaterialsPanel, { quotes, canAdd: true, onBack: () => setP('home') }),
       (p === 'collections' || p === 'expenses') && h(LedgerPanel, { key: p, kind: p, records: p === 'collections' ? collections : demoExp, customers, currentRole: 'isparta' as any, onSave: noop, onDelete: noop, onViewChange: setLv }),
-      p === 'notes' && h(QuickNotesPanel, { notes, activities, currentRole: 'isparta' as any, onSaveNote: noop, onDeleteNote: noop }),
+      p === 'notes' && h(QuickNotesPanel, { notes, currentRole: 'isparta' as any, onSaveNote: noop, onDeleteNote: noop }),
       p === 'reports' && h(ReportsPanel, { quotes, collections, expenses, customers }),
       p === 'admin' && h(AdminPanel, { meId: 'x', activities, newRequest: q.get('modal') === 'adduser' ? 1 : 0, demoUsers: [
         { ...admin, createdAt: '2026-01-02T09:00:00Z', lastSeen: '2026-11-07T07:00:00Z' },

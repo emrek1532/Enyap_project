@@ -1328,6 +1328,7 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
   const [more, setMore] = useState(80);
   useEffect(() => setMore(80), [dq]);
   const [edit, setEdit] = useState<{ row?: SupRow; s: PoSupplier } | null>(null);
+  const wide = useWide('lg');
   // Liste sayfa açılınca bir kez (~1300 satır, bir kez)
   useEffect(() => { fetchPoSuppliers().then(setCards, e => setErr((e as Error)?.message || 'Yüklenemedi')); }, []);
   useEffect(() => { if (newRequest && canEdit) setEdit({ s: { id: '', name: '' } }); }, [newRequest]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1378,27 +1379,47 @@ export const PoSuppliersPanel: React.FC<{ orders: PurchaseOrder[]; canEdit: bool
         : rows.length === 0 ? <Empty icon={Factory} text={q ? 'Bu aramaya uyan tedarikçi yok.' : 'Henüz tedarikçi yok. "Tedarikçi ekle" ile ekleyin.'} />
         : (
           <div className={`${card} overflow-hidden`}>
-            <div className="hidden lg:grid grid-cols-[1.6fr_1.2fr_110px_110px_150px_110px] gap-3 px-5 py-3 text-[12.5px] text-slate-400 border-b border-[#EEF2F7]">
-              <span>Tedarikçi</span><span>Yetkili · Telefon</span><span className="text-right">Açık sipariş</span><span className="text-right">Toplam</span><span>Termine uyma</span><span>Son sipariş</span>
-            </div>
-            {rows.slice(0, more).map(r => {
-              const rate = r.done >= 3 ? Math.round((r.onTime / r.done) * 100) : null;
-              return (
-                <button key={r.key} type="button" onClick={() => setEdit({ row: r, s: r.card || { id: '', name: r.name } })}
-                  className="w-full text-left px-4 lg:px-5 py-3 border-b border-[#F1F4F8] last:border-0 hover:bg-[#F8FAFC] grid grid-cols-[1fr_auto] lg:grid-cols-[1.6fr_1.2fr_110px_110px_150px_110px] gap-x-3 gap-y-0.5 items-center">
-                  <span className="min-w-0">
-                    <span className="block font-semibold text-slate-800 break-words leading-snug">{r.name}</span>
-                    <span className="lg:hidden block text-[12px] text-slate-500 truncate">{[r.card?.contact, r.card?.phone].filter(Boolean).join(' · ') || (r.card ? 'Telefon yok' : 'Kart yok')}</span>
-                  </span>
-                  <span className="hidden lg:block text-[13px] text-slate-500 truncate">{[r.card?.contact, r.card?.phone].filter(Boolean).join(' · ') || <span className="text-slate-300">—</span>}</span>
-                  <span className="lg:text-right text-[13px]">{r.open ? <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 font-semibold">{r.open} açık</span> : <span className="hidden lg:inline text-slate-300">—</span>}</span>
-                  <span className="hidden lg:block text-right text-[13px] tabular-nums text-slate-600">{r.total || '—'}</span>
-                  <span className="hidden lg:block text-[13px]">{rate == null ? <span className="text-slate-400">{r.done ? `${r.onTime}/${r.done} · az veri` : '—'}</span>
-                    : <span className={rate >= 80 ? 'text-emerald-600' : rate >= 50 ? 'text-amber-600' : 'text-rose-600'}>%{rate} <span className="text-slate-400">({r.onTime}/{r.done})</span></span>}</span>
-                  <span className="hidden lg:block text-[13px] text-slate-500">{r.last ? fmt(r.last) : '—'}</span>
-                </button>
-              );
-            })}
+            {wide ? (
+              <table className="w-full text-left text-sm">
+                <thead className={theadCls}>
+                  <tr className="[&>th]:py-3 [&>th]:px-3 [&>th]:text-[12px] [&>th]:font-bold [&>th]:whitespace-nowrap">
+                    <th className="pl-5">Tedarikçi</th>
+                    <th className="text-center">Açık</th>
+                    <th className="text-center">Toplam</th>
+                    <th className="text-center">Termine uyma</th>
+                    <th className="pr-5">Son sipariş</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-[#E2EAF3]">
+                  {rows.slice(0, more).map(r => {
+                    const rate = r.done >= 3 ? Math.round((r.onTime / r.done) * 100) : null;
+                    return (
+                      <tr key={r.key} onClick={() => setEdit({ row: r, s: r.card || { id: '', name: r.name } })} className={`cursor-pointer ${rowCls}`}>
+                        <td className="py-2.5 px-3 pl-5"><div className="font-extrabold text-[#0B2343] min-w-[13rem] leading-snug break-words">{r.name}</div></td>
+                        <td className="py-2.5 px-3 text-center tabular-nums">{r.open ? <span className="px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 font-bold">{r.open}</span> : <span className="text-[#5E7491]">-</span>}</td>
+                        <td className="py-2.5 px-3 text-center tabular-nums font-semibold text-[#173F73]">{r.total || '-'}</td>
+                        <td className="py-2.5 px-3 text-center text-[13px] whitespace-nowrap">{rate == null ? <span className="text-[#5E7491]">{r.done ? `${r.onTime}/${r.done} · az veri` : '-'}</span>
+                          : <span className={`font-bold ${rate >= 80 ? 'text-emerald-600' : rate >= 50 ? 'text-amber-600' : 'text-rose-600'}`}>%{rate} <span className="font-normal text-[#5E7491]">({r.onTime}/{r.done})</span></span>}</td>
+                        <td className="py-2.5 px-3 pr-5 text-[13px] text-[#5E7491] tabular-nums whitespace-nowrap">{r.last ? fmt(r.last) : '-'}</td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            ) : (
+              <div className="divide-y divide-[#E2EAF3]">
+                {rows.slice(0, more).map(r => (
+                  <button key={r.key} type="button" onClick={() => setEdit({ row: r, s: r.card || { id: '', name: r.name } })}
+                    className="w-full text-left px-4 py-3 hover:bg-[#F8FAFC] flex items-center gap-3">
+                    <span className="flex-1 min-w-0">
+                      <span className="block font-extrabold text-[#0B2343] break-words leading-snug">{r.name}</span>
+                      {r.total > 0 && <span className="block text-[12px] text-[#5E7491]">{r.total} sipariş{r.last ? ` · son ${fmt(r.last)}` : ''}</span>}
+                    </span>
+                    {r.open > 0 && <span className="shrink-0 px-2 py-0.5 rounded-md bg-sky-50 text-sky-700 text-[12px] font-bold">{r.open} açık</span>}
+                  </button>
+                ))}
+              </div>
+            )}
             {rows.length > more && (
               <button type="button" onClick={() => setMore(m => m + 100)} className="w-full py-3 text-sm font-semibold text-sky-700 hover:bg-[#F8FAFC]">
                 Daha fazla göster ({rows.length - more} tedarikçi daha) · aramak daha hızlı
