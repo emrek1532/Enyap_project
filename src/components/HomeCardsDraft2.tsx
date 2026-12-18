@@ -108,11 +108,11 @@ export const PipelineCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
       <div className="flex items-stretch gap-1 px-3 sm:px-4 pb-4">
         {steps.map(([l, n, to, warn], i) => (
           <React.Fragment key={l}>
-            {i > 0 && <ChevronRight className="w-4 h-4 self-center text-[#9FB3CB] shrink-0" />}
-            <button onClick={() => onOpen(to)} className={`flex-1 min-w-0 rounded-2xl px-1.5 py-2 text-center ${warn ? 'bg-[#FDECEC]' : 'bg-[#F1F6FC]'}`}>
+            {i > 0 && <ChevronRight className="w-4 h-4 max-[400px]:w-3 max-[400px]:-mx-0.5 self-center text-[#9FB3CB] shrink-0" />}
+            <button onClick={() => onOpen(to)} className={`flex-1 min-w-0 rounded-2xl px-1.5 max-[400px]:px-0.5 py-2 text-center ${warn ? 'bg-[#FDECEC]' : 'bg-[#F1F6FC]'}`}>
               <span className={`block text-[20px] leading-6 font-black tabular-nums ${warn ? 'text-[#B42318]' : 'text-[#173F73]'}`}>{n}</span>
-              <span className="block text-[11px] font-bold text-[#5E7491] truncate">{l}</span>
-              {warn && warn !== 'red' && <span className="block text-[11px] font-black text-[#B42318] truncate">{warn}</span>}
+              <span className="block text-[11px] max-[400px]:text-[10px] font-bold text-[#5E7491] truncate">{l}</span>
+              {warn && warn !== 'red' && <span className="block text-[11px] max-[400px]:text-[10px] font-black text-[#B42318] truncate">{warn}</span>}
             </button>
           </React.Fragment>
         ))}
