@@ -1315,7 +1315,9 @@ const OrderDetail: React.FC<{
         <div className={`grid gap-2 ${sale ? 'grid-cols-3' : 'grid-cols-1'}`}>
           <Info k="Alış (KDV hariç)" v={buy ? curText(buyCur) : '—'} />
           {sale && <Info k="Satış" v={curText(sale.byCur)} />}
-          {sale && <Info k="Kâr" v={profit != null ? <span className={profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>%{Math.round((profit / (profitBase || 1)) * 100)} <span className="block text-[12px] font-medium">{trMoney(profit)} {one ? CUR[one] : 'TL'}</span></span> : '—'} />}
+          {sale && <Info k="Kâr" v={profit != null ? <span className={profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>%{Math.round((profit / (profitBase || 1)) * 100)} <span className="block text-[12px] font-medium">{trMoney(profit)} {one ? CUR[one] : 'TL'}</span></span>
+            : !buy ? <span className="block text-[12.5px] font-medium leading-snug text-slate-500">Alış fiyatı girilmemiş{canEdit && <> · <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-700 underline underline-offset-2">gir</button></>}</span>
+            : '—'} />}
         </div>
       )}
 
