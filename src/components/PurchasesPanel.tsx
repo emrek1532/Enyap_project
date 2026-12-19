@@ -1167,10 +1167,13 @@ const OrderDetail: React.FC<{
     run('Kaydediliyor…', p).then(ok => ok && setPanel(null));
   };
   const saveReceipt = () => {
-    const all = items.length === 0 || items.every(i => (i.received || 0) >= i.qty);
-    const any = items.some(i => (i.received || 0) > 0);
+    // Adet girilmeden "Kaydet" = hepsi geldi (yoksa teslim kaydı yazılıp sipariş "Yolda" kalıyordu)
+    const none = !items.some(i => (i.received || 0) > (o.items.find(x => x.id === i.id)?.received || 0));
+    const got = none ? items.map(i => ({ ...i, received: i.qty })) : items;
+    const all = got.length === 0 || got.every(i => (i.received || 0) >= i.qty);
+    const any = got.some(i => (i.received || 0) > 0);
     run('Kaydediliyor…', {
-      items, status: all ? 'geldi' : any ? 'kismi' : o.status,
+      items: got, status: all ? 'geldi' : any ? 'kismi' : o.status,
       receipt: { by: recBy, at: new Date().toISOString(), waybillNo: waybill.trim() || undefined, issue, issueNote: issue !== 'yok' ? issueNote.trim() || undefined : undefined },
     }).then(ok => ok && setPanel(null));
   };
@@ -1276,6 +1279,7 @@ const OrderDetail: React.FC<{
               {ISSUE.map(([k, l]) => <button key={k} type="button" onClick={() => setIssue(k)} className={`h-8 px-3 rounded-xl border text-[12.5px] font-semibold ${issue === k ? (k === 'yok' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-rose-50 border-rose-200 text-rose-700') : 'bg-white border-[#E3E9F1] text-slate-600'}`}>{l}</button>)}
             </div>
             {issue !== 'yok' && <input value={issueNote} onChange={e => setIssueNote(e.target.value)} placeholder="Ne eksik / ne hasarlı?" className={inp} />}
+            <p className="text-[11.5px] text-slate-500">Adet girmeden kaydederseniz hepsi {o.shipDirect ? 'teslim edildi' : 'geldi'} sayılır.</p>
             <button type="button" onClick={saveReceipt} disabled={!!busy} className={`${btn} w-full ${primary}`}>Kaydet</button>
           </div>
         )}
