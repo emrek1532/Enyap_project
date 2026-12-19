@@ -68,6 +68,8 @@ export interface PrintDoc {
   charts?: PrintChart[];
   sections: PrintSection[];
   fileName: string;
+  /** Sığmayan bir blok yüzünden sayfa altı boş kalacaksa sonraki bloklardan tamamı sığanlar öne alınır (sıra değişebilir) */
+  fillGaps?: boolean;
   /** Alttaki "Enyap Isı Teklif & Takip" yazısını gizle (sayfa numarası kalır) */
   hideFooter?: boolean;
 }
@@ -357,7 +359,8 @@ function reportBlocks(doc: PrintDoc): Block[] {
   const charts = doc.charts || [];
   const isFull = (c: PrintChart) => (c.type === 'columns' && !!c.wide) || (c.type === 'bars' && !c.half);
   let pair: PrintChart[] = [];
-  const flushPair = () => { if (pair.length) out.push({ html: `<div class="rp-grid">${pair.map(c => chartHtml(c, false)).join('')}</div>` }); pair = []; };
+  // Eşi kalmayan yarım grafik tam genişlikte çizilir (yanı boş kalmasın)
+  const flushPair = () => { if (pair.length) out.push({ html: `<div class="rp-grid">${pair.map(c => chartHtml(c, pair.length === 1)).join('')}</div>` }); pair = []; };
   charts.forEach(c => {
     if (isFull(c)) { flushPair(); out.push({ html: `<div class="rp-grid">${chartHtml(c, true)}</div>` }); }
     else { pair.push(c); if (pair.length === 2) flushPair(); }
@@ -390,11 +393,34 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
   const newPage = () => { pages.push([run]); used = runH; };
   const put = (html: string, h: number) => { page().push(`<div class="rp-blk">${html}</div>`); used += h; };
 
-  for (const b of reportBlocks(doc)) {
+  const blocks = reportBlocks(doc);
+  const done = blocks.map(() => false);
+  const fullH = new Map<number, number>();
+  const heightOf = (j: number) => {
+    if (!fullH.has(j)) { const b = blocks[j]; fullH.set(j, measure(b.table ? tableHtml(b.table.sec, b.table.sec.rows, { title: true, foot: true, offset: 0 }) : b.html)); }
+    return fullH.get(j)!;
+  };
+  // Sığmayan blok yüzünden sayfanın altı boş kalmasın: sonraki bloklardan tamamı sığanlar öne alınır
+  const fillGap = (from: number) => {
+    if (!doc.fillGaps) return;
+    for (let j = from; j < blocks.length && room - used > 90; j++) {
+      const b = blocks[j];
+      if (done[j] || b.breakBefore) continue;
+      const h = heightOf(j);
+      if (used + h > room) continue;
+      put(b.table ? tableHtml(b.table.sec, b.table.sec.rows, { title: true, foot: true, offset: 0 }) : b.html, h);
+      done[j] = true;
+    }
+  };
+
+  for (let bi = 0; bi < blocks.length; bi++) {
+    if (done[bi]) continue;
+    const b = blocks[bi];
+    done[bi] = true;
     if (b.breakBefore && used > runH + 1) newPage();
     if (!b.table) {
-      const h = measure(b.html);
-      if (used + h > room && page().length > 1) newPage();
+      const h = heightOf(bi);
+      if (used + h > room && page().length > 1) { fillGap(bi + 1); newPage(); }
       put(b.html, h);
       continue;
     }
@@ -412,7 +438,7 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
     const base = total - rowH.reduce((a, x) => a + x, 0) - footH; // başlık + thead + boşluk
     const thH = measure(tableHtml(sec, [], { title: false, foot: false, offset: 0 }));
     // Tablo tek sayfaya sığıyorsa bölünmez: bu sayfada yer yoksa tamamı yeni sayfaya geçer
-    if (used + total > room && runH + total <= room && page().length > 1) newPage();
+    if (used + total > room && runH + total <= room && page().length > 1) { fillGap(bi + 1); newPage(); }
     let i = 0, first = true;
     while (i < sec.rows.length) {
       const fixed = first ? base : thH;
