@@ -1086,6 +1086,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onOpen={setActiveTab}
               onOpenQuotes={v => { setQuoteFilter(v.status); setQuoteRange(v.from || v.to ? { from: v.from, to: v.to, by: v.by } : null); setActiveTab('quotes'); }}
               onOpenQuote={setEditingQuote}
+              onOpenQuoteOver={q => { setQuoteRaised(true); setEditingQuote(q); }}
               onShowQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now(), back: 'home' }); }}
               canAdd={{ quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') }}
               onNewQuote={() => setIsNewQuoteOpen(true)}
