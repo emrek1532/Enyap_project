@@ -182,7 +182,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   })), [quotes]);
   // Yazarken liste bir adım geriden gelir: kutu takılmaz
   const deferredSearch = useDeferredValue(searchTerm);
-  const filteredQuotes = useMemo(() => {
+  // Ödeme dışındaki süzgeçler (ödeme çiplerindeki sayılar buna göre)
+  const baseQuotes = useMemo(() => {
     const q = fold(deferredSearch.trim());
     const itemMatch = q ? textMatcher(deferredSearch) : null;
     return quotes
@@ -210,10 +211,13 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         const day = dayOf(quote.createdAt);
         const matchesDate = (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
 
-        const matchesPay = !payFilter.length || payFilter.includes(payKey(quote.paymentTerm));
-
-        return matchesSearch && matchesStatus && matchesCity && matchesDate && matchesPay;
-      })
+        return matchesSearch && matchesStatus && matchesCity && matchesDate;
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, today]);
+  const filteredQuotes = useMemo(() => {
+    return baseQuotes
+      .filter(quote => !payFilter.length || payFilter.includes(payKey(quote.paymentTerm)))
       .sort((a, b) => {
         let r = 0;
         switch (sort.key) {
@@ -228,13 +232,13 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         return (sort.dir === 'asc' ? r : -r) || (b.createdAt || '').localeCompare(a.createdAt || '');
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, payFilter, sort, netTry, today]);
+  }, [baseQuotes, payFilter, sort, netTry]);
 
   const cities = useMemo(
     () => [...new Set(quotes.map((q) => q.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')),
     [quotes]
   );
-  const payCounts = useMemo(() => { const m = new Map<string, number>(); quotes.forEach(q => { const k = payKey(q.paymentTerm); m.set(k, (m.get(k) || 0) + 1); }); return m; }, [quotes]);
+  const payCounts = useMemo(() => { const m = new Map<string, number>(); baseQuotes.forEach(q => { const k = payKey(q.paymentTerm); m.set(k, (m.get(k) || 0) + 1); }); return m; }, [baseQuotes]);
   const followUpCount = useMemo(() => quotes.filter(q => followDue(q)).length, [quotes]);
   const orderCount = useMemo(() => quotes.filter(isOrderWaiting).length, [quotes]);
   const [processing, setProcessing] = useState<string | null>(null);
