@@ -1,8 +1,8 @@
-import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useContext, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlarmClock, CheckCircle2, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { useRates } from '../lib/rates';
-import type { Customer, Quote } from '../types';
+import type { Customer, Quote, QuoteItem } from '../types';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { trMoney } from '../lib/num';
@@ -415,7 +415,24 @@ const parseNum = (s: string) => {
  * Kalemin kod / ad kutusu: yazdıkça Malzemeler'de arar (yalnız bizim liste, firma listeleri değil);
  * seçilince kod, ad ve birim gelir. Listede olmayan ürün yine elle yazılabilir.
  */
+/** Teklifsiz girişte müşterinin onaylı tekliflerindeki ürünler: kod/ad kutusunda önce bunlar önerilir */
+type CustQuoteItems = { mats: Material[]; hits: Map<Material, { q: Quote; it: QuoteItem }[]> };
+const CustItemsCtx = createContext<CustQuoteItems | null>(null);
+
 const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<PoItem>) => void; className?: string }> = ({ field, i, set, className = '' }) => {
+  const ci = useContext(CustItemsCtx);
+  const local = useMemo(() => {
+    if (!ci?.mats.length) return undefined;
+    const toks = foldTr((field === 'code' ? i.code || '' : i.name).trim()).split(/\s+/).filter(Boolean);
+    const items = ci.mats.filter(m => { const h = foldTr(`${m.code} ${m.name}`); return toks.every(t => h.includes(t)); }).slice(0, 15);
+    return items.length ? { items, label: 'Bu müşterinin teklifleri', tag: (m: Material) => { const h = ci.hits.get(m) || []; return `${quoteNo(h[0].q)}${h.length > 1 ? ` +${h.length - 1}` : ''}`; } } : undefined;
+  }, [ci, field, i.code, i.name]);
+  // Teklifteki üründen seçilince adet de tekliften gelir; liste fiyatı Malzemeler'den tek sorguyla
+  const pickLocal = (m: Material) => {
+    const it = ci?.hits.get(m)?.[0]?.it;
+    set({ code: m.code || undefined, name: m.name, unit: (m.unit || i.unit) as PoItem['unit'], ...(it?.quantity ? { qty: it.quantity } : {}), listPrice: undefined, listCur: undefined, price: undefined });
+    if (m.code) fetchMaterialPrices([m.code]).then(r => { const p = r.get(m.code.trim()); if (p) set({ listPrice: p.price, listCur: p.currency }); }, () => undefined);
+  };
   // Ad kutusu: yazılmışsa tam ad birkaç satıra sarılarak görünür; dokununca arama kutusu açılır
   const [edit, setEdit] = useState(() => !i.name.trim());
   if (field === 'name' && !edit && i.name.trim()) {
@@ -428,12 +445,12 @@ const MatCell: React.FC<{ field: 'code' | 'name'; i: PoItem; set: (p: Partial<Po
   }
   return (
     <div className={`min-w-0 ${className}`} onBlur={() => field === 'name' && window.setTimeout(() => setEdit(false), 200)}>
-      <MaterialPicker field={field} ownOnly autoFocus={field === 'name' && edit}
+      <MaterialPicker field={field} ownOnly autoFocus={field === 'name' && edit} local={local}
         value={field === 'code' ? i.code || '' : i.name}
         placeholder={field === 'code' ? 'Kod' : 'Malzeme adı ya da kod'}
         inputClassName={`w-full h-8 px-2 rounded-lg border text-[13px] min-w-0 ${field === 'code' ? 'font-semibold text-slate-600' : ''} ${i.code ? 'border-emerald-300/35' : 'border-slate-200'}`}
         onChange={t => set(field === 'code' ? { code: t } : { name: t })}
-        onPick={(m: Material) => { set({ code: m.code, name: m.name, unit: m.unit || i.unit, ...(m.price > 0 ? { listPrice: m.price, listCur: (m.currency || 'TRY') as PoCurrency, price: undefined } : { listPrice: undefined, listCur: undefined }) }); setEdit(false); }} />
+        onPick={(m: Material) => { if (ci?.hits.has(m)) { pickLocal(m); setEdit(false); return; } set({ code: m.code, name: m.name, unit: m.unit || i.unit, ...(m.price > 0 ? { listPrice: m.price, listCur: (m.currency || 'TRY') as PoCurrency, price: undefined } : { listPrice: undefined, listCur: undefined }) }); setEdit(false); }} />
     </div>
   );
 };
@@ -651,11 +668,49 @@ const OrderForm: React.FC<{
     ? quotes.filter(x => x.customerName === cMatch.name && x.status === 'onaylandi').sort((a, b) => (b.approvedAt || b.createdAt || '').localeCompare(a.approvedAt || a.createdAt || ''))
     : []), [quotes, cMatch, stock]);
   const ready = stock || (!!customer.trim() && (!!quoteId || noQuote));
+  const [dismissed, setDismissed] = useState<Set<string>>(new Set());
 
-  const resetPick = () => { setQuoteId(null); setNoQuote(false); setItems([]); setSkipped([]); };
+  // Teklifsiz girişte: müşterinin onaylı tekliflerindeki ürünler (bellekten, sorgu yok); kod/ad kutusunda önce bunlar çıkar
+  const custItems = useMemo<CustQuoteItems | null>(() => {
+    if (!noQuote || !custQuotes.length) return null;
+    const by = new Map<string, Material>();
+    const hits = new Map<Material, { q: Quote; it: QuoteItem }[]>();
+    custQuotes.forEach(q => q.items.forEach(it => {
+      if (!it.productName?.trim()) return;
+      const k = foldTr((it.code || it.productName).trim());
+      let m = by.get(k);
+      if (!m) { m = { code: it.code?.trim() || '', name: it.productName.trim(), price: 0, currency: 'TRY', unit: it.unit || 'Adet', vatRate: it.vatRate || 20 }; by.set(k, m); hits.set(m, []); }
+      const h = hits.get(m)!;
+      if (!h.some(x => x.q.id === q.id)) h.push({ q, it });
+    }));
+    return { mats: [...by.values()], hits };
+  }, [noQuote, custQuotes]);
+  /** Kalem müşterinin bir teklifinde var mı (kod, yoksa ad tam eşleşir) */
+  const inQuote = (q: Quote, i: { code?: string; name: string }) => {
+    const c = foldTr(i.code?.trim() || ''); const n = foldTr(i.name.trim());
+    return q.items.find(x => (c && x.code && foldTr(x.code.trim()) === c) || (!c && n && foldTr(x.productName.trim()) === n));
+  };
+  // Girilen kod müşterinin bir teklifinde varsa sorulur: "Bu teklifteki malzeme mi?"
+  const ask = useMemo(() => {
+    if (!noQuote || quoteId) return null;
+    for (const i of items) {
+      if (!i.code?.trim() && !i.name.trim()) continue;
+      const qs = custQuotes.filter(q => !dismissed.has(q.id) && inQuote(q, i));
+      if (qs.length) return { item: i, qs: qs.slice(0, 4) };
+    }
+    return null;
+  }, [noQuote, quoteId, items, custQuotes, dismissed]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Teklife bağla: girilen kalemler kalır, sipariş o teklife bağlanır; teklifteki kalemlerin satış fiyatı gelir
+  const linkQuote = (q: Quote) => {
+    setQuoteId(q.id);
+    setItems(list => list.map(i => { const x = inQuote(q, i); return x ? { ...i, sale: (x.unitPrice || 0) * (1 - (x.discount || 0) / 100), saleCur: x.currency || q.currency } : i; }));
+  };
+  const linked = noQuote && quoteId ? custQuotes.find(q => q.id === quoteId) : undefined;
+
+  const resetPick = () => { setQuoteId(null); setNoQuote(false); setItems([]); setSkipped([]); setDismissed(new Set()); };
   // Teklif seçilince kalemler gelir; bu tekliften daha önce siparişi verilmiş kalemler ayrı tutulur (çift sipariş olmasın)
   const pickQuote = (x: Quote) => {
-    if (quoteId === x.id) { resetPick(); return; }
+    if (quoteId === x.id && !noQuote) { resetPick(); return; }
     setQuoteId(x.id); setNoQuote(false);
     const done = new Map<string, string>();
     orders.filter(o => o.quoteId === x.id && o.status !== 'iptal').forEach(o => o.items.forEach(i => done.set(foldTr(i.name), o.supplierName)));
@@ -778,11 +833,30 @@ const OrderForm: React.FC<{
               <button type="button" onClick={startManual}
                 className={`h-9 px-3 rounded-lg border border-dashed text-[12.5px] font-medium inline-flex items-center gap-1 ${noQuote ? 'bg-sky-50 border-sky-200 text-sky-800' : 'bg-white border-[#D9E1EC] text-slate-600 hover:bg-slate-50'}`}><Search className="w-3.5 h-3.5" /> Malzeme kodu / adıyla gir</button>
             </div>
+            {ask && (
+              <div className="mt-2 rounded-xl bg-sky-50/80 border border-sky-100 px-3 py-2.5 text-[12.5px] text-slate-700">
+                <div><b className="font-semibold break-words">{ask.item.code || ask.item.name}</b> bu müşterinin {ask.qs.length > 1 ? 'şu tekliflerinde' : 'teklifinde'} var. Bu teklifteki malzeme mi?</div>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {ask.qs.map(q => { const x = inQuote(q, ask.item); return (
+                    <button key={q.id} type="button" onClick={() => linkQuote(q)} className={`h-8 px-3 rounded-lg ${primary} text-[12.5px] font-semibold`}>
+                      Evet, {quoteNo(q)}{x ? <span className="font-normal opacity-80"> · {x.quantity} {x.unit}</span> : null}
+                    </button>); })}
+                  <button type="button" onClick={() => setDismissed(d => new Set([...d, ...ask.qs.map(q => q.id)]))} className={`h-8 px-3 rounded-lg ${ghost} text-[12.5px] font-semibold`}>Hayır</button>
+                </div>
+              </div>
+            )}
+            {linked && (
+              <div className="mt-2 rounded-xl bg-emerald-50/70 px-3 py-2 text-[12.5px] text-emerald-800 flex flex-wrap items-center gap-x-3 gap-y-1">
+                <span className="flex-1 min-w-0">Sipariş <b>{quoteNo(linked)}</b> teklifine bağlandı.</span>
+                <button type="button" onClick={() => pickQuote(linked)} className="font-semibold text-sky-700">Teklifin tüm kalemlerini getir</button>
+                <button type="button" onClick={() => { setQuoteId(null); setDismissed(d => new Set([...d, linked.id])); }} className="font-semibold text-slate-500">Bağı kaldır</button>
+              </div>
+            )}
           </div>
         )}
       </Step>
 
-      {ready && (<>
+      {ready && (<CustItemsCtx.Provider value={custItems}>
       {/* 2) Kalemleri tedarikçilere dağıt: atanmamış kalemler + toplu atama */}
       {(unassigned > 0 || items.length === 0) && (
         <Step title={items.length ? `Tedarikçi seçin (${unassigned} kalem)` : 'Tedarikçi'}
@@ -865,7 +939,7 @@ const OrderForm: React.FC<{
         </div>
         <input value={note} onChange={e => setNote(e.target.value)} placeholder="Not (ör. sevk adresi, şantiye teslim)" className={`${inp} mt-2.5`} />
       </Step>
-      </>)}
+      </CustItemsCtx.Provider>)}
     </Shell>
   );
 };

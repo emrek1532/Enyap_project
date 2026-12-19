@@ -37,9 +37,11 @@ export const MaterialPicker: React.FC<{
   /** Sadece bizim malzemeler (firma listeleri aranmaz) */
   ownOnly?: boolean;
   autoFocus?: boolean;
+  /** Önce gösterilecek yerel öneriler (ör. müşterinin tekliflerindeki ürünler); boş kutuda da açılır */
+  local?: { items: Material[]; label: string; tag: (m: Material) => string };
   onChange: (text: string) => void;
   onPick: (m: Material) => void;
-}> = ({ field, value, required, placeholder, className, focusAfterPick, inputClassName, ownOnly, autoFocus, onChange, onPick }) => {
+}> = ({ field, value, required, placeholder, className, focusAfterPick, inputClassName, ownOnly, autoFocus, local, onChange, onPick }) => {
   const [results, setResults] = useState<Material[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -118,8 +120,14 @@ export const MaterialPicker: React.FC<{
     return () => { cancelled = true; window.clearTimeout(t); };
   }, [value, focused, ownOnly]);
 
-  const suggestions = supplierResults.length ? [...results, ...supplierResults] : results;
-  const firstSupplier = results.length;
+  const loc = local?.items || [];
+  const locKeys = new Set(loc.map(m => m.code || m.name));
+  const own = loc.length ? results.filter(m => !locKeys.has(m.code)) : results;
+  const suggestions = [...loc, ...own, ...supplierResults];
+  const firstOwn = loc.length;
+  const firstSupplier = loc.length + own.length;
+  const headBase = 'block -mx-2.5 -mt-1.5 mb-1.5 px-2.5 py-1 border-b text-[11px] font-black uppercase tracking-wide';
+  const sectionHead = `${headBase} bg-slate-50 border-slate-100 text-slate-500`;
 
   return (
     <div className={className} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}>
@@ -128,9 +136,9 @@ export const MaterialPicker: React.FC<{
       onChange={onChange}
       onPick={onPick}
       suggestions={suggestions}
-      getKey={m => (m.supplier ? `s:${m.supplier}:${m.code}:${m.name}` : m.code)}
+      getKey={m => (m.supplier ? `s:${m.supplier}:${m.code}:${m.name}` : loc.includes(m) ? `l:${m.code}:${m.name}` : m.code)}
       loading={loading}
-      minChars={minChars}
+      minChars={loc.length ? 0 : minChars}
       required={required}
       placeholder={placeholder}
       focusAfterPick={focusAfterPick}
@@ -148,10 +156,13 @@ export const MaterialPicker: React.FC<{
       ) : undefined}
       renderItem={m => {
         const idx = suggestions.indexOf(m);
+        const isLocal = idx < firstOwn;
         return (
           <>
+            {isLocal && idx === 0 && <span className={`${headBase} bg-sky-50 border-sky-100 text-sky-700`}>{local?.label}</span>}
+            {loc.length > 0 && idx === firstOwn && idx < firstSupplier && <span className={sectionHead}>Malzemeler</span>}
             {m.supplier && idx === firstSupplier && (
-              <span className="block -mx-2.5 -mt-1.5 mb-1.5 px-2.5 py-1 bg-slate-50 border-b border-slate-100 text-[11px] font-black uppercase tracking-wide text-slate-500">
+              <span className={sectionHead}>
                 Firma fiyat listeleri
               </span>
             )}
@@ -170,12 +181,13 @@ export const MaterialPicker: React.FC<{
                   {m.code}{m.supplier && m.supplierDiscount ? ` · %${m.supplierDiscount} iskonto` : ''}
                 </span>
               </span>
+              {isLocal ? <span className="shrink-0 text-right text-[11px] font-semibold text-sky-700 whitespace-nowrap">{local?.tag(m)}</span> : (
               <span className={`shrink-0 text-right text-xs font-bold tabular-nums whitespace-nowrap ${m.price > 0 ? 'text-slate-900' : 'text-slate-500'}`}>
                 {m.price > 0 ? `${formatPrice(m.price)} ${CURRENCY_LABEL[m.currency]}` : 'fiyat yok'}
                 {m.supplier && m.price > 0 && m.supplierDiscount ? (
                   <span className="block text-[11px] font-semibold text-slate-500">net {formatPrice(m.price * (1 - m.supplierDiscount / 100))}</span>
                 ) : null}
-              </span>
+              </span>)}
             </span>
           </>
         );
