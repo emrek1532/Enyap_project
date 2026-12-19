@@ -315,6 +315,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [ledgerDraft, setLedgerDraft] = useState<Partial<Collection & Expense> | null>(null);
   const [printableQuote, setPrintableQuote] = useState<Quote | null>(null);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  // Satın Alma'dan açılan teklif: sayfa değişmez, teklif siparişin üstünde açılır; kapatınca sipariş yerinde kalır
+  const [quoteRaised, setQuoteRaised] = useState(false);
+  const openQuoteOverPanel = (id: string) => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } };
   // WhatsApp vb. uygulamadan "Paylaş" ile gelen teklif PDF'i: forma otomatik doldurulur
   const [sharedPdf, setSharedPdf] = useState<File | null>(null);
   const [shareError, setShareError] = useState('');
@@ -1162,7 +1165,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             canEdit={can(profile, 'purchases', 'edit')}
             canDelete={profile.isAdmin}
             onSaved={upsertPo}
-            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
+            onOpenQuote={openQuoteOverPanel}
             openId={openPurchaseId}
             onOpenedId={() => setOpenPurchaseId(null)}
             newRequest={newRequest}
@@ -1184,7 +1187,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             people={poPeople}
             canDelete={profile.isAdmin}
             onSaved={upsertPo}
-            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
+            onOpenQuote={openQuoteOverPanel}
           />
         )}
 
@@ -1438,11 +1441,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           currentRole={currentRole}
           customers={data.customers || []}
           editQuote={editingQuote}
+          raised={quoteRaised}
           quotes={data.quotes}
           initialPdf={sharedPdf}
           onSaveQuote={handleUpdateQuote}
           onPrint={() => printQuote(data.quotes.find(x => x.id === editingQuote.id) || editingQuote)}
-          onClose={() => { setEditingQuote(null); setSharedPdf(null); }}
+          onClose={() => { setEditingQuote(null); setQuoteRaised(false); setSharedPdf(null); }}
         />
       )}
 

@@ -417,7 +417,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/70 z-50 flex flex-col">
+    <div className="fixed inset-0 bg-slate-900/70 z-[56] flex flex-col">
       <style>{PAGE_CSS}</style>
 
       <div className="no-print px-4 py-3 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-center justify-between gap-2 shrink-0">
