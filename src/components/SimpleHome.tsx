@@ -22,7 +22,7 @@ import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from 
 
 type Tab = Exclude<ActiveTab, 'home'>;
 /** Teklifler sayfasını süzülmüş açar: durum (all, aktif, takip, onaylandi, iptal) ve tarih aralığı */
-export type QuoteView = { status: string; from?: string; to?: string };
+export type QuoteView = { status: string; from?: string; to?: string; by?: 'approved' };
 
 const foldKey = (s: string) => s.trim().toLocaleLowerCase('tr').replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c');
 const tl = (v: number) => `${trNum(Math.round(v))} TL`;
@@ -385,7 +385,7 @@ export const SimpleHome: React.FC<{
       {(canQuotes || canMoney) && (
         <div ref={periodCardRef} className="[@media(min-width:768px)_and_(max-height:950px)]:order-1">
         <PeriodCard title={title} isYear={isYear} cur={s.cur} prev={s.prevSame} spark={s.spark} conv={conv}
-          activity={canQuotes ? s.activity : undefined} onOpenRange={(from, to) => openQuotes({ status: 'all', from, to })} today={t}
+          activity={canQuotes ? s.activity : undefined} onOpenRange={(from, to) => openQuotes({ status: 'all', from, to })} onOpenApproved={(from, to) => openQuotes({ status: 'onaylandi', from, to, by: 'approved' })} today={t}
           canQuotes={canQuotes} canMoney={canMoney} canExp={canExp} forecast={isCurrent && !isYear ? forecast : undefined}
           onOpenSales={() => openQuotes({ status: 'onaylandi', from: s.from, to: s.to })}
           onOpenQuotes={() => openQuotes({ status: 'all', from: s.from, to: s.to })}
@@ -591,13 +591,21 @@ const BalancedCols: React.FC<{ fixed: React.ReactNode; hasFixed: boolean; pool: 
 
 type Activity = { from: string; teklif: number; onay: number };
 
+/** Bugün/Bu hafta kutusundaki "N onay": dokununca Teklifler onay tarihine göre süzülü açılır (kutunun geri kalanı teklif tarihine göre) */
+const OnayLink: React.FC<{ n: number; onClick?: () => void }> = ({ n, onClick }) => (
+  <b role={onClick ? 'button' : undefined} tabIndex={onClick ? 0 : undefined}
+    onClick={onClick ? e => { e.stopPropagation(); onClick(); } : undefined}
+    onKeyDown={onClick ? e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onClick(); } } : undefined}
+    className={`${n ? 'text-[#008A4E]' : 'text-slate-500'} ${onClick ? 'underline decoration-dotted underline-offset-2 cursor-pointer' : ''}`}>{n} onay</b>
+);
+
 /** Dönem kartı: büyük satış rakamı + değişim, sağda Bugün / Bu hafta; ortada satış oranı / hedef / ay sonu tahmini; altta verilen teklif / tahsilat / harcama */
 const PeriodCard: React.FC<{
   className?: string; title: string; isYear: boolean; cur: Month; prev: Month; spark: Month[]; conv: number;
   canQuotes: boolean; canMoney: boolean; canExp: boolean; forecast?: { total: number };
-  activity?: { today: Activity; week: Activity }; onOpenRange: (from: string, to: string) => void; today: string;
+  activity?: { today: Activity; week: Activity }; onOpenRange: (from: string, to: string) => void; onOpenApproved?: (from: string, to: string) => void; today: string;
   onOpenSales: () => void; onOpenQuotes: () => void; onOpenCollections: () => void; onOpenExpenses: () => void;
-}> = ({ className = '', title, isYear, cur, prev, conv, canQuotes, canMoney, canExp, forecast, activity, onOpenRange, today, onOpenSales, onOpenQuotes, onOpenCollections, onOpenExpenses }) => {
+}> = ({ className = '', title, isYear, cur, prev, conv, canQuotes, canMoney, canExp, forecast, activity, onOpenRange, onOpenApproved, today, onOpenSales, onOpenQuotes, onOpenCollections, onOpenExpenses }) => {
   const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
   const vs = isYear ? 'geçen yıla göre' : 'geçen aya göre';
   const big = canQuotes
@@ -645,12 +653,12 @@ const PeriodCard: React.FC<{
                   <span className="lg:hidden min-w-0 flex items-baseline gap-x-1 text-[11px] max-[379px]:text-[10.5px] sm:text-xs text-[#5E7491] whitespace-nowrap overflow-hidden">
                     <b className="text-[11px] sm:text-[11px] sm:uppercase sm:tracking-wide text-[#17365D]">{l}</b>
                     <b className="text-[13px] sm:text-lg font-black text-[#0F2D57] tabular-nums leading-none">{a.teklif}</b>
-                    <span className="truncate">teklif · <b className={a.onay ? 'text-[#008A4E]' : 'text-slate-500'}>{a.onay} onay</b></span>
+                    <span className="truncate">teklif · <OnayLink n={a.onay} onClick={onOpenApproved ? () => onOpenApproved(a.from, today) : undefined} /></span>
                   </span>
                   <span className="hidden lg:block min-w-0">
                     <span className="block text-[11px] font-bold uppercase tracking-wide text-[#17365D]">{l}</span>
                     <span className="block text-[28px] font-black text-[#0F2D57] tabular-nums leading-tight">{a.teklif}</span>
-                    <span className="block text-xs text-[#5E7491] truncate">teklif · <b className={a.onay ? 'text-[#008A4E]' : 'text-slate-500'}>{a.onay} onay</b></span>
+                    <span className="block text-xs text-[#5E7491] truncate">teklif · <OnayLink n={a.onay} onClick={onOpenApproved ? () => onOpenApproved(a.from, today) : undefined} /></span>
                   </span>
                 </button>
               ))}

@@ -80,7 +80,8 @@ interface QuoteManagerProps {
   /** Odaklanan teklif ana sayfadan açıldıysa (back: 'home') pencere kapanınca ana sayfaya dön */
   onFocusBack?: () => void;
   /** Açılışta tarih aralığı (ör. ana sayfada "bu ay onaylanan"a dokununca) */
-  initialRange?: { from?: string; to?: string } | null;
+  /** by 'approved': tarih aralığı onay tarihine göre (ana sayfada "N onay"a dokununca) */
+  initialRange?: { from?: string; to?: string; by?: 'approved' } | null;
   /** Filtre değişince süzülen teklifler (sayfa başlığındaki rakamlar için); filtre yoksa null */
   onViewChange?: (v: { quotes: Quote[]; label: string } | null) => void;
 }
@@ -123,6 +124,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const [cityFilter, setCityFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState(initialRange?.from || '');
   const [dateTo, setDateTo] = useState(initialRange?.to || '');
+  /** Tarih süzgeci onay tarihine göre mi (varsayılan: teklif tarihi) */
+  const [byApproved, setByApproved] = useState(initialRange?.by === 'approved');
   const [selectedQuoteRaw, setSelectedQuote] = useState<Quote | null>(null);
   // Açık teklifin güncel hâli (takip tarihi vb. değişince pencere de güncellenir)
   const selectedQuote = selectedQuoteRaw ? (quotes.find(x => x.id === selectedQuoteRaw.id) ? { ...selectedQuoteRaw, ...quotes.find(x => x.id === selectedQuoteRaw.id)! } : selectedQuoteRaw) : null;
@@ -208,13 +211,13 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 ? isExpiring(quote, today)
                 : quote.status === statusFilter);
         const matchesCity = cityFilter === 'all' || quote.city === cityFilter;
-        const day = dayOf(quote.createdAt);
+        const day = byApproved ? dayOf(quote.approvedAt || quote.updatedAt) : dayOf(quote.createdAt);
         const matchesDate = (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
 
         return matchesSearch && matchesStatus && matchesCity && matchesDate;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, today]);
+  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, byApproved, today]);
   const filteredQuotes = useMemo(() => {
     return baseQuotes
       .filter(quote => !payFilter.length || payFilter.includes(payKey(quote.paymentTerm)))
@@ -263,7 +266,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const hasExtraFilters = payFilter.length > 0 || cityFilter !== 'all' || !!dateFrom || !!dateTo || !!searchTerm;
   const resetFilters = () => {
     setSearchTerm(''); setStatusFilter('all');
-    setCityFilter('all'); setDateFrom(''); setDateTo(''); setPayFilter([]); setPage(0);
+    setCityFilter('all'); setDateFrom(''); setDateTo(''); setByApproved(false); setPayFilter([]); setPage(0);
   };
 
   const getStatusBadge = (status: QuoteStatus | 'pasif') => {
@@ -427,6 +430,12 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
             if (activePreset === k) { setDateFrom(''); setDateTo(''); } else { setDateFrom(p[1]); setDateTo(p[2]); }
             setPage(0);
           }} items={datePresets.map(([label]) => ({ key: label, label }))} />
+          {byApproved && (dateFrom || dateTo) && (
+            <button type="button" onClick={() => { setByApproved(false); setPage(0); }}
+              className="mt-2 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border border-[#00B49A]/40 bg-[#E6F7F4] text-[#008F79] text-xs font-bold">
+              Tarih: onay tarihine göre <span aria-hidden className="text-sm leading-none">×</span>
+            </button>
+          )}
         </div>
         {/* Ödeme şekli: birden çok seçilebilir (ör. Peşin + Kredi kartı) */}
         <div className="px-3 sm:px-4 pb-3 sm:pb-4 -mt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
