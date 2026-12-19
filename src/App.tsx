@@ -1316,6 +1316,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             collections={data.collections || []}
             expenses={companyExp}
             customers={data.customers || []}
+            showBalances={can(profile, 'collections') && allowed(profile, 'balances')}
             onOpenQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }}
             onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
           />

@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { BarChart3, FileText, Clock, CheckCircle2, Wallet, Receipt, X, ChevronRight, Loader2, Eye, CalendarDays, Calendar, Download, PieChart, CircleHelp, ShoppingCart, Package, MapPin, Building2, Users, Search, ChevronDown } from 'lucide-react';
 import { Collection, Customer, Expense, Quote } from '../types';
 import { foldName } from '../lib/customerInsights';
+import { estimatedBalance } from '../lib/mikroBalance';
 import { isPassive, isPendingQuote, splitReason } from '../lib/quoteRules';
 import { quoteTry, useRates } from '../lib/rates';
 import { CURRENCY_LABEL, Currency, formatQuoteAmount } from '../lib/money';
@@ -20,6 +21,8 @@ interface ReportsPanelProps {
   customers?: Customer[];
   /** Listedeki teklife dokununca Teklifler'de detayını aç */
   onOpenQuote?: (q: Quote) => void;
+  /** Cari bakiye yetkisi: PDF'e açık alacaklar bölümü eklenir */
+  showBalances?: boolean;
   /** Müşteri performansında firmaya dokununca Müşteriler'de cari kartı */
   onOpenCustomer?: (name: string) => void;
 }
@@ -449,7 +452,7 @@ const KpiCard: React.FC<{ icon: React.ElementType; tone: KpiTone; label: string;
 
 type CustKey = 'name' | 'city' | 'total' | 'totalAmt' | 'approved' | 'approvedAmt' | 'rate' | 'collected';
 
-export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections, expenses, customers, onOpenQuote, onOpenCustomer }) => {
+export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections, expenses, customers, onOpenQuote, onOpenCustomer, showBalances }) => {
   const rates = useRates(quotes);
   const qTry = (q: Quote) => quoteTry(q, rates);
   const [period, setPeriod] = useState<Period>('year');
@@ -695,6 +698,50 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
     if (knownReasons[0]) highlights.push({ tone: 'rose', text: `En sık bekleme nedeni <b>${e(knownReasons[0][0])}</b>: ${knownReasons[0][1].n} teklif, ${tl(knownReasons[0][1].amt)}.` });
     if (colByMethod[0] && colTry > 0) highlights.push({ tone: 'slate', text: `Tahsilatta en çok kullanılan ödeme şekli <b>${e(colByMethod[0].label)}</b> (payı %${share(colByMethod[0].value, colTry)}).` });
 
+    // ---- Yönetim için: geçen yılın aynı dönemi, müşteri yoğunlaşması, çek portföyü, açık alacaklar ----
+    const shiftY = (d: string) => `${Number(d.slice(0, 4)) - 1}${d.slice(4)}`.replace('-02-29', '-02-28');
+    const hasPrev = !from.startsWith('0000') && !to.startsWith('9999');
+    const pFrom = hasPrev ? shiftY(from) : '', pTo = hasPrev ? shiftY(to) : '';
+    const inPrev = (d: string) => hasPrev && d >= pFrom && d <= pTo;
+    const prevQ = quotes.filter(q => inPrev(quoteDay(q)));
+    const sumQ = (l: Quote[]) => l.reduce((a, q) => a + qTry(q), 0);
+    const firmsOf = (l: Quote[]) => new Set(l.map(q => foldName(q.customerName))).size;
+    const trySum = (l: { amount: number; currency?: string }[]) => l.filter(x => (x.currency || 'TRY') === 'TRY').reduce((a, x) => a + (x.amount || 0), 0);
+    const prevAppr = prevQ.filter(isApproved);
+    const prev = {
+      total: prevQ.length, totalAmt: sumQ(prevQ), approved: prevAppr.length, approvedAmt: sumQ(prevAppr),
+      firms: firmsOf(prevQ), approvedFirms: firmsOf(prevAppr),
+      col: trySum(collections.filter(c => inPrev(c.date) && !isIade(c))), exp: trySum(expenses.filter(x => inPrev(x.date))),
+    };
+    const curExp = trySum(pExpenses);
+    const chg = (a: number, b: number) => (b > 0 ? `${a >= b ? '+' : '−'}%${Math.abs(Math.round(((a - b) / b) * 100))}` : '-');
+    const ptsChg = (a: number, b: number) => `${a >= b ? '+' : '−'}${Math.abs(Math.round(a - b))} puan`;
+    const rate = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
+    const yoyOk = hasPrev && prev.total > 0;
+    if (yoyOk) highlights.unshift({ tone: stats.approvedAmt >= prev.approvedAmt ? 'teal' : 'rose',
+      text: `Geçen yılın aynı dönemine göre onaylanan satış <b>${chg(stats.approvedAmt, prev.approvedAmt)}</b> (${tl(prev.approvedAmt)} → ${tl(stats.approvedAmt)}); tahsilat ${chg(colTry, prev.col)}.` });
+    // Müşteri yoğunlaşması: satışın ne kadarı birkaç firmaya bağlı
+    if (firmsByAppr.length >= 10 && stats.approvedAmt > 0) {
+      const top5 = firmsByAppr.slice(0, 5).reduce((a, r) => a + r.approvedAmt, 0), top10 = firmsByAppr.slice(0, 10).reduce((a, r) => a + r.approvedAmt, 0);
+      highlights.push({ tone: share(top5, stats.approvedAmt) >= 50 ? 'amber' : 'slate', text: `Müşteri yoğunlaşması: ilk 5 firma onaylanan satışın <b>%${share(top5, stats.approvedAmt)}</b>, ilk 10 firma %${share(top10, stats.approvedAmt)} payında (${firmsByAppr.length} firma onay verdi).` });
+    }
+    // Çek/senet portföyü: bugün itibarıyla vadesi gelmemiş (dönemden bağımsız)
+    const today = ymd(new Date());
+    const portfolio = collections.filter(c => (c.method === 'Çek' || c.method === 'Senet') && c.dueDate && c.dueDate > today && (c.currency || 'TRY') === 'TRY');
+    const portTotal = portfolio.reduce((a, c) => a + c.amount, 0);
+    const portByMonth = [...portfolio.reduce((m, c) => { const k = c.dueDate!.slice(0, 7); const g = m.get(k) || { n: 0, amt: 0 }; g.n++; g.amt += c.amount; m.set(k, g); return m; }, new Map<string, { n: number; amt: number }>())]
+      .sort((a, b) => a[0].localeCompare(b[0]));
+    const periodChecks = pCollections.filter(c => (c.method === 'Çek' || c.method === 'Senet') && c.dueDate && c.dueDate >= c.date && (c.currency || 'TRY') === 'TRY');
+    const checkW = periodChecks.reduce((a, c) => a + c.amount, 0);
+    const avgTerm = checkW > 0 ? Math.round(periodChecks.reduce((a, c) => a + c.amount * ((new Date(c.dueDate!).getTime() - new Date(c.date).getTime()) / DAY_MS), 0) / checkW) : 0;
+    if (portTotal > 0) highlights.push({ tone: 'navy', text: `Portföyde vadesi gelmemiş <b>${portfolio.length}</b> çek/senet: ${tl(portTotal)}${avgTerm ? `; dönemde alınan çeklerin ortalama vadesi <b>${avgTerm} gün</b>` : ''}.` });
+    // Açık alacaklar: Mikro bakiyesinden sonra girilen tahsilatlar düşülmüş tahmini bakiye
+    const receivables = showBalances ? (customers || []).map(c => ({ c, b: estimatedBalance(c, collections) }))
+      .filter((x): x is { c: Customer; b: NonNullable<ReturnType<typeof estimatedBalance>> } => !!x.b && x.b.estimate > 0.5)
+      .sort((a, b) => b.b.estimate - a.b.estimate) : [];
+    const recTotal = receivables.reduce((a, x) => a + x.b.estimate, 0);
+    if (recTotal > 0) highlights.push({ tone: 'amber', text: `Açık alacak (tahmini cari bakiye) <b>${tl(recTotal)}</b>, ${receivables.length} firma; en büyük 5 firma payı %${share(receivables.slice(0, 5).reduce((a, x) => a + x.b.estimate, 0), recTotal)}.` });
+
     // Öneriler: veriden çıkan, yapılabilir işler (en fazla 6)
     const suggestions: NonNullable<PrintDoc['suggestions']> = [];
     const ageDays = (q: Quote) => Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS);
@@ -864,6 +911,24 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         ] : []),
       ],
       sections: [
+        ...(yoyOk ? [{
+          heading: 'Geçen Yılla Karşılaştırma', note: `Aynı tarih aralığı: ${trD(pFrom)} – ${trD(pTo)} ile ${trD(from)} – ${trD(to)}. Tutarlar TL.`,
+          columns: [{ label: 'Gösterge' }, { label: 'Geçen Yıl', align: 'right' as const }, { label: 'Bu Dönem', align: 'right' as const }, { label: 'Değişim', align: 'right' as const }],
+          rows: [
+            ['Verilen teklif (adet)', String(prev.total), String(stats.total), chg(stats.total, prev.total)],
+            ['Verilen teklif tutarı', tl(prev.totalAmt), tl(stats.totalAmt), chg(stats.totalAmt, prev.totalAmt)],
+            ['Onaylanan teklif (adet)', String(prev.approved), String(stats.approved), chg(stats.approved, prev.approved)],
+            ['Onaylanan tutar', tl(prev.approvedAmt), tl(stats.approvedAmt), chg(stats.approvedAmt, prev.approvedAmt)],
+            ['Satış oranı (tutar)', pct(prev.approvedAmt, prev.totalAmt), pct(stats.approvedAmt, stats.totalAmt), ptsChg(rate(stats.approvedAmt, stats.totalAmt), rate(prev.approvedAmt, prev.totalAmt))],
+            ['Teklif verilen firma', String(prev.firms), String(stats.firms), chg(stats.firms, prev.firms)],
+            ['Onay veren firma', String(prev.approvedFirms), String(stats.approvedFirms), chg(stats.approvedFirms, prev.approvedFirms)],
+            ['Ortalama onaylı teklif', tl(prev.approved ? prev.approvedAmt / prev.approved : 0), tl(stats.approved ? stats.approvedAmt / stats.approved : 0),
+              chg(stats.approved ? stats.approvedAmt / stats.approved : 0, prev.approved ? prev.approvedAmt / prev.approved : 0)],
+            ['Tahsilat (TL)', tl(prev.col), tl(colTry), chg(colTry, prev.col)],
+            ['Saha harcaması (TL)', tl(prev.exp), tl(curExp), chg(curExp, prev.exp)],
+            ['100 TL satışa harcama', prev.approvedAmt ? `${trMoney((prev.exp / prev.approvedAmt) * 100)} TL` : '-', stats.approvedAmt ? `${trMoney((curExp / stats.approvedAmt) * 100)} TL` : '-', ''],
+          ],
+        }] : []),
         {
           heading: 'Aylık Özet', rateCols: [5],
           note: 'Tutarlar TL. Satış oranı = onaylanan tutar ÷ verilen teklif tutarı.',
@@ -899,6 +964,19 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             { label: 'Onay', align: 'right' as const }, { label: 'Onay Tutarı', align: 'right' as const }, { label: '100 TL satışa harcama', align: 'right' as const }],
           rows: effRows.map(x => [x.name, tl(x.amt), String(x.n), String(x.total), String(x.approved), x.appr ? tl(x.appr) : '-', x.appr ? `${trMoney((x.amt / x.appr) * 100)} TL` : 'satış yok']),
           foot: ['Toplam', tl(expTotal), String(expTry.length), '', '', tl(stats.approvedAmt), stats.approvedAmt ? `${trMoney(overallEff * 100)} TL` : '-'],
+        }] : []),
+        ...(receivables.length ? [{
+          heading: 'Açık Alacaklar (Cari Bakiye)', note: 'Mikro bakiyesinden, bakiye tarihinden sonra girilen tahsilatlar düşülerek; bugün itibarıyla en büyük 20 firma (TL).', rank: true, compact: true,
+          columns: [{ label: 'Firma', width: 250, clip: true }, { label: 'Bakiye Tarihi', width: 78, nowrap: true }, { label: 'Mikro Bakiye', align: 'right' as const, width: 112 },
+            { label: 'Sonra Tahsilat', align: 'right' as const, width: 112 }, { label: 'Tahmini Bakiye', align: 'right' as const, width: 120 }],
+          rows: receivables.slice(0, 20).map(x => [x.c.name, trD(x.b.date), tl(x.b.balance), x.b.collectedAfter ? tl(x.b.collectedAfter) : '-', tl(x.b.estimate)]),
+          foot: ['Toplam', `${receivables.length} firma`, '', '', tl(recTotal)],
+        }] : []),
+        ...(portByMonth.length ? [{
+          heading: 'Çek / Senet Portföyü (Vade Ayına Göre)', note: 'Bugün itibarıyla vadesi gelmemiş TL çek ve senetler; beklenen nakit girişi.',
+          columns: [{ label: 'Vade Ayı' }, { label: 'Adet', align: 'right' as const }, { label: 'Tutar (TL)', align: 'right' as const }, { label: 'Pay', align: 'right' as const }],
+          rows: portByMonth.map(([m, g]) => [monthLabel(m), String(g.n), tl(g.amt), pct(g.amt, portTotal)]),
+          foot: ['Toplam', String(portfolio.length), tl(portTotal), ''],
         }] : []),
       ],
     };
