@@ -835,7 +835,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
       title: 'Satış ve Tahsilat Raporu',
       subtitle: 'Teklif, onay, tahsilat ve harcama özeti',
       period: periodLabel,
-      chartsNewPage: true,
+      fillGaps: true,
       fileName: `Enyap_Rapor_${from.startsWith('0000') ? 'tum' : from}_${to.startsWith('9999') ? ymd(new Date()) : to}`,
       summary: [
         { label: 'Verilen Teklif', value: tl(stats.totalAmt), sub: `${stats.total} teklif · ${stats.firms} firma`, tone: 'blue' },
@@ -848,7 +848,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
       highlights,
       suggestions: suggestions.slice(0, 10),
       costTips,
-      // Grafikler tek sayfada toplu; her veri tek yerde: tabloda ayrıntısı olanın grafiği yok (firma, şehir), grafikte tamamı görünenin tablosu yok
+      // Her veri tek yerde: tabloda ayrıntısı olanın grafiği yok (firma, şehir), grafikte tamamı görünenin tablosu yok
       charts: [
         { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); altta o ay verilen tekliflerin satış oranı', months: months.map(monthLabel), series: [
           { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
@@ -869,14 +869,15 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             parts: expByCategory.map((r, i) => ({ label: r.label, value: r.value, color: PALETTE[i % PALETTE.length] })) },
         ] : []),
         ...(productStats.products.length ? [
-          { type: 'bars' as const, half: true, title: 'En Çok Satan Ürünler · Tutar', subtitle: 'Onaylanan teklif kalemleri, ilk 8 (KDV dahil TL)', color: C_APPROVED, rows: productStats.products.slice(0, 8) },
-          { type: 'bars' as const, half: true, title: 'En Çok Satan Ürünler · Miktar', subtitle: 'Onaylanan teklif kalemleri, ilk 8', color: '#173F73',
-            rows: productStats.byQty.slice(0, 8).map(p => { const [unit, ...rest] = (p.sub || '').split(' · '); return { label: p.label, value: p.value, text: `${p.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`, sub: rest.slice(1).join(' · ') }; }) },
+          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Tutar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (KDV dahil TL)', color: C_APPROVED, rows: productStats.products },
+          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Miktar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10', color: '#173F73',
+            rows: productStats.byQty.map(p => { const [unit, ...rest] = (p.sub || '').split(' · '); return { label: p.label, value: p.value, text: `${p.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`, sub: rest.slice(1).join(' · ') }; }) },
         ] : []),
       ],
-      sections: [
+      // Yönetim için en önemli tablo: öne çıkanların hemen ardından
+      leadSections: [
         ...(prev && cur && prev.total > 0 ? [{
-          heading: 'Geçen Yılla Karşılaştırma', breakBefore: true,
+          heading: 'Geçen Yılla Karşılaştırma',
           note: `Yalnız iki yılda da kayıt olan tarihler: ${trD(pFrom)} – ${trD(pTo)} ile ${trD(cmpFrom)} – ${trD(realTo)}. Tutarlar TL.`,
           columns: [{ label: 'Gösterge' }, { label: 'Geçen Yıl', align: 'right' as const }, { label: 'Bu Yıl', align: 'right' as const }, { label: 'Değişim', align: 'right' as const }],
           rows: [
@@ -892,6 +893,8 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             ['Saha harcaması (TL)', tl(prev.exp), tl(cur.exp), chg(cur.exp, prev.exp)],
           ],
         }] : []),
+      ],
+      sections: [
         {
           heading: 'Aylık Özet', rateCols: [5],
           note: 'Tutarlar TL. Satış oranı = onaylanan tutar ÷ verilen teklif tutarı.',

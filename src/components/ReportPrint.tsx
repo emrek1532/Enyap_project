@@ -70,8 +70,8 @@ export interface PrintDoc {
   fileName: string;
   /** Sığmayan bir blok yüzünden sayfa altı boş kalacaksa sonraki bloklardan tamamı sığanlar öne alınır (sıra değişebilir) */
   fillGaps?: boolean;
-  /** Grafikler yeni sayfadan başlar (hepsi bir arada) */
-  chartsNewPage?: boolean;
+  /** Önerilerden sonra, grafiklerden önce basılan önemli tablolar (ör. geçen yılla karşılaştırma) */
+  leadSections?: PrintSection[];
   /** Alttaki "Enyap Isı Teklif & Takip" yazısını gizle (sayfa numarası kalır) */
   hideFooter?: boolean;
 }
@@ -108,14 +108,14 @@ const CSS = `
 .rp-run b{font-size:12px;font-weight:800;color:#173F73}
 .rp-run span{font-size:10px;color:#5E7491;margin-left:8px;font-weight:400}
 .rp-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.rp-kpi{position:relative;border:1px solid #E2EAF3;border-radius:10px;padding:9px 12px 9px;background:#fff;overflow:hidden;min-height:66px;display:flex;gap:6px;align-items:flex-end}
+.rp-kpi{position:relative;border:1px solid var(--b);border-radius:12px;padding:10px 11px 9px 15px;background:var(--bg);overflow:hidden;min-height:74px;display:flex;gap:6px;align-items:flex-end}
 .rp-kpi .tx{flex:1;min-width:0}
 .rp-kpi .sp{flex-shrink:0;width:70px;height:26px;margin-bottom:1px}
 .rp-kpi .sp img{display:block;width:70px;height:26px}
-.rp-kpi:before{content:'';position:absolute;left:0;top:0;right:0;height:3px;background:var(--c);opacity:.55}
-.rp-kpi .k{display:flex;align-items:center;gap:6px;font-size:9px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:#5E7491}
-.rp-kpi .k i{width:7px;height:7px;border-radius:50%;background:var(--c);display:inline-block;opacity:.8}
-.rp-kpi .v{display:block;font-size:16.5px;font-weight:800;margin-top:4px;color:#0B2343;white-space:nowrap;font-variant-numeric:tabular-nums}
+.rp-kpi:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c);opacity:.8}
+.rp-kpi .k{display:flex;align-items:center;gap:6px;font-size:9px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--c)}
+.rp-kpi .k i{width:7px;height:7px;border-radius:50%;background:var(--c);display:inline-block}
+.rp-kpi .v{display:block;font-size:17px;font-weight:800;margin-top:4px;color:#0B2343;white-space:nowrap;font-variant-numeric:tabular-nums}
 .rp-kpi .s{display:block;font-size:9.5px;color:#5E7491;margin-top:2px}
 .rp-hl{border:1px solid #CDE6E0;background:#F3FBF9;border-radius:12px;padding:10px 12px 8px}
 .rp-hl h3{margin:0 0 6px;font-size:12px;font-weight:800;color:#0B2343;display:flex;align-items:center;gap:6px}
@@ -133,15 +133,15 @@ const CSS = `
 .rp-leg span{white-space:nowrap}
 .rp-leg i{display:inline-block;width:9px;height:9px;border-radius:3px;margin-right:4px;vertical-align:-1px}
 .rp-leg b{font-weight:800;color:#0B2343}
-.rp-donut{display:flex;align-items:center;gap:10px}
+.rp-donut{display:flex;align-items:center;gap:12px}
 .rp-donut .lg{flex:1;min-width:0}
-.rp-li{display:flex;align-items:baseline;gap:6px;font-size:9.6px;padding:2.5px 0;border-bottom:1px solid #EEF2F7}
+.rp-li{display:flex;align-items:flex-start;gap:6px;font-size:10px;padding:3px 0;border-bottom:1px solid #EEF2F7}
 .rp-li:last-child{border-bottom:none}
-.rp-li i{width:8px;height:8px;border-radius:2px;flex-shrink:0;align-self:center}
-.rp-li .x{flex:1;min-width:0;display:flex;align-items:baseline;gap:6px}
-.rp-li .x span{flex:1;min-width:0;color:#17365D;line-height:1.25}
-.rp-li .x b{font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0B2343;line-height:1.25}
-.rp-li em{font-style:normal;font-weight:700;color:#5E7491;white-space:nowrap;text-align:right;min-width:26px;font-variant-numeric:tabular-nums}
+.rp-li i{width:9px;height:9px;border-radius:3px;flex-shrink:0;margin-top:2px}
+.rp-li .x{flex:1;min-width:0}
+.rp-li .x span{display:block;color:#17365D;line-height:1.25}
+.rp-li .x b{display:block;font-weight:800;white-space:nowrap;font-variant-numeric:tabular-nums;color:#0B2343;line-height:1.25}
+.rp-li em{font-style:normal;font-weight:700;color:#5E7491;white-space:nowrap;text-align:right;font-variant-numeric:tabular-nums}
 .rp-sg{border:1px solid #F3D9A8;background:#FFFBF2;border-radius:12px;padding:10px 12px 8px}
 .rp-sg h3{margin:0 0 6px;font-size:12px;font-weight:800;color:#0B2343;display:flex;align-items:center;gap:6px}
 .rp-sg h3 i{width:16px;height:16px;border-radius:5px;background:#D97706;display:inline-block}
@@ -250,7 +250,7 @@ function columnsSvg(c: Extract<PrintChart, { type: 'columns' }>, W: number): str
 
 /** Halka grafik */
 function donutSvg(parts: { value: number; color: string }[], center: string, centerSub: string): string {
-  const S = 104, R = 50, r = 33, C = S / 2;
+  const S = 118, R = 56, r = 37, C = S / 2;
   const total = parts.reduce((a, p) => a + p.value, 0) || 1;
   let a0 = -Math.PI / 2, s = '';
   const pt = (rad: number, a: number) => `${(C + rad * Math.cos(a)).toFixed(2)} ${(C + rad * Math.sin(a)).toFixed(2)}`;
@@ -306,7 +306,7 @@ function kpiHtml(k: PrintKpi, i: number): string {
   const sp = o.spark ? sparkSvg(o.spark, t.c) : '';
   // Küçük çizgi resim olarak eklenir (html2canvas konumlanmış SVG'yi atlayabiliyor)
   const spImg = sp ? `<div class="sp"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(sp.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '))}" alt=""/></div>` : '';
-  return `<div class="rp-kpi" style="--c:${t.c}"><div class="tx"><span class="k"><i></i>${esc(o.label)}</span><span class="v">${esc(o.value)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</div>${spImg}</div>`;
+  return `<div class="rp-kpi" style="--c:${t.c};--bg:${t.c}0F;--b:${t.c}38"><div class="tx"><span class="k"><i></i>${esc(o.label)}</span><span class="v">${esc(o.value)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</div>${spImg}</div>`;
 }
 
 type Block = { html: string; table?: { sec: PrintSection }; breakBefore?: boolean };
@@ -363,19 +363,17 @@ function reportBlocks(doc: PrintDoc): Block[] {
   let pair: PrintChart[] = [];
   // Eşi kalmayan yarım grafik tam genişlikte çizilir (yanı boş kalmasın)
   const flushPair = () => { if (pair.length) out.push({ html: `<div class="rp-grid">${pair.map(c => chartHtml(c, pair.length === 1)).join('')}</div>` }); pair = []; };
-  const firstChart = out.length;
+  const tableBlock = (sec: PrintSection): Block => (sec.rows.length
+    ? { html: '', table: { sec }, breakBefore: sec.breakBefore }
+    : { html: `<div class="rp-sh"><h2>${esc(sec.heading)}</h2></div><div class="rp-empty">Bu dönemde kayıt yok.</div>`, breakBefore: sec.breakBefore });
+  (doc.leadSections || []).forEach(sec => out.push(tableBlock(sec)));
   charts.forEach(c => {
     if (isFull(c)) { flushPair(); out.push({ html: `<div class="rp-grid">${chartHtml(c, true)}</div>` }); }
     else { pair.push(c); if (pair.length === 2) flushPair(); }
   });
   flushPair();
-  if (doc.chartsNewPage && out[firstChart]) out[firstChart].breakBefore = true;
-  const tipsHtml = doc.costTips?.length ? `<div class="rp-sg"><h3><i></i>Harcama · Tasarruf Önerileri</h3><ol>${doc.costTips.map((g, i) => `<li><span class="n">${i + 1}</span><span><b>${esc(g.title)}:</b> ${esc(g.text)}</span></li>`).join('')}</ol></div>` : '';
-  doc.sections.forEach(sec => out.push(sec.rows.length
-    ? { html: '', table: { sec }, breakBefore: sec.breakBefore }
-    : { html: `<div class="rp-sh"><h2>${esc(sec.heading)}</h2></div><div class="rp-empty">Bu dönemde kayıt yok.</div>`, breakBefore: sec.breakBefore }));
-  // Harcama önerileri en sonda (tablolardan sonra)
-  if (tipsHtml) out.push({ html: tipsHtml });
+  if (doc.costTips?.length) out.push({ html: `<div class="rp-sg"><h3><i></i>Harcama · Tasarruf Önerileri</h3><ol>${doc.costTips.map((g, i) => `<li><span class="n">${i + 1}</span><span><b>${esc(g.title)}:</b> ${esc(g.text)}</span></li>`).join('')}</ol></div>` });
+  doc.sections.forEach(sec => out.push(tableBlock(sec)));
   return out;
 }
 
@@ -411,7 +409,7 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
     if (!doc.fillGaps) return;
     for (let j = from; j < blocks.length && room - used > 90; j++) {
       const b = blocks[j];
-      if (done[j] || b.breakBefore) continue;
+      if (done[j] || b.breakBefore || b.table) continue;
       const h = heightOf(j);
       if (used + h > room) continue;
       put(b.table ? tableHtml(b.table.sec, b.table.sec.rows, { title: true, foot: true, offset: 0 }) : b.html, h);
@@ -444,7 +442,8 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
     const base = total - rowH.reduce((a, x) => a + x, 0) - footH; // başlık + thead + boşluk
     const thH = measure(tableHtml(sec, [], { title: false, foot: false, offset: 0 }));
     // Tablo tek sayfaya sığıyorsa bölünmez: bu sayfada yer yoksa tamamı yeni sayfaya geçer
-    if (used + total > room && runH + total <= room && page().length > 1) { fillGap(bi + 1); newPage(); }
+    // (boşluk doldurulan raporda sayfanın üçte birinden fazlası boş kalacaksa tablo bölünür)
+    if (used + total > room && runH + total <= room && page().length > 1 && !(doc.fillGaps && room - used > room / 3)) { fillGap(bi + 1); newPage(); }
     let i = 0, first = true;
     while (i < sec.rows.length) {
       const fixed = first ? base : thH;
