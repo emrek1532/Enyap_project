@@ -825,6 +825,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
       title: 'Satış ve Tahsilat Raporu',
       subtitle: 'Teklif, onay, tahsilat ve harcama özeti',
       period: periodLabel,
+      fillGaps: true,
       fileName: `Enyap_Rapor_${from.startsWith('0000') ? 'tum' : from}_${to.startsWith('9999') ? ymd(new Date()) : to}`,
       summary: [
         { label: 'Verilen Teklif', value: tl(stats.totalAmt), sub: `${stats.total} teklif · ${stats.firms} firma`, tone: 'blue', spark: monthly.map(([, v]) => v.quoteAmt) },
@@ -837,10 +838,12 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
       highlights,
       suggestions: suggestions.slice(0, 10),
       costTips,
+      // Her veri tek yerde: tabloda ayrıntısı olanın grafiği yok (firma, şehir, bölge), grafikte tamamı görünenin tablosu yok
       charts: [
-        { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); altta o ay verilen tekliflerin satış oranı', months: months.map(monthLabel), series: [
+        { type: 'columns', wide: true, title: 'Aylık Teklif, Onay ve Tahsilat', subtitle: 'Tutarlar TL (KDV dahil); altta o ay verilen tekliflerin satış oranı', months: months.map(monthLabel), series: [
           { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
           { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
+          { label: 'Tahsilat', color: '#173F73', values: monthly.map(([, v]) => v.col) },
         ], rates: { label: 'Satış oranı', values: monthly.map(([, v]) => (v.quoteAmt > 0 ? (v.apprAmt / v.quoteAmt) * 100 : null)) } },
         { type: 'share', title: 'Teklif Durumu', subtitle: 'Verilen teklif tutarının dağılımı', center: pct(stats.approvedAmt, stats.totalAmt), centerSub: 'satış oranı', parts: [
           { label: `Onaylanan (${stats.approved})`, value: stats.approvedAmt, color: C_APPROVED },
@@ -848,28 +851,16 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           { label: `Pasif (${stats.passive})`, value: stats.passiveAmt, color: '#90BBD8' },
           { label: `İptal (${stats.cancelled})`, value: stats.cancelledAmt, color: '#E11D48' },
         ] },
-        { type: 'share', title: 'Neden Bekliyor?', subtitle: 'Bekleyen ve pasif tekliflerin nedenleri', center: String(stats.pending + stats.passive), centerSub: 'teklif',
+        { type: 'share', title: 'Neden Bekliyor?', subtitle: 'Bekleyen ve pasif tekliflerin nedenleri (adet, tutar, pay)', center: String(stats.pending + stats.passive), centerSub: 'teklif',
           parts: stats.waiting.map(([k, g], i) => ({ label: `${k} (${g.n})`, value: g.amt, color: k === 'Neden girilmemiş' ? '#B8C7D9' : PALETTE[i % PALETTE.length] })) },
-        { type: 'bars', half: true, title: 'Şehirlere Göre Onaylanan', subtitle: 'Onaylanan tutar · teklif adedi · satış oranı', color: C_APPROVED,
-          rows: cities.slice(0, 7).map(([name, g]) => ({ label: name, value: g.approvedAmt, sub: `${g.total} teklif · ${pct(g.approvedAmt, g.totalAmt)}` })) },
         { type: 'share', title: 'Tahsilat · Ödeme Şekli', subtitle: 'Dönemde yapılan tahsilatlar (TL)', center: String(pCollections.length), centerSub: 'tahsilat',
           parts: colByMethod.map((r, i) => ({ label: `${r.label} (${r.count})`, value: r.value, color: PALETTE[i % PALETTE.length] })) },
-        { type: 'columns', wide: true, title: 'Aylık Onay ve Tahsilat', subtitle: 'Onaylanan iş ile gelen paranın karşılaştırması (TL)', months: months.map(monthLabel), series: [
-          { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
-          { label: 'Tahsilat', color: '#173F73', values: monthly.map(([, v]) => v.col) },
-        ] },
-        { type: 'bars', title: 'En Çok Onay Alan Firmalar', subtitle: 'İlk 10 firma · onay adedi · satış oranı', color: C_QUOTE,
-          rows: firmsByAppr.slice(0, 10).map(r => ({ label: r.name, value: r.approvedAmt, sub: `${r.approved} onay · ${pct(r.approvedAmt, r.totalAmt)}` })) },
-        ...(productStats.products.length ? [
-          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Tutar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (KDV dahil TL)', color: C_APPROVED, rows: productStats.products },
-          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Adet bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (miktar)', color: '#173F73',
-            rows: productStats.byQty.map(p => { const [unit, ...rest] = (p.sub || '').split(' · '); return { label: p.label, value: p.value, text: `${p.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`, sub: rest.join(' · ') }; }) },
-        ] : []),
         ...(expTotal > 0 ? [
           { type: 'share' as const, title: 'Harcama · Kategori', subtitle: 'Dönemde yapılan saha harcamaları (TL)', center: String(pExpenses.length), centerSub: 'harcama',
             parts: expByCategory.map((r, i) => ({ label: r.label, value: r.value, color: PALETTE[i % PALETTE.length] })) },
-          { type: 'bars' as const, half: true, title: 'Harcama · Bölge', subtitle: 'Bölgeye yapılan harcama · aynı şehirden onay', color: '#E11D48',
-            rows: effRows.slice(0, 6).map(x => ({ label: x.name, value: x.amt, sub: `${x.approved} onay` })) },
+        ] : []),
+        ...(productStats.products.length ? [
+          { type: 'bars' as const, title: 'En Çok Satan Ürünler', subtitle: 'Onaylanan tekliflerin kalemlerinden, tutara göre ilk 10 (KDV dahil TL) · miktar · teklif', color: C_APPROVED, rows: productStats.products },
         ] : []),
       ],
       sections: [
@@ -902,11 +893,6 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
             String(Math.max(0, Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS))), splitReason(q.lostReason).reason || '-', tl(qTry(q))]),
           foot: ['Toplam', `${stats.pending} bekleyen`, '', '', '', '', tl(stats.pendingAmt)],
         },
-        {
-          heading: 'Bekleme Nedenleri', note: 'Bekleyen ve pasif teklifler.',
-          columns: [{ label: 'Neden' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
-          rows: stats.waiting.map(([k, g]) => [k, String(g.n), tl(g.amt), pct(g.amt, stats.pendingAmt + stats.passiveAmt)]),
-        },
         ...(effRows.length ? [{
           heading: 'Harcama Verimi (Bölgeye Göre)', note: 'Bölgeye yapılan saha harcaması ile o şehirden gelen onaylar.',
           columns: [{ label: 'Bölge' }, { label: 'Harcama', align: 'right' as const }, { label: 'Kayıt', align: 'right' as const }, { label: 'Teklif', align: 'right' as const },
@@ -914,18 +900,6 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           rows: effRows.map(x => [x.name, tl(x.amt), String(x.n), String(x.total), String(x.approved), x.appr ? tl(x.appr) : '-', x.appr ? `${trMoney((x.amt / x.appr) * 100)} TL` : 'satış yok']),
           foot: ['Toplam', tl(expTotal), String(expTry.length), '', '', tl(stats.approvedAmt), stats.approvedAmt ? `${trMoney(overallEff * 100)} TL` : '-'],
         }] : []),
-        {
-          heading: 'Tahsilatlar (Ödeme Şekline Göre)', note: 'Seçilen dönemde yapılan tahsilatlar.',
-          columns: [{ label: 'Ödeme Şekli' }, { label: 'Adet', align: 'right' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
-          rows: colByMethod.map(r => [r.label, String(r.count), tl(r.value), pct(r.value, colTry)]),
-          foot: ['Toplam', String(colByMethod.reduce((a, r) => a + r.count, 0)), tl(colByMethod.reduce((a, r) => a + r.value, 0)), ''],
-        },
-        {
-          heading: 'Harcamalar (Kategoriye Göre)',
-          columns: [{ label: 'Kategori' }, { label: 'Tutar (TL)', align: 'right' }, { label: 'Pay', align: 'right' }],
-          rows: expByCategory.map(r => [r.label, tl(r.value), pct(r.value, expByCategory.reduce((a, x) => a + x.value, 0))]),
-          foot: ['Toplam', tl(expByCategory.reduce((a, x) => a + x.value, 0)), ''],
-        },
       ],
     };
   };
