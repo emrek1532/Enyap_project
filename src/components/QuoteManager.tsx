@@ -2,12 +2,11 @@ import { trMoney } from '../lib/num';
 import { createPortal } from 'react-dom';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Printer, Share2, Trash2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, LayoutList, Columns3, Phone, BellRing, Bookmark, X, MapPin, PackageCheck, Loader2 } from 'lucide-react';
+import { Printer, Share2, Trash2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, Phone, BellRing, Bookmark, X, MapPin, PackageCheck, Loader2 } from 'lucide-react';
 import { listCard, ctrl, rowCls, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
 import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
-import { QuoteBoard, BoardCol } from './QuoteBoard';
 import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
 import { SwipeRow } from './SwipeRow';
 import { quoteNo, isPassive, viewStatus, ACTIVE_REASONS } from '../lib/quoteRules';
@@ -20,6 +19,7 @@ import { usePriceChanges } from '../lib/priceWatch';
 import { textMatcher } from '../lib/materials';
 import { PENDING_REASONS, splitReason, isOrderWaiting } from '../lib/quoteRules';
 import { DateInput } from './DateInput';
+import { PAYMENT_TERMS } from '../lib/constants';
 
 const LIST_PAGE = 25;
 
@@ -38,12 +38,16 @@ const addedKey = (q: Quote) => {
   return imp ? Number(imp) : 0;
 };
 const SORT_KEY = 'enyap-quote-sort';
-const VIEW_KEY = 'enyap-quote-view';
 const SAVED_KEY = 'enyap-quote-saved-filters';
 /** Kayıtlı filtre: sık kullanılan arama/durum/şehir/tarih birleşimi (bu cihazda saklanır) */
-interface SavedFilter { name: string; status: string; city: string; from: string; to: string; search: string; preset?: string | null }
+interface SavedFilter { name: string; status: string; city: string; from: string; to: string; search: string; preset?: string | null; pay?: string[] }
 const readJson = <T,>(k: string, d: T): T => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v ?? d; } catch { return d; } };
 const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
+/** Ödeme şekli anahtarı ve etiketi (boşsa 'none' = belirtilmemiş) */
+const payKey = (t?: string) => (t || '').trim().toLocaleUpperCase('tr') || 'none';
+const payLabel = (k: string) => (k === 'none' ? 'Belirtilmemiş' : k.toLocaleLowerCase('tr').replace(/(^|\s)\S/g, m => m.toLocaleUpperCase('tr')));
+/** Onay günü (yalnız onaylı teklifte; eski kayıtlarda onay zamanı yoksa boş) */
+const approvedDay = (q: Quote) => (q.status === 'onaylandi' && q.approvedAt ? new Date(q.approvedAt).toLocaleDateString('tr-TR') : '');
 /** Durum sırası: Beklemede → Onaylandı → İptal */
 const STATUS_RANK: Record<string, number> = { gonderildi: 0, onaylandi: 1, iptal: 2 };
 
@@ -122,8 +126,9 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const [selectedQuoteRaw, setSelectedQuote] = useState<Quote | null>(null);
   // Açık teklifin güncel hâli (takip tarihi vb. değişince pencere de güncellenir)
   const selectedQuote = selectedQuoteRaw ? (quotes.find(x => x.id === selectedQuoteRaw.id) ? { ...selectedQuoteRaw, ...quotes.find(x => x.id === selectedQuoteRaw.id)! } : selectedQuoteRaw) : null;
-  const [view, setViewState] = useState<'list' | 'board'>(() => (readJson<string>(VIEW_KEY, 'list') === 'board' ? 'board' : 'list'));
-  const setView = (v: 'list' | 'board') => { setViewState(v); writeJson(VIEW_KEY, v); };
+  /** Ödeme şekli süzgeci (birden çok seçilebilir; 'none' = belirtilmemiş) */
+  const [payFilter, setPayFilter] = useState<string[]>([]);
+  const togglePay = (k: string) => { setPayFilter(v => (v.includes(k) ? v.filter(x => x !== k) : [...v, k])); setPage(0); };
   const [saved, setSavedState] = useState<SavedFilter[]>(() => { const v = readJson<SavedFilter[]>(SAVED_KEY, []); return Array.isArray(v) ? v : []; });
   const setSaved = (v: SavedFilter[]) => { setSavedState(v); writeJson(SAVED_KEY, v); };
   const today = localDay();
@@ -205,7 +210,9 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         const day = dayOf(quote.createdAt);
         const matchesDate = (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
 
-        return matchesSearch && matchesStatus && matchesCity && matchesDate;
+        const matchesPay = !payFilter.length || payFilter.includes(payKey(quote.paymentTerm));
+
+        return matchesSearch && matchesStatus && matchesCity && matchesDate && matchesPay;
       })
       .sort((a, b) => {
         let r = 0;
@@ -221,12 +228,13 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         return (sort.dir === 'asc' ? r : -r) || (b.createdAt || '').localeCompare(a.createdAt || '');
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, sort, netTry, today]);
+  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, payFilter, sort, netTry, today]);
 
   const cities = useMemo(
     () => [...new Set(quotes.map((q) => q.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')),
     [quotes]
   );
+  const payCounts = useMemo(() => { const m = new Map<string, number>(); quotes.forEach(q => { const k = payKey(q.paymentTerm); m.set(k, (m.get(k) || 0) + 1); }); return m; }, [quotes]);
   const followUpCount = useMemo(() => quotes.filter(q => followDue(q)).length, [quotes]);
   const orderCount = useMemo(() => quotes.filter(isOrderWaiting).length, [quotes]);
   const [processing, setProcessing] = useState<string | null>(null);
@@ -248,10 +256,10 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
       ['Bu yıl', iso(new Date(d.getFullYear(), 0, 1)), iso(d)],
     ];
   }, []);
-  const hasExtraFilters = cityFilter !== 'all' || !!dateFrom || !!dateTo || !!searchTerm;
+  const hasExtraFilters = payFilter.length > 0 || cityFilter !== 'all' || !!dateFrom || !!dateTo || !!searchTerm;
   const resetFilters = () => {
     setSearchTerm(''); setStatusFilter('all');
-    setCityFilter('all'); setDateFrom(''); setDateTo(''); setPage(0);
+    setCityFilter('all'); setDateFrom(''); setDateTo(''); setPayFilter([]); setPage(0);
   };
 
   const getStatusBadge = (status: QuoteStatus | 'pasif') => {
@@ -279,32 +287,17 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   };
   const activePreset = datePresets.find(([, f, t]) => f === dateFrom && t === dateTo)?.[0] ?? null;
   const filteredSum = filteredQuotes.reduce((t, q) => t + (netTry.get(q.id) || 0), 0);
-  const filtering = !!(searchTerm.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
+  const filtering = !!(payFilter.length || searchTerm.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
 
   // Sayfa başlığındaki rakamlar filtreyi izlesin (tarih ön ayarının adı ya da aralık; yalnız durum/şehir/aramada "Süzülen")
   const viewCb = useRef(onViewChange);
   viewCb.current = onViewChange;
-  const viewFiltering = !!(deferredSearch.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
+  const viewFiltering = !!(payFilter.length || deferredSearch.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
   const trDay = (v: string) => v.split('-').reverse().slice(0, 2).join('.');
   const viewLabel = activePreset ?? (dateFrom || dateTo ? `${dateFrom ? trDay(dateFrom) : '…'}–${dateTo ? trDay(dateTo) : '…'}` : 'Süzülen');
   useEffect(() => { viewCb.current?.(viewFiltering ? { quotes: filteredQuotes, label: viewLabel } : null); }, [filteredQuotes, viewFiltering, viewLabel]);
   useEffect(() => () => viewCb.current?.(null), []);
 
-  // Pano: kart başka sütuna bırakılınca durum ve takip tarihi birlikte değişir
-  const moveQuote = (q: Quote, to: BoardCol) => {
-    if (readOnly) return;
-    if (to === 'onaylandi' || to === 'iptal') {
-      if (to === 'iptal' && !confirm(`${quoteNo(q)} · ${q.customerName} iptal olarak işaretlensin mi? (İptal = sipariş olup sonradan iptal)`)) return;
-      onUpdateQuoteStatus(q.id, to);
-      return;
-    }
-    // Pasif için neden seçilmeli: teklif açılır, "Neden bekliyor?"dan seçilir
-    if (to === 'pasif') { setSelectedQuote(q); return; }
-    const followUpAt = to === 'takip' ? (q.followUpAt || plusDays(1)) : undefined;
-    // Pasiften geri alınınca neden kaldırılır (yeniden karar bekler)
-    if (onPatchQuote) onPatchQuote(q.id, { status: 'gonderildi', followUpAt, ...(isPassive(q) ? { lostReason: undefined } : {}) });
-    else if (q.status !== 'gonderildi') onUpdateQuoteStatus(q.id, 'gonderildi');
-  };
   const setFollow = (q: Quote, day: string | undefined) => onPatchQuote?.(q.id, { followUpAt: day });
 
   // Takip / geçerlilik rozetleri (liste ve kartlarda)
@@ -331,18 +324,19 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
 
   // Kayıtlı filtreler
   const saveCurrent = () => {
-    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Bugün aranacak', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', searchTerm.trim()].filter(Boolean).join(' · ');
+    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Bugün aranacak', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', payFilter.map(payLabel).join('+'), searchTerm.trim()].filter(Boolean).join(' · ');
     const name = prompt('Bu filtreye bir ad verin', def || 'Filtrem')?.trim();
     if (!name) return;
-    setSaved([...saved.filter(f => f.name !== name), { name, status: statusFilter, city: cityFilter, from: dateFrom, to: dateTo, search: searchTerm, preset: activePreset }].slice(-8));
+    setSaved([...saved.filter(f => f.name !== name), { name, status: statusFilter, city: cityFilter, from: dateFrom, to: dateTo, search: searchTerm, preset: activePreset, pay: payFilter }].slice(-8));
   };
   const applySaved = (f: SavedFilter) => {
-    setStatusFilter(f.status || 'all'); setCityFilter(f.city || 'all'); setSearchTerm(f.search || '');
+    setStatusFilter(f.status || 'all'); setCityFilter(f.city || 'all'); setSearchTerm(f.search || ''); setPayFilter(f.pay || []);
     // "Bu ay" gibi ön ayarlar bugüne göre yeniden hesaplanır
     const p = f.preset ? datePresets.find(x => x[0] === f.preset) : undefined;
     setDateFrom(p ? p[1] : f.from || ''); setDateTo(p ? p[2] : f.to || ''); setPage(0);
   };
   const savedActive = (f: SavedFilter) => f.status === statusFilter && f.city === cityFilter && (f.search || '') === searchTerm
+    && [...(f.pay || [])].sort().join() === [...payFilter].sort().join()
     && (f.preset ? f.preset === activePreset : (f.from || '') === dateFrom && (f.to || '') === dateTo);
 
   const moreMenu = (quote: Quote) => menuFor === quote.id && createPortal(
@@ -374,7 +368,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
       )}
       <div className={listCard}>
         {/* Filtreler */}
-        <FilterBar className="p-3 sm:p-4 flex flex-col xl:flex-row gap-2" active={(statusFilter !== 'all' ? 1 : 0) + (cityFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
+        <FilterBar className="p-3 sm:p-4 flex flex-col xl:flex-row gap-2" active={(payFilter.length ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (cityFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
           search={<><SearchBox value={searchTerm} onChange={v => { setSearchTerm(v); setPage(0); }} placeholder="Müşteri adı veya teklif no..." className="flex-1" /></>}
           action={canNew && <NewButton label="Yeni Teklif" onClick={onOpenNewQuote} />}>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap xl:flex-nowrap gap-2">
@@ -402,14 +396,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               title="Sırala" className={`${ctrl} col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 font-bold ${showMore ? 'border-[#006DBB] bg-[#EAF5FC] text-[#006DBB] font-bold' : ''}`}>
               <Filter className="w-4 h-4" /> <span className="xl:max-[1439px]:hidden">Sırala</span>
             </button>
-            <div className="col-span-2 sm:col-span-1 flex h-10 p-1 rounded-xl bg-slate-100" role="tablist" aria-label="Görünüm">
-              {([['list', 'Liste', LayoutList], ['board', 'Pano', Columns3]] as const).map(([k, label, Icon]) => (
-                <button key={k} type="button" role="tab" aria-selected={view === k} onClick={() => setView(k)} title={label}
-                  className={`flex-1 px-3 inline-flex items-center justify-center gap-1.5 rounded-lg text-xs font-bold ${view === k ? 'bg-[#006DBB] text-white shadow-sm' : 'text-[#173F73]/70 hover:text-[#173F73]'}`}>
-                  <Icon className="w-4 h-4" /><span className="xl:max-[1439px]:hidden">{label}</span>
-                </button>
-              ))}
-            </div>
           </div>
         </FilterBar>
         {showMore && (
@@ -437,6 +423,21 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
             if (activePreset === k) { setDateFrom(''); setDateTo(''); } else { setDateFrom(p[1]); setDateTo(p[2]); }
             setPage(0);
           }} items={datePresets.map(([label]) => ({ key: label, label }))} />
+        </div>
+        {/* Ödeme şekli: birden çok seçilebilir (ör. Peşin + Kredi kartı) */}
+        <div className="px-3 sm:px-4 pb-3 sm:pb-4 -mt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <span className="shrink-0 text-xs font-bold text-slate-500 mr-0.5">Ödeme:</span>
+          {[...PAYMENT_TERMS, 'none'].map(k => {
+            const on = payFilter.includes(k);
+            return (
+              <button key={k} type="button" onClick={() => togglePay(k)} aria-pressed={on}
+                className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-bold whitespace-nowrap ${on ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-[#006DBB]/40'}`}>
+                {on && <Check className="w-3.5 h-3.5" />}{payLabel(k)}
+                <span className={`tabular-nums font-semibold ${on ? 'text-sky-100' : 'text-slate-400'}`}>{payCounts.get(k) || 0}</span>
+              </button>
+            );
+          })}
+          {payFilter.length > 0 && <button type="button" onClick={() => { setPayFilter([]); setPage(0); }} className="shrink-0 px-2 py-1.5 text-xs font-bold text-brand-600 hover:underline whitespace-nowrap">Temizle</button>}
         </div>
         {/* Kayıtlı filtreler: tek dokunuşla uygula */}
         {(saved.length > 0 || filtering) && (
@@ -470,11 +471,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           </div>
         )}
 
-        {view === 'board' && (
-          <QuoteBoard quotes={filteredQuotes} netTry={netTry} readOnly={readOnly} onOpen={setSelectedQuote} onMove={moveQuote} />
-        )}
-
-        {view === 'list' && (<>
         {/* Telefon: kartlar (sola kaydırınca hızlı işlem) */}
         <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-slate-100">
           {pageRows.length === 0 && <p className="py-8 text-center text-sm text-slate-500">Arama kriterine uygun teklif bulunamadı.</p>}
@@ -486,11 +482,12 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 <div className="min-w-0 flex-1">
                   <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}</button>
                   <button onClick={() => setCustomerView(quote.customerName)} title={quote.customerName} className="block w-full truncate font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5">{quote.customerName}</button>
-                  <div className="text-[11px] text-slate-500 truncate">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}</div>
+                  <div className="text-[11px] text-slate-500 truncate">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}{approvedDay(quote) && <span className="text-[#008F79] font-semibold"> · Onay {approvedDay(quote)}</span>}</div>
                 </div>
                 <button onClick={() => setSelectedQuote(quote)} className="text-right shrink-0">
                   <div className="text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatTl(netTry.get(quote.id) || 0)}</div>
                   <div className="text-[11px] text-slate-500">KDV dahil</div>
+                  {quote.paymentTerm && <div className="text-[11px] font-bold text-[#173F73]">{payLabel(quote.paymentTerm)}</div>}
                 </button>
               </div>
               <div className="flex items-center justify-between gap-2">
@@ -522,7 +519,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 <SortHeader label="Müşteri & Şehir" active={sort.key === 'customer'} dir={sort.dir} onClick={() => sortBy('customer', 'asc')} />
                 <SortHeader label="Durum" active={sort.key === 'status'} dir={sort.dir} onClick={() => sortBy('status', 'asc')} />
                 <SortHeader className="hidden xl:table-cell" label="Tarih" active={sort.key === 'date'} dir={sort.dir} onClick={() => sortBy('date', 'desc')} />
-                <SortHeader label="Tutar (KDV Dahil)" align="right" active={sort.key === 'amount'} dir={sort.dir} onClick={() => sortBy('amount', 'desc')} />
+                <SortHeader label="Tutar · Ödeme" align="right" active={sort.key === 'amount'} dir={sort.dir} onClick={() => sortBy('amount', 'desc')} />
                 <th className="py-3 px-3 text-center">İşlemler</th>
               </tr>
             </thead>
@@ -543,12 +540,16 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                   </td>
                   <td className="py-3 px-3">
                     <StatusPill status={viewStatus(quote)} />
+                    {approvedDay(quote) && <span className="mt-1 block text-[11px] font-semibold text-[#008F79] tabular-nums whitespace-nowrap" title={quote.approvedBy ? `Onaylayan: ${quote.approvedBy}` : undefined}>Onay: {approvedDay(quote)}</span>}
                     {priceChanges.has(quote.id) && <span className="mt-1 block w-fit">{priceBadge(quote.id)}</span>}
                     {quote.status === 'gonderildi' && quote.lostReason && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
                     {isPendingQuote(quote) && <span className="mt-1 flex flex-wrap gap-1">{extraBadges(quote)}</span>}
                   </td>
                   <td className="hidden xl:table-cell py-3 px-3 text-slate-600 whitespace-nowrap tabular-nums"><span className="inline-flex items-center gap-1.5"><CalendarDays className="w-4 h-4 text-slate-400" />{new Date(quote.createdAt).toLocaleDateString('tr-TR')}</span></td>
-                  <td className="py-3 px-3 text-right font-black text-[#17365D] tabular-nums whitespace-nowrap">{formatTl(netTry.get(quote.id) || 0)}</td>
+                  <td className="py-3 px-3 text-right whitespace-nowrap">
+                    <div className="font-black text-[#17365D] tabular-nums">{formatTl(netTry.get(quote.id) || 0)}</div>
+                    {quote.paymentTerm && <span className="mt-1 inline-block text-[11px] px-2 py-0.5 rounded-full font-bold border bg-slate-50 text-[#173F73] border-slate-200">{payLabel(quote.paymentTerm)}</span>}
+                  </td>
                   <td className="py-3 px-3">
                     <div className="relative flex items-center justify-center gap-1">
                       <IconBtn title="Detay" onClick={() => setSelectedQuote(quote)}><Eye className="w-4 h-4" /></IconBtn>
@@ -564,7 +565,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         </div></WideOnly>
         <Pager page={page} total={filteredQuotes.length} size={LIST_PAGE} onPage={p => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
           label={<>Toplam {filteredQuotes.length.toLocaleString('tr-TR')} teklif</>} />
-        </>)}
       </div>
 
       {/* Müşteri kartı: verilen tüm teklifler */}
