@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { AlarmClock, CheckCircle2, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { useRates } from '../lib/rates';
 import type { Customer, Quote } from '../types';
@@ -382,7 +383,7 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
     </div>
     <div className="p-4 space-y-3.5 text-sm overflow-y-auto flex-1">{children}</div>
   </div>
-) : (
+) : createPortal(( /* body'ye: yan paneldeki detaydan açılan pencere panelin içine hapsolmasın */
   <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
     <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="px-4 sm:px-6 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0 border-b border-[#EEF2F7]">
@@ -397,7 +398,7 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
       {footer && <div className="px-4 sm:px-6 py-3 border-t border-[#EEF2F7] bg-white pb-safe shrink-0">{footer}</div>}
     </div>
   </div>
-));
+), document.body));
 
 const lbl = 'block text-[12.5px] font-medium text-slate-500 mb-1.5';
 const inp = 'w-full h-10 px-3 rounded-xl border border-[#E3E9F1] text-sm bg-white placeholder:text-slate-400 focus:outline-none focus:ring-2 focus:ring-sky-100 focus:border-sky-300';
