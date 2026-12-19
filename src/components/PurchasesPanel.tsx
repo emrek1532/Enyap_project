@@ -377,8 +377,8 @@ const SimpleList: React.FC<{ items: PurchaseOrder[]; empty: string; onOpen: (id:
 /* ---------- pencere kabuğu ---------- */
 
 type DetailNav = { pos: string; prev?: () => void; next?: () => void };
-const NavArrows: React.FC<{ nav?: DetailNav }> = ({ nav }) => !nav ? null : (
-  <div className="flex items-center gap-1 shrink-0">
+const NavArrows: React.FC<{ nav?: DetailNav; className?: string }> = ({ nav, className = '' }) => !nav ? null : (
+  <div className={`items-center gap-1 shrink-0 ${className}`}>
     <button type="button" onClick={nav.prev} disabled={!nav.prev} aria-label="Önceki sipariş" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ChevronLeft className="w-4 h-4" /></button>
     <span className="text-[11.5px] text-slate-500 tabular-nums">{nav.pos}</span>
     <button type="button" onClick={nav.next} disabled={!nav.next} aria-label="Sonraki sipariş" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ChevronRight className="w-4 h-4" /></button>
@@ -389,12 +389,14 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
   <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
     <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="px-4 sm:px-6 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0 border-b border-[#EEF2F7]">
-        <span className="w-9 h-9 rounded-xl bg-sky-50 text-sky-600 flex items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
+        <span className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-50 text-sky-600 items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0 flex-1">
           <h3 className="font-semibold text-[17px] text-slate-800 break-words leading-snug">{title}</h3>
           {sub && <p className="text-[12.5px] text-slate-500 break-words leading-snug">{sub}</p>}
+          {/* Telefonda oklar başlığın altında (yanda adı daraltıyordu) */}
+          <NavArrows nav={nav} className="flex sm:hidden -ml-2 mt-0.5" />
         </div>
-        <NavArrows nav={nav} />
+        <NavArrows nav={nav} className="hidden sm:flex" />
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>
       </div>
       <div className="p-4 sm:p-6 space-y-5 text-sm overflow-y-auto flex-1">{children}</div>
