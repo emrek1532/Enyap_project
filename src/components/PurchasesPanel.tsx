@@ -1313,7 +1313,7 @@ const OrderDetail: React.FC<{
       {/* Kısa bilgi: teklif, kişiler, sevk, tedarikçiyi ara/WhatsApp, not */}
       <div className="rounded-2xl bg-[#F7FAFD] px-3 py-2.5 space-y-1.5 text-[12.5px] text-slate-600">
         <div className="flex flex-wrap gap-x-4 gap-y-1 items-center">
-          {quote && <span>Teklif <button type="button" onClick={() => { onClose(); onOpenQuote?.(quote.id); }} className="font-semibold text-sky-700 underline">{quoteNo(quote)}</button></span>}
+          {quote && <span>Teklif <button type="button" onClick={() => onOpenQuote?.(quote.id)} className="font-semibold text-sky-700 underline">{quoteNo(quote)}</button></span>}
           <span>Veren <b className="font-semibold text-slate-800">{names.get(o.orderedBy || '') || '—'}</b></span>
           <span>Takip <b className="font-semibold text-slate-800">{names.get(o.assignedTo || '') || '—'}</b></span>
           <span>{o.shipDirect ? 'Fabrikadan direkt' : 'Depomuza gelecek'}</span>
@@ -1718,7 +1718,7 @@ export const PoSuppliersPanel: React.FC<{
       {order && inPlace && (
         <OrderDetail o={order} orders={orders} onOpenOrder={setOrderId} quotes={quotes!} people={people} names={names} meId={meId!} canEdit={canEdit} canDelete={!!canDelete}
           suppliers={cards || []} onSupplierSaved={s => setCards(l => [s, ...(l || []).filter(x => x.id !== s.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')))} rates={rates}
-          onSaved={onSaved!} onOpenQuote={onOpenQuote ? id => { setEdit(null); onOpenQuote(id); } : undefined} onClose={() => setOrderId(null)} />
+          onSaved={onSaved!} onOpenQuote={onOpenQuote} onClose={() => setOrderId(null)} />
       )}
     </div>
   );

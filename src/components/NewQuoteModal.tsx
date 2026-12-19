@@ -30,6 +30,8 @@ interface NewQuoteModalProps {
   initialCustomer?: Customer | null;
   /** Doluysa form bu teklifi düzenler / revize eder */
   editQuote?: Quote | null;
+  /** Satın Alma penceresinin (body'ye çizilen) üstünde açılsın */
+  raised?: boolean;
   /** Otomatik teklif numarası için mevcut teklifler */
   quotes?: Quote[];
   /** Sesli asistanın hazırladığı taslak: form bununla dolu açılır, kullanıcı kontrol edip kaydeder */
@@ -68,6 +70,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   customers = [],
   initialCustomer = null,
   editQuote = null,
+  raised = false,
   quotes = [],
   draft = null,
   initialPdf = null,
@@ -646,7 +649,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const fmt2 = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-stretch sm:items-center justify-center sm:p-4">
+    <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`}>
       <div className="bg-white w-full sm:max-w-[1180px] sm:rounded-[24px] shadow-2xl ring-1 ring-[#D8E5F2] overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[94vh]">
 
         {/* Başlık çubuğu */}
