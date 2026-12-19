@@ -1,6 +1,6 @@
 import React, { createContext, useContext, useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlarmClock, CheckCircle2, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
+import { AlarmClock, CheckCircle2, ChevronLeft, ChevronRight, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { useRates } from '../lib/rates';
 import type { Customer, Quote, QuoteItem } from '../types';
 import { foldTr } from '../lib/materials';
@@ -82,7 +82,9 @@ export const PurchasesPanel: React.FC<{
   onOpenedId?: () => void;
   /** Sayfa başlığındaki "Yeni …" sayacı */
   newRequest?: number;
-}> = ({ orders, customers, quotes, meId, people: given, canEdit, canDelete, onSaved, onOpenQuote, openId, onOpenedId, newRequest }) => {
+  /** Deneme: detay nasıl açılsın (yan panel / geniş pencere / ayrı sayfa) */
+  detailMode?: 'side' | 'modal' | 'page';
+}> = ({ orders, customers, quotes, meId, people: given, canEdit, canDelete, onSaved, onOpenQuote, openId, onOpenedId, newRequest, detailMode = 'side' }) => {
   const [view, setView] = useState<View>('open');
   const [mine, setMine] = useState(false);
   const [q, setQ] = useState('');
@@ -137,11 +139,25 @@ export const PurchasesPanel: React.FC<{
   const tabs: [View, string][] = [['open', `Açık (${open.length})`], ['done', 'Tamamlanan'], ['cancel', 'İptal']];
   // Geniş ekranda sipariş detayı listenin yanında açılır (pencere yerine)
   const wideSplit = useWide('lg');
-  const split = wideSplit && !!detail;
+  const split = detailMode === 'side' && wideSplit && !!detail;
+  const asPage = detailMode === 'page' && !!detail;
+  // Görünen sıradaki siparişler: detayda önceki/sonraki okları
+  const seq = view === 'open' ? grouped.flatMap(g => g.items) : view === 'done' ? done : cancelled;
+  const at = detail ? seq.findIndex(o => o.id === detail.id) : -1;
+  const nav = detailMode !== 'side' && at >= 0 ? {
+    pos: `${at + 1} / ${seq.length}`,
+    prev: at > 0 ? () => setDetailId(seq[at - 1].id) : undefined,
+    next: at < seq.length - 1 ? () => setDetailId(seq[at + 1].id) : undefined,
+  } : undefined;
 
   return (
     <div className={split ? 'grid grid-cols-[minmax(300px,2fr)_minmax(0,3fr)] gap-3 items-start' : ''}>
-    <div className="space-y-3 min-w-0">
+    {asPage && (
+      <button type="button" onClick={() => setDetailId(null)} className="mb-3 h-9 px-3 rounded-xl bg-white border border-[#E3E9F1] text-[13px] font-semibold text-sky-700 inline-flex items-center gap-1.5">
+        <ChevronLeft className="w-4 h-4" /> Siparişler
+      </button>
+    )}
+    <div className={`space-y-3 min-w-0 ${asPage ? 'hidden' : ''}`}>
       {/* Araç çubuğu */}
       <div className={`bg-white rounded-2xl border border-[#E8EEF5] p-1.5 flex gap-1.5 ${split ? 'flex-col' : 'flex-col lg:flex-row lg:items-center'}`}>
         <div className="flex p-1 rounded-xl bg-[#F1F4F8] shrink-0 overflow-x-auto no-scrollbar">
@@ -215,7 +231,7 @@ export const PurchasesPanel: React.FC<{
           onSaved={list => { setFormOpen(false); list.forEach(onSaved); if (list.length === 1) setDetailId(list[0].id); fetchPoSuppliers().then(setSuppliers, () => undefined); }} />
       )}
       {detail && (
-        <OrderDetail key={split ? 'side' : 'modal'} inline={split} o={detail} orders={orders} onOpenOrder={setDetailId} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
+        <OrderDetail key={split ? 'side' : 'modal'} inline={split || asPage} page={asPage} wide={detailMode === 'modal'} nav={nav} o={detail} orders={orders} onOpenOrder={setDetailId} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
           suppliers={suppliers} onSupplierSaved={upsertSupplier} rates={rates}
           onSaved={onSaved} onOpenQuote={onOpenQuote} onClose={() => setDetailId(null)} />
       )}
@@ -371,17 +387,27 @@ const SimpleList: React.FC<{ items: PurchaseOrder[]; empty: string; onOpen: (id:
 
 /* ---------- pencere kabuğu ---------- */
 
-const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; inline?: boolean }> = ({ title, sub, onClose, children, footer, wide, inline }) => (inline ? (
-  /* Listenin yanında açılan panel (geniş ekran) */
-  <div className={`${card} sticky top-3 max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden`}>
+type DetailNav = { pos: string; prev?: () => void; next?: () => void };
+const NavArrows: React.FC<{ nav?: DetailNav }> = ({ nav }) => !nav ? null : (
+  <div className="flex items-center gap-1 shrink-0">
+    <button type="button" onClick={nav.prev} disabled={!nav.prev} aria-label="Önceki sipariş" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ChevronLeft className="w-4 h-4" /></button>
+    <span className="text-[11.5px] text-slate-500 tabular-nums">{nav.pos}</span>
+    <button type="button" onClick={nav.next} disabled={!nav.next} aria-label="Sonraki sipariş" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 disabled:opacity-30"><ChevronRight className="w-4 h-4" /></button>
+  </div>
+);
+
+const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; inline?: boolean; page?: boolean; nav?: DetailNav }> = ({ title, sub, onClose, children, footer, wide, inline, page, nav }) => (inline ? (
+  /* Listenin yanında açılan panel (geniş ekran) ya da ayrı sayfa */
+  <div className={page ? `${card} flex flex-col` : `${card} sticky top-3 max-h-[calc(100dvh-1.5rem)] flex flex-col overflow-hidden`}>
     <div className="px-4 py-2.5 flex items-center gap-2 shrink-0 border-b border-[#EEF2F7]">
       <div className="min-w-0 flex-1">
-        <h3 className="font-semibold text-[15px] text-slate-800 break-words leading-snug">{title}</h3>
+        <h3 className={`font-semibold ${page ? 'text-[17px]' : 'text-[15px]'} text-slate-800 break-words leading-snug`}>{title}</h3>
         {sub && <p className="text-[12px] text-slate-500 break-words leading-snug">{sub}</p>}
       </div>
-      <button onClick={onClose} aria-label="Kapat" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-4 h-4" /></button>
+      <NavArrows nav={nav} />
+      {!page && <button onClick={onClose} aria-label="Kapat" className="w-8 h-8 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-4 h-4" /></button>}
     </div>
-    <div className="p-4 space-y-3.5 text-sm overflow-y-auto flex-1">{children}</div>
+    <div className={page ? 'p-4 sm:p-6 space-y-4 text-sm' : 'p-4 space-y-3.5 text-sm overflow-y-auto flex-1'}>{children}</div>
   </div>
 ) : createPortal(( /* body'ye: yan paneldeki detaydan açılan pencere panelin içine hapsolmasın */
   <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
@@ -392,6 +418,7 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
           <h3 className="font-semibold text-[17px] text-slate-800 break-words leading-snug">{title}</h3>
           {sub && <p className="text-[12.5px] text-slate-500 break-words leading-snug">{sub}</p>}
         </div>
+        <NavArrows nav={nav} />
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>
       </div>
       <div className="p-4 sm:p-6 space-y-5 text-sm overflow-y-auto flex-1">{children}</div>
@@ -1120,8 +1147,8 @@ const curText = (t: Partial<Record<PoCurrency, number>>) => (Object.keys(t) as P
 const OrderDetail: React.FC<{
   o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
   suppliers: PoSupplier[]; onSupplierSaved: (s: PoSupplier) => void; rates: { USD: number; EUR: number };
-  onSaved: (o: PurchaseOrder) => void; onOpenQuote?: (id: string) => void; onClose: () => void; inline?: boolean;
-}> = ({ o, orders, onOpenOrder, quotes, people, names, meId, canEdit, canDelete, suppliers, onSupplierSaved, rates, onSaved, onOpenQuote, onClose, inline }) => {
+  onSaved: (o: PurchaseOrder) => void; onOpenQuote?: (id: string) => void; onClose: () => void; inline?: boolean; page?: boolean; wide?: boolean; nav?: DetailNav;
+}> = ({ o, orders, onOpenOrder, quotes, people, names, meId, canEdit, canDelete, suppliers, onSupplierSaved, rates, onSaved, onOpenQuote, onClose, inline, page, wide, nav }) => {
   const [items, setItems] = useState<PoItem[]>(o.items);
   // Eski kayıtta yalnız "Tutar" varsa ürün bedeli olarak gösterilir
   const initCosts = (): PoCost[] => (o.costs.length ? o.costs : o.amount ? [{ id: 'amount', label: 'Ürün bedeli', amount: o.amount, currency: o.currency }] : []);
@@ -1224,7 +1251,7 @@ const OrderDetail: React.FC<{
   const supPhone = waPhone(card?.phone);
   const btn = 'h-9 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50';
   return (
-    <Shell inline={inline} title={o.supplierName} sub={[o.customerName ? `→ ${o.customerName}` : 'Stok', o.shipDirect && 'Fabrikadan direkt sevk', o.orderNo && `No ${o.orderNo}`].filter(Boolean).join(' · ')} onClose={onClose}>
+    <Shell inline={inline} page={page} wide={wide} nav={nav} title={o.supplierName} sub={[o.customerName ? `→ ${o.customerName}` : 'Stok', o.shipDirect && 'Fabrikadan direkt sevk', o.orderNo && `No ${o.orderNo}`].filter(Boolean).join(' · ')} onClose={onClose}>
       {/* Durum: kalan gün, tarihler, aşama ve sıradaki iş tek kutuda */}
       <div className={`rounded-2xl border p-3 space-y-2.5 ${open ? tone.soft : o.status === 'geldi' ? 'bg-emerald-50/60 border-emerald-300/25' : 'bg-slate-50 border-slate-200'}`}>
         <div className="flex items-center gap-2">
