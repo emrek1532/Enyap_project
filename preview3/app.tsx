@@ -192,7 +192,7 @@ const App = () => {
       (p === 'collections' || p === 'expenses') && h(LedgerPanel, { key: p, kind: p, records: p === 'collections' ? collections : demoExp, customers, currentRole: 'isparta' as any, onSave: noop, onDelete: noop, onViewChange: setLv }),
       p === 'notes' && h(QuickNotesPanel, { notes, currentRole: 'isparta' as any, onSaveNote: noop, onDeleteNote: noop }),
       p === 'reports' && h(ReportsPanel, { quotes, collections, expenses, customers }),
-      p === 'admin' && h(AdminPanel, { meId: 'x', activities, newRequest: q.get('modal') === 'adduser' ? 1 : 0, demoUsers: [
+      p === 'admin' && h(AdminPanel, { meId: 'x', activities, quotes: qs.map((x: any) => ({ ...x, ownerId: 'y' })), onOpenQuote: noop, newRequest: q.get('modal') === 'adduser' ? 1 : 0, demoUsers: [
         { ...admin, createdAt: '2026-01-02T09:00:00Z', lastSeen: '2026-11-07T07:00:00Z' },
         { id: 'y', email: 'ali@enyap.com', fullName: 'Ali Yılmaz', isAdmin: false, status: 'active', perms: { quotes: 'edit', materials: 'view', notes: 'edit' }, lastSeen: '2026-11-06T15:20:00Z', createdAt: '2026-03-01T09:00:00Z' },
         { id: 'z', email: 'ayse@enyap.com', fullName: 'Ayşe Demir', isAdmin: false, status: 'pending', perms: {}, lastSeen: null, createdAt: '2026-11-06T10:00:00Z' },
