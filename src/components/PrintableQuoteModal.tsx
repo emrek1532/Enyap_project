@@ -119,16 +119,17 @@ const importedTotals = (q: Quote): Record<Cur, Totals> => {
 };
 
 /** Dosya adı: "Enorpa Enerji EK20260004 16-10-2026" (firma adı aynen, teklif no işaretsiz, tarih) */
-/** PDF adında firma kısa adı: "Üçler İnşaat San.ve Tic.Ltd.Şti." → "Üçler İnşaat" (şirket türü ekleri atılır, en çok 3 kelime) */
-const FILE_FIRM_STOP = new Set(['ve', 'san', 'sanayi', 'tic', 'ticaret', 'ltd', 'limited', 'sti', 'sirketi', 'as', 'ith', 'ihr', 'paz', 'pazarlama', 'malz', 'muhendislik', 'taahhut', 'taah']);
+/** PDF adında firmanın ilk iki kelimesi: "Esen Yapı Malz. San.ve Tic.Ltd.Şti." → "Esen Yapı", "Özçelik Mühendislik …" → "Özçelik Mühendislik".
+ *  İkinci kelime şirket türü eki ise (San., Ltd.Şti., A.Ş.…) yalnız ilk kelime kalır. */
+const FILE_FIRM_STOP = new Set(['ve', 'san', 'sanayi', 'tic', 'ticaret', 'ltd', 'limited', 'sti', 'sirketi', 'as']);
 const fileFirm = (name: string) => {
   const words = name.split(/\s+-\s*|-(?=\s*\p{Lu})/u)[0].trim().split(/\s+/);
   const out: string[] = [];
   for (const w of words) {
     const f = foldName(w).replace(/[.,]/g, '');
-    if (out.length && (FILE_FIRM_STOP.has(f) || /\./.test(w.slice(0, -1)) || (w.endsWith('.') && w.length <= 6))) break;
+    if (out.length && (FILE_FIRM_STOP.has(f) || /\./.test(w.slice(0, -1)))) break;
     out.push(w.replace(/[.,]+$/, ''));
-    if (out.length === 3) break;
+    if (out.length === 2) break;
   }
   return out.join(' ') || name;
 };
