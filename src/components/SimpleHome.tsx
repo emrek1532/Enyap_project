@@ -814,14 +814,14 @@ const DecisionList: React.FC<{
         </div>
       )}
       {list.length === 0 && <p className="px-5 pb-5 text-sm text-[#5E7491]">Karar bekleyen teklif yok.</p>}
-      <ul className="px-2 sm:px-3 pb-2 divide-y divide-[#E2EAF3]">
+      <ul className="@container px-2 sm:px-3 pb-2 divide-y divide-[#E2EAF3]">
         {list.map((q, i) => {
           const age = quoteAgeInDays(q);
           const due = followDue(q, today);
           const d2e = daysToExpiry(q, today);
           const st = done[q.id];
           return (
-            <li key={q.id} className={`${i >= 4 ? 'max-sm:hidden ' : ''}flex flex-col sm:flex-row sm:items-center gap-2 px-2 py-3`}>
+            <li key={q.id} className={`${i >= 4 ? 'max-sm:hidden ' : ''}flex flex-col @xl:flex-row @xl:items-center gap-2 px-2 py-3`}>
               <button onClick={() => onOpen(q)} className="flex-1 min-w-0 flex items-center gap-3 text-left">
                 <span className="w-10 h-10 rounded-2xl bg-slate-100 text-[#173F73] text-sm font-black flex items-center justify-center shrink-0">{(q.customerName || '?').trim().charAt(0).toLocaleUpperCase('tr')}</span>
                 <span className="flex-1 min-w-0">
@@ -834,9 +834,9 @@ const DecisionList: React.FC<{
                 </span>
               </button>
               {st ? (
-                <span className="sm:w-[208px] h-10 flex items-center justify-center rounded-xl bg-[#E6F7F4] text-[#008F79] text-xs font-bold"><Check className="w-4 h-4 mr-1" />{st}</span>
+                <span className="@xl:w-[208px] h-10 flex items-center justify-center rounded-xl bg-[#E6F7F4] text-[#008F79] text-xs font-bold"><Check className="w-4 h-4 mr-1" />{st}</span>
               ) : (onApprove || onTomorrow) && (
-                <span className="flex gap-2 sm:w-[208px] shrink-0">
+                <span className="flex gap-2 @xl:w-[208px] shrink-0">
                   {onTomorrow && (
                     <button onClick={() => { onTomorrow(q); setDone(x => ({ ...x, [q.id]: 'Yarın aranacak' })); }}
                       className="flex-1 h-10 rounded-xl border border-[#E2EAF3] text-xs font-bold text-slate-700 hover:bg-[#F1F6FC] flex items-center justify-center gap-1"><Phone className="w-3.5 h-3.5" />Yarın ara</button>

@@ -619,14 +619,14 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
         </div>
       )}
       {dueView && (
-        <div className={`${listCard} p-3 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3`}>
+        <div className={`${listCard} p-3 sm:p-4 flex flex-col xl:flex-row xl:items-center gap-2 sm:gap-3`}>
           <div className="flex items-center gap-1.5 text-xs text-slate-500 [&>div]:flex-1 [&>div]:min-w-0 sm:[&>div]:flex-none sm:[&>div]:w-40">
             <span className="font-bold text-slate-700 whitespace-nowrap">Vade günü:</span>
             <DateInput value={dateFrom} onChange={v => { changed(setDateFrom)(v); setDateTo(v); }} className={`${ctrl} w-full`} />
             <span>-</span>
             <DateInput value={dateTo} onChange={v => changed(setDateTo)(v)} className={`${ctrl} w-full`} />
           </div>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1 min-w-0">
             {duePresets.map(([label, f, t]) => (
               <button key={label} type="button" onClick={() => setRange(f, t)} className={`h-8 px-3.5 rounded-full border text-xs font-bold ${dateFrom === f && dateTo === t ? 'border-brand-400 bg-brand-50 text-brand-700' : 'border-slate-200 bg-white text-slate-600 hover:border-brand-300 hover:text-brand-700'}`}>{label}</button>
             ))}
