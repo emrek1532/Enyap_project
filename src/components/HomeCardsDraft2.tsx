@@ -96,19 +96,46 @@ export const WeekStripCard: React.FC<Common> = ({ quotes, collections, d }) => {
 
 /** C. Satış hattı: talepten teslime her aşamada kaç iş var, nerede tıkanıyor. Aşamaya dokununca o işler geniş pencerede listelenir. */
 type PipeStep = 'req' | 'pend' | 'wait' | 'po';
+type PipePeriod = { kind: 'all' | 'week' | 'month' | 'custom'; from: string; to: string };
+const PIPE_PERIODS: [PipePeriod['kind'], string][] = [['all', 'Hepsi'], ['week', 'Bu hafta'], ['month', 'Bu ay'], ['custom', 'Dönem']];
+/** Seçili dönemin [başlangıç, bitiş] günü; 'Hepsi'de boş (süzme yok). Hafta pazartesi başlar. */
+const pipeRange = (p: PipePeriod, today: string): [string, string] => {
+  if (p.kind === 'week') { const wd = (new Date().getDay() + 6) % 7; return [addDays(-wd), today]; }
+  if (p.kind === 'month') return [`${today.slice(0, 8)}01`, today];
+  if (p.kind === 'custom' && (p.from || p.to)) return [p.from || '0000-01-01', p.to || '9999-12-31'];
+  return ['', ''];
+};
 export type PipeOpeners = { onRequest?: (id: string) => void; onQuote?: (q: Quote) => void; onPurchase?: (id: string) => void };
 export const PipelineCard: React.FC<Common & { open?: PipeOpeners }> = ({ quotes, rates, d, onOpen, open }) => {
   const [win, setWin] = useState<PipeStep | null>(null);
-  const reqs = d.requests.filter(r => r.status === 'yeni' || r.status === 'hazirlaniyor');
-  const pendQ = quotes.filter(isPendingQuote);
-  const waitQ = quotes.filter(isOrderWaiting);
-  const po = d.purchases.filter(isOpenPo);
+  const [per, setPerRaw] = useState<PipePeriod>(() => { try { return { kind: 'all', from: '', to: '', ...JSON.parse(localStorage.getItem('home-pipe-period') || '{}') }; } catch { return { kind: 'all', from: '', to: '' }; } });
+  const setPer = (p: PipePeriod) => { setPerRaw(p); try { localStorage.setItem('home-pipe-period', JSON.stringify(p)); } catch { /* yok */ } };
   const today = ymd(new Date());
+  const [from, to] = pipeRange(per, today);
+  const inP = (v?: string | null) => !from || (!!v && dayOf(v) >= from && dayOf(v) <= to);
+  // Dönem tarihi: talep = geliş, teklif = teklif tarihi, siparişe = onay tarihi, tedarik = sipariş tarihi
+  const reqs = d.requests.filter(r => (r.status === 'yeni' || r.status === 'hazirlaniyor') && inP(r.createdAt));
+  const pendQ = quotes.filter(q => isPendingQuote(q) && inP(q.createdAt));
+  const waitQ = quotes.filter(q => isOrderWaiting(q) && inP(q.approvedAt));
+  const po = d.purchases.filter(p => isOpenPo(p) && inP(p.orderDate || p.createdAt));
   const late = po.filter(p => (daysLeft(p.dueDate, today) ?? 1) < 0).length;
   const steps: [PipeStep, string, number, string, string?][] = [['req', 'Talep', reqs.length, 'requests'], ['pend', 'Teklif', pendQ.length, 'quotes'], ['wait', 'Siparişe', waitQ.length, 'quotes', waitQ.length ? 'red' : undefined], ['po', 'Tedarikte', po.length, 'purchases', late ? `${late} gecikti` : undefined]];
   return (
     <section className={card}>
       <Head icon={GitBranch} title="Satış hattı" />
+      <div className="flex flex-wrap items-center gap-1.5 px-3 sm:px-4 pb-2">
+        {PIPE_PERIODS.map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setPer({ ...per, kind: k, ...(k === 'custom' && !per.from ? { from: addDays(-30), to: today } : {}) })}
+            className={`px-2.5 h-7 rounded-full text-[12px] font-bold ${per.kind === k ? 'bg-[#006DBB] text-white' : 'bg-[#F1F6FC] text-[#5E7491]'}`}>{l}</button>
+        ))}
+        {per.kind === 'custom' && (
+          <span className="flex items-center gap-1 text-[12px] text-[#5E7491]">
+            <input type="date" value={per.from} max={per.to || undefined} onChange={e => setPer({ ...per, from: e.target.value })} className="h-7 px-1.5 rounded-lg border border-[#DCEBF8] text-[12px] text-[#173F73]" aria-label="Başlangıç" />
+            –
+            <input type="date" value={per.to} min={per.from || undefined} onChange={e => setPer({ ...per, to: e.target.value })} className="h-7 px-1.5 rounded-lg border border-[#DCEBF8] text-[12px] text-[#173F73]" aria-label="Bitiş" />
+          </span>
+        )}
+      </div>
       <div className="flex items-stretch gap-1 px-3 sm:px-4 pb-4">
         {steps.map(([k, l, n, to, warn], i) => (
           <React.Fragment key={l}>
