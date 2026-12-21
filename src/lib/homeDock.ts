@@ -43,15 +43,42 @@ export const moveIn = (l: { dock: string[]; apps: string[] }, d: Pick<DragState,
   return { dock, apps };
 };
 
+// Düzenleme modu (iPhone gibi): basılı tutunca açılır, simgeler titrer, köşede eksi çıkar.
+// Simge dışında bir yere dokununca ya da "Bitti" ile kapanır.
+let editing = false;
+const offEdit = (e: Event) => {
+  const t = e.target as HTMLElement | null;
+  if (t?.closest?.('[data-slot],[data-minus]')) return;
+  setEditing(false);
+};
+export function setEditing(v: boolean) {
+  if (editing === v) return;
+  editing = v;
+  if (v) setTimeout(() => document.addEventListener('click', offEdit, true));
+  else document.removeEventListener('click', offEdit, true);
+  emit();
+}
+
 export const useHomeLayout = (all: string[], fallback?: string[]) => {
   useSyncExternalStore(subscribe, () => version);
   const base = layoutOf(all, fallback);
-  return { base, view: drag ? moveIn(base, drag) : base, drag };
+  return { base, view: drag ? moveIn(base, drag) : base, drag, editing };
+};
+
+/** Banttan çıkar (eksi): Uygulamalar'a iner */
+export const removeFromDock = (id: string, all: string[], fallback?: string[]) => {
+  const l = layoutOf(all, fallback);
+  dockIds = l.dock.filter(x => x !== id);
+  orderIds = [...l.apps, id];
+  localStorage.setItem('home-dock', JSON.stringify(dockIds));
+  localStorage.setItem('home-apps-order', JSON.stringify(orderIds));
+  emit();
 };
 
 let ctx: { all: string[]; fallback?: string[] } = { all: [] };
 let timer: ReturnType<typeof setTimeout> | null = null;
 let start: { x: number; y: number } | null = null;
+let pending: Info | null = null;
 let justDragged = 0;
 
 const hit = (x: number, y: number): DragState['target'] | undefined => {
@@ -69,8 +96,11 @@ const hit = (x: number, y: number): DragState['target'] | undefined => {
 
 const move = (x: number, y: number) => {
   if (!drag) {
-    if (start && Math.hypot(x - start.x, y - start.y) > 8) cancel(); // kaydırma: sürükleme yok
-    return;
+    if (start && Math.hypot(x - start.x, y - start.y) > 8) {
+      // Düzenleme modunda beklemeden sürüklenir; değilse kaydırmadır, sürükleme yok
+      if (editing && pending) { const p = pending; if (timer) clearTimeout(timer); timer = null; startDrag(p, start.x, start.y); }
+      else { cancel(); return; }
+    } else return;
   }
   const t = hit(x, y);
   drag = { ...drag, x, y, target: t === undefined ? drag.target : t };
@@ -91,22 +121,23 @@ const up = () => {
 const onPMove = (e: PointerEvent) => move(e.clientX, e.clientY);
 function cancel() {
   if (timer) clearTimeout(timer);
-  timer = null; start = null;
+  timer = null; start = null; pending = null;
   window.removeEventListener('pointermove', onPMove);
   window.removeEventListener('pointerup', up);
   if (drag) { drag = null; emit(); }
 }
 const begin = (x: number, y: number, info: Info) => {
   cancel();
-  start = { x, y };
-  timer = setTimeout(() => {
-    timer = null;
-    ctx = { all: info.all, fallback: info.fallback };
-    drag = { id: info.id, from: info.from, x: start?.x ?? x, y: start?.y ?? y, target: null };
-    try { navigator.vibrate?.(12); } catch { /* yok */ }
-    emit();
-  }, 400);
+  start = { x, y }; pending = info;
+  timer = setTimeout(() => { timer = null; startDrag(info, start?.x ?? x, start?.y ?? y); }, 400);
 };
+function startDrag(info: Info, x: number, y: number) {
+  ctx = { all: info.all, fallback: info.fallback };
+  drag = { id: info.id, from: info.from, x, y, target: null };
+  if (!editing) { try { navigator.vibrate?.(12); } catch { /* yok */ } }
+  setEditing(true);
+  emit();
+}
 
 // Dokunuş olayları doğrudan simgeye bağlanır: parmak kalkana dek olaylar hep o simgeye gelir
 // (simge banda/ızgaraya taşınsa da). touchmove engellenebilir olmalı (passive: false) ki sürüklerken sayfa kaymasın.
@@ -114,7 +145,7 @@ type Info = { id: string; from: Zone; all: string[]; fallback?: string[] };
 const infos = new WeakMap<HTMLElement, Info>();
 const wire = (el: HTMLElement) => {
   el.addEventListener('touchstart', e => { const i = infos.get(el); if (i && e.touches.length === 1) begin(e.touches[0].clientX, e.touches[0].clientY, i); else cancel(); }, { passive: true });
-  el.addEventListener('touchmove', e => { if (drag) e.preventDefault(); const t = e.touches[0]; if (t) move(t.clientX, t.clientY); }, { passive: false });
+  el.addEventListener('touchmove', e => { const t = e.touches[0]; if (t) move(t.clientX, t.clientY); if (drag) e.preventDefault(); }, { passive: false });
   el.addEventListener('touchend', up);
   el.addEventListener('touchcancel', () => { justDragged = drag ? Date.now() : justDragged; cancel(); });
   // Fare (deneme / dokunmatik olmayan)
@@ -134,7 +165,11 @@ export const dragProps = (id: string, from: Zone, all: string[], fallback?: stri
     if (!infos.has(el)) wire(el);
     infos.set(el, { id, from, all, fallback });
   },
-  onClickCapture: (e: React.MouseEvent) => { if (Date.now() - justDragged < 400) { e.preventDefault(); e.stopPropagation(); } },
+  // Sürüklemeden hemen sonra ve düzenleme modunda dokunuş uygulamayı açmaz (eksi hariç)
+  onClickCapture: (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('[data-minus]')) return;
+    if (editing || Date.now() - justDragged < 400) { e.preventDefault(); e.stopPropagation(); }
+  },
   onContextMenu: (e: React.MouseEvent) => e.preventDefault(),
   style: { WebkitTouchCallout: 'none', WebkitUserSelect: 'none', userSelect: 'none' } as React.CSSProperties,
 });

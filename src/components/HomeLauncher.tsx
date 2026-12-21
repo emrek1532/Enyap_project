@@ -1,8 +1,8 @@
 // TASLAK (yayında değil): ana sayfaya "Uygulamalar" bölümü, widget seçimi (Düzenle) ve bildirim kutusu.
 // SimpleHome `launcher` verilirse kullanılır; şimdilik yalnız deneme sayfası (/preview3/app.html?launch=1) verir.
 import React, { useState } from 'react';
-import { dragProps, useHomeLayout } from '../lib/homeDock';
-import { ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, FileText, Inbox, Truck, Wallet, ListChecks, Settings2 } from 'lucide-react';
+import { dragProps, setEditing, useHomeLayout } from '../lib/homeDock';
+import { Minus, ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, FileText, Inbox, Truck, Wallet, ListChecks, Settings2 } from 'lucide-react';
 
 export type LaunchApp = { id: string; title: string; icon: React.ElementType; tone: string; badge?: number };
 export type HomeNotif = { id: string; title: string; body?: string; from?: string; at: string; read: boolean; kind: 'quote' | 'request' | 'task' | 'po' | 'money' | 'other'; url?: string | null };
@@ -16,11 +16,19 @@ const Dot: React.FC<{ n?: number; className?: string }> = ({ n, className = '' }
 /** Uygulamalar: bölüm kısayolları (ızgara / liste), bekleyen iş rozeti; seçim cihazda saklanır */
 // Alt menüdeki (bant) uygulamalar burada görünmez; ızgarada basılı tutup sürükleyerek sıralanır / banda taşınır.
 // `all`: menüdeki tüm bölümler (kapatılanlar dahil), `apps`: ana sayfada açık olanlar
-export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen: (id: string) => void }> = ({ apps: shown, all, onOpen }) => {
+/** Düzenleme modunda simge köşesindeki eksi: dokununca çıkarır */
+export const MinusBadge: React.FC<{ onClick: () => void; className?: string; label: string }> = ({ onClick, className = '', label }) => (
+  <span data-minus role="button" aria-label={`${label} çıkar`} onClick={e => { e.stopPropagation(); e.preventDefault(); onClick(); }}
+    className={`absolute z-10 w-[22px] h-[22px] rounded-full bg-slate-500/90 text-white flex items-center justify-center shadow ring-2 ring-white ${className}`}>
+    <Minus className="w-3.5 h-3.5" strokeWidth={3.2} />
+  </span>
+);
+
+export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen: (id: string) => void; onHide?: (id: string) => void }> = ({ apps: shown, all, onOpen, onHide }) => {
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('home-apps-view') === 'list' ? 'list' : 'grid'));
   const pick = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('home-apps-view', v); };
   const ids = all.map(a => a.id);
-  const { view: lay, drag } = useHomeLayout(ids);
+  const { view: lay, drag, editing } = useHomeLayout(ids);
   // Sürüklenen simge banttan geliyorsa ızgarada önizlenir
   const apps = lay.apps.map(id => shown.find(a => a.id === id) || (drag?.id === id ? all.find(a => a.id === id) : undefined)).filter(Boolean) as LaunchApp[];
   // Sürüklenen simge banda geçse de düğmesi gizli kalır (kaldırılırsa dokunuş olayları kesiliyor)
@@ -32,18 +40,21 @@ export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen
     <section className="relative md:hidden">
       <div className="mb-2.5 flex items-center">
         <h2 className="flex-1 flex items-center gap-1.5 text-[15px] font-black text-[#173F73]"><LayoutGrid className="w-4.5 h-4.5 text-[#009FE3]" />Uygulamalar</h2>
-        <div className="flex p-1 rounded-xl bg-white border border-[#E2EAF3]" role="tablist" aria-label="Görünüm">
+        {editing && !drag ? (
+          <button onClick={() => setEditing(false)} className="px-4 h-9 rounded-xl bg-[#0b3a75] text-white text-[13px] font-black">Bitti</button>
+        ) : <div className="flex p-1 rounded-xl bg-white border border-[#E2EAF3]" role="tablist" aria-label="Görünüm">
           {([['grid', LayoutGrid], ['list', List]] as const).map(([k, I]) => (
             <button key={k} role="tab" aria-selected={view === k} onClick={() => pick(k)} aria-label={k === 'grid' ? 'Izgara' : 'Liste'}
               className={`w-9 h-7 rounded-lg flex items-center justify-center ${view === k ? 'bg-[#0b3a75] text-white' : 'text-slate-500'}`}><I className="w-4 h-4" /></button>
           ))}
-        </div>
+        </div>}
       </div>
       {view === 'grid' ? (
         <div data-zone="apps" className="grid grid-cols-4 gap-2 min-h-[88px]">
           {items.map(a => (
             <button key={a.id} onClick={() => onOpen(a.id)} {...dragProps(a.id, 'apps', ids)} {...slot(a)}
-              className={`${drag?.id === a.id ? 'opacity-30 ' : drag ? `jiggle${lay.apps.indexOf(a.id) % 2 ? ' jiggle-b' : ''} ` : ''}min-w-0 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2.5 flex flex-col items-center gap-1.5 active:scale-[0.97] transition`}>
+              className={`${drag?.id === a.id ? 'opacity-30 ' : drag || editing ? `jiggle${lay.apps.indexOf(a.id) % 2 ? ' jiggle-b' : ''} ` : ''}relative min-w-0 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2.5 flex flex-col items-center gap-1.5 active:scale-[0.97] transition`}>
+              {editing && !drag && onHide && <MinusBadge label={a.title} onClick={() => onHide(a.id)} className="-top-1.5 -left-1.5" />}
               <span className={`relative w-10 h-10 rounded-xl flex items-center justify-center ${a.tone}`}><a.icon className="w-5 h-5" /><Dot n={a.badge} className="-top-2 -right-2" /></span>
               <span className="max-w-full truncate text-[12px] font-bold text-[#173F73] leading-tight">{a.title}</span>
             </button>
@@ -53,7 +64,8 @@ export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen
         <ul data-zone="apps" className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>
           {items.map(a => (
             <li key={a.id} hidden={a === gone}>
-              <button onClick={() => onOpen(a.id)} {...dragProps(a.id, 'apps', ids)} {...slot(a)} className="w-full flex items-center gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
+              <button onClick={() => onOpen(a.id)} {...dragProps(a.id, 'apps', ids)} {...slot(a)} className="relative w-full flex items-center gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
+                {editing && !drag && onHide && <MinusBadge label={a.title} onClick={() => onHide(a.id)} className="static shrink-0" />}
                 <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${a.tone}`}><a.icon className="w-4.5 h-4.5" /></span>
                 <span className="flex-1 min-w-0 text-[14px] font-bold text-[#17365D]">{a.title}</span>
                 {!!a.badge && <span className="min-w-6 h-6 px-1.5 rounded-full bg-rose-500 text-white text-xs font-black flex items-center justify-center tabular-nums">{a.badge}</span>}
@@ -63,7 +75,7 @@ export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen
           ))}
         </ul>
       )}
-      <p className="mt-2 text-center text-[11px] text-[#5E7491]">Simgeye basılı tutup sürükleyin: yer değiştirir, alt menüye taşınır.</p>
+      <p className="mt-2 text-center text-[11px] text-[#5E7491]">{editing ? 'Sürükleyerek yerini değiştirin; eksi ile çıkarın (geri açmak: Ana sayfayı düzenle).' : 'Simgeye basılı tutun: sürükleyerek yerini değiştirin, alt menüye taşıyın ya da eksi ile çıkarın.'}</p>
     </section>
   );
 };

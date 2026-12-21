@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { dragProps, useHomeLayout } from '../lib/homeDock';
+import { dragProps, removeFromDock, useHomeLayout } from '../lib/homeDock';
+import { MinusBadge } from './HomeLauncher';
 import { Home, LogOut, Bell, BellOff } from 'lucide-react';
 import { disablePush, enablePush, pushEnabled, pushSupported } from '../lib/push';
 import { HelpGuide } from './HelpGuide';
@@ -58,7 +59,7 @@ export const BottomNav: React.FC<{
 }> = ({ sections, primary, active, onOpen, onHome, notifCount = 0, onNotifs }) => {
   // Bant kullanıcıya göre (basılı tut + sürükle); varsayılan `primary`
   const all = sections.map(s => s.id);
-  const { view, drag } = useHomeLayout(all, primary);
+  const { view, drag, editing } = useHomeLayout(all, primary);
   const main = view.dock.map(id => sections.find(s => s.id === id)).filter(Boolean) as NavSection[];
   const ghost = drag && sections.find(s => s.id === drag.id);
   // Banttan çıkan simgenin düğmesi sürükleme bitene dek gizli kalır (kaldırılırsa dokunuş olayları kesiliyor)
@@ -66,7 +67,7 @@ export const BottomNav: React.FC<{
   const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0, slot?: number) => (
     <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined} hidden={slot === -1}
       {...(slot !== undefined ? { ...dragProps(key, 'dock', all, primary), 'data-slot': `dock:${slot}` } : { 'data-zone': 'dock', 'data-fixed': '1' })}
-      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-end pb-[7px] gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${drag?.id === key ? 'opacity-30' : drag && slot !== undefined ? `jiggle${slot % 2 ? ' jiggle-b' : ''}` : ''} ${on ? 'text-[#0B1B33] font-extrabold' : 'text-[#1F2937] font-semibold'}`}>
+      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-end pb-[7px] gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${drag?.id === key ? 'opacity-30' : (drag || editing) && slot !== undefined ? `jiggle${slot % 2 ? ' jiggle-b' : ''}` : ''} ${on ? 'text-[#0B1B33] font-extrabold' : 'text-[#1F2937] font-semibold'}`}>
       {on ? (
         // Açık sayfa: simge bardan yukarı taşan parlak lacivert yuvarlakta
         <span className="absolute left-1/2 -translate-x-1/2 -top-[20px] w-[46px] h-[46px] rounded-full bg-[linear-gradient(180deg,var(--color-brand-500)_0%,var(--color-brand-700)_55%,var(--color-brand-900)_100%)] text-white flex items-center justify-center shadow-[0_0_0_5px_#F1F6FC,inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_16px_-6px_rgba(4,55,101,0.6)]">
@@ -75,6 +76,7 @@ export const BottomNav: React.FC<{
       ) : (
         <span className="relative flex items-center justify-center"><Icon className="w-5 h-5" strokeWidth={2.1} /><Dot n={badge} className="-top-2 -right-3" /></span>
       )}
+      {editing && !drag && slot !== undefined && slot >= 0 && <MinusBadge label={label} onClick={() => removeFromDock(key, all, primary)} className="-top-2 left-[calc(50%-30px)] scale-90" />}
       <span>{label}</span>
     </button>
   );
