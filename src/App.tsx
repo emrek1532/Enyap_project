@@ -835,14 +835,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       { kind: 'upsert', entity: 'quotes', record: updated },
       { kind: 'upsert', entity: 'activities', record: activity },
     ]);
-    if (opts?.fromPdf) showSavedQuote(updated);
-    markReviewed(updated);
-    // Revize istenen teklif düzeltildi: talep yeniden onaya gider
+    // Revize istenen teklif düzeltildi: talep yeniden onaya gider (teklif onaylanana dek Teklifler'de görünmez; talep açılır)
     const revReq = !profile.isAdmin && requests.find(r => r.quoteId === updated.id && r.checkState === 'revize');
     if (revReq) {
       upsertReq({ ...revReq, checkState: 'bekliyor' });
       patchRequest(revReq.id, { checkState: 'bekliyor' }).then(upsertReq).catch(() => undefined);
-    }
+      setActiveTab('requests');
+      setOpenRequestId(revReq.id);
+    } else if (opts?.fromPdf) showSavedQuote(updated);
+    markReviewed(updated);
   };
 
   // Update Quote Status
