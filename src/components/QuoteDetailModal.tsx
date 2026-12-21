@@ -1,0 +1,312 @@
+/**
+ * Teklif detay penceresi: teklif no'ya nereden basılırsa basılsın bu açılır
+ * (Teklifler, Satın Alma, Tedarikçiler, ana sayfa kartları, müşteri kartı, talepler, bildirimler…).
+ * Üstte "Resmi Teklif" ve "Düzenle / Revize"; altında durum, neden bekliyor, takip, geçerlilik, kalemler.
+ * Ek sorgu yok: teklifler bellekte. Fiyat değişimi verilmezse yalnız bu teklif için bakılır (bekleyen tekliflerde, tek sorgu).
+ */
+import React, { useEffect, useMemo, useState } from 'react';
+import { Printer, Trash2, Pencil, Check, PackageCheck, Loader2 } from 'lucide-react';
+import { Quote, QuoteStatus } from '../types';
+import { trMoney } from '../lib/num';
+import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isOrderWaiting } from '../lib/quoteRules';
+import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
+import { QuoteFiles } from './QuoteFiles';
+import type { QuoteRequest } from '../lib/requests';
+import { formatQuoteAmount, itemCurrency, CURRENCY_LABEL } from '../lib/money';
+import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
+import { usePriceChanges, PriceChange } from '../lib/priceWatch';
+
+const STATUS_LABEL: Record<QuoteStatus, string> = { gonderildi: 'Beklemede', onaylandi: 'Onaylandı', iptal: 'İptal' } as Record<QuoteStatus, string>;
+
+export interface QuoteDetailProps {
+  quote: Quote;
+  /** Bellekteki teklifler (açık teklifin güncel hâli buradan okunur) */
+  quotes: Quote[];
+  requests?: QuoteRequest[];
+  /** Başka bir pencerenin (sipariş, müşteri kartı…) üstünde açılır */
+  raised?: boolean;
+  readOnly?: boolean;
+  rates?: Rates;
+  /** Verilmezse yalnız bu teklif için bakılır */
+  priceChanges?: PriceChange[];
+  older?: Quote[];
+  onClose: () => void;
+  onUpdateQuoteStatus: (id: string, status: QuoteStatus, lostReason?: string) => void;
+  onPatchQuote?: (id: string, patch: Partial<Pick<Quote, 'followUpAt' | 'validUntil' | 'status' | 'lostReason'>>) => void;
+  onDeleteQuote: (id: string) => void;
+  onPrintQuote: (q: Quote) => void;
+  onEditQuote: (q: Quote) => void;
+  onMarkReviewed?: (q: Quote) => void;
+  onMarkProcessed?: (q: Quote) => Promise<boolean>;
+  /** Müşteri adına dokununca (müşterinin teklifleri) */
+  onOpenCustomer?: (name: string) => void;
+}
+
+export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
+  quote, quotes, requests, raised = false, readOnly = false, rates: ratesIn, priceChanges, older,
+  onClose, onUpdateQuoteStatus, onPatchQuote, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onMarkProcessed, onOpenCustomer,
+}) => {
+  // Açık teklifin güncel hâli (durum/takip değişince pencere de güncellenir)
+  const q = quotes.find(x => x.id === quote.id) ?? quote;
+  const ownRates = useRates(quotes);
+  const rates = ratesIn ?? ownRates;
+  const single = useMemo(() => [q], [q.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const own = usePriceChanges(single, priceChanges === undefined);
+  const changes = priceChanges ?? own.get(q.id);
+  const [reasonNote, setReasonNote] = useState('');
+  useEffect(() => setReasonNote(splitReason(q.lostReason).note), [q.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [processing, setProcessing] = useState<string | null>(null);
+  const [processErr, setProcessErr] = useState('');
+  const edit = () => { onEditQuote(q); onClose(); };
+
+  return (
+    <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`} onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] overflow-y-auto shadow-2xl">
+        
+        {/* Modal Header */}
+        <div className="sticky top-0 z-10 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="text-xs tabular-nums font-bold bg-white/15 text-white px-2 py-0.5 rounded-md">
+                {quoteNo(q)}
+              </span>
+              <span className="text-xs font-bold text-white">
+                {formatTl(quoteTry(q, rates))} <span className="font-normal text-sky-200/80">KDV dahil</span>
+              </span>
+            </div>
+            <button onClick={onOpenCustomer ? () => onOpenCustomer(q.customerName) : undefined} title="Müşterinin tüm teklifleri"
+              className="text-lg sm:text-[22px] font-black tracking-tight text-white mt-1 text-left hover:underline underline-offset-2">
+              {q.customerName}
+            </button>
+            <p className="text-xs text-sky-200/80">
+              {q.city}
+            </p>
+            {q.updatedAt && (
+              <p className="text-[11px] text-sky-200/70 mt-0.5">
+                Son değişiklik: {q.updatedBy && <b className="font-semibold text-sky-100">{q.updatedBy} · </b>}
+                {new Date(q.updatedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
+              </p>
+            )}
+            {/* Resmi teklif ve düzenleme en üstte: aşağı kaydırmadan ulaşılır */}
+            <div className="mt-3 flex flex-wrap gap-2">
+              <button type="button" onClick={() => onPrintQuote(q)}
+                className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-white text-[#173F73] hover:bg-sky-50 text-xs font-black shadow-sm">
+                <Printer className="w-4 h-4" /> Resmi Teklif
+              </button>
+              {!readOnly && (
+                <button type="button" onClick={edit}
+                  className="inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-white/10 hover:bg-white/15 border border-white/20 text-white text-xs font-bold">
+                  <Pencil className="w-4 h-4" /> Düzenle / Revize
+                </button>
+              )}
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0 text-base font-bold"
+            aria-label="Kapat"
+          >
+            ✕
+          </button>
+        </div>
+
+        {/* Modal Content */}
+        <div className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+          {q.reviewPending && (
+            <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 flex items-center gap-2 flex-wrap">
+              <span className="flex-1 min-w-0 text-sky-900 font-semibold">Ekip yükledi, kontrolünüzü bekliyor. Kontrol edip üstteki "Resmi Teklif" ile PDF olarak müşteriye gönderin.</span>
+              {onMarkReviewed && (
+                <button onClick={() => { onMarkReviewed(q); }}
+                  className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-bold bg-sky-600 text-white hover:bg-sky-700 whitespace-nowrap">
+                  <Check className="w-3.5 h-3.5" /> Kontrol ettim
+                </button>
+              )}
+            </div>
+          )}
+          
+          {/* Stepper / Status Controller */}
+          <div className={readOnly ? 'hidden' : ''}>
+            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
+              Teklif Durumu
+            </label>
+            <div className={`grid gap-2 ${isPassive(q) ? 'grid-cols-4' : 'grid-cols-3'}`}>
+              {isPassive(q) && <span className="p-2 rounded-lg text-xs font-bold border text-center bg-[#173F73] text-white border-[#173F73] shadow-sm" title="Neden seçildi: bekleyenlerde sayılmaz">Pasif</span>}
+              {(['gonderildi', 'onaylandi', 'iptal'] as QuoteStatus[]).map((st) => {
+                const isCurrent = q.status === st && !(st === 'gonderildi' && isPassive(q));
+                const badge = { label: STATUS_LABEL[st] };
+                return (
+                  <button
+                    key={st}
+                    onClick={() => {
+                      // Pasif teklifte "Beklemede"ye basmak nedeni kaldırır (yeniden karar bekler)
+                      const clear = st === 'gonderildi' && isPassive(q);
+                      onUpdateQuoteStatus(q.id, st, clear ? '' : undefined);
+                    }}
+                    className={`p-2 rounded-lg text-xs font-bold border transition-all text-center ${
+                      isCurrent
+                        ? 'bg-brand-500 text-white border-brand-600 shadow-sm'
+                        : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
+                    }`}
+                  >
+                    {badge.label}
+                  </button>
+                );
+              })}
+            </div>
+            {q.status === 'onaylandi' && (() => {
+              const live = quotes.find(q => q.id === q.id) ?? q;
+              return (
+                <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center font-black shrink-0">✓</span>
+                  <span>
+                    {live.approvedBy
+                      ? <>Onaylayan: <b>{live.approvedBy}</b>{live.approvedAt && <> · {new Date(live.approvedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</>}</>
+                      : <b>Onaylandı</b>}
+                    {live.processedAt && <><br />📦 Siparişe alan: <b>{live.processedBy || '—'}</b> · {new Date(live.processedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</>}
+                    {live.approvedAt && !live.processedAt && <><br /><span className="text-amber-700 font-bold">Siparişe alınmayı bekliyor</span></>}
+                  </span>
+                  {isOrderWaiting(live) && !readOnly && onMarkProcessed && (
+                    <button type="button" disabled={processing === live.id}
+                      onClick={async () => {
+                        setProcessing(live.id); setProcessErr('');
+                        const ok = await onMarkProcessed(live);
+                        setProcessing(null);
+                        if (!ok) setProcessErr('Kaydedilemedi, tekrar deneyin.');
+                      }}
+                      className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-60">
+                      {processing === live.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <PackageCheck className="w-4 h-4" />} Siparişe aldım
+                    </button>
+                  )}
+                </div>
+              );
+            })()}
+            {processErr && q.status === 'onaylandi' && <div className="mt-1 text-xs text-rose-700">{processErr}</div>}
+            {q.status === 'gonderildi' && (() => {
+              const cur = splitReason(q.lostReason);
+              const save = (reason: string, note: string) => {
+                const v = reason ? [reason, note.trim()].filter(Boolean).join(' · ') : '';
+                onUpdateQuoteStatus(q.id, q.status, v);
+              };
+              return (
+                <div className="mt-2 rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2">
+                  <div className="text-[11px] font-bold text-slate-600">Neden bekliyor? <span className="font-normal text-slate-500">· "{ACTIVE_REASONS.join('", "')}" dışındaki bir neden seçilirse teklif Pasif olur, bekleyenlerde sayılmaz</span></div>
+                  {isPassive(q) && <div className="rounded-lg bg-[#EEF2F7] border border-[#173F73]/15 px-2.5 py-1.5 text-[11px] font-bold text-[#173F73]">Pasif: bu teklif artık beklenmiyor. Nedeni kaldırırsanız yeniden Beklemede olur.</div>}
+                  <div className="flex flex-wrap gap-1.5">
+                    {PENDING_REASONS.map(r => (
+                      <button key={r} onClick={() => save(cur.reason === r ? '' : r, reasonNote)}
+                        className={`px-2.5 py-1 rounded-full border text-[11px] font-bold ${cur.reason === r ? 'bg-[#173F73] border-[#173F73] text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'}`}>
+                        {r}
+                      </button>
+                    ))}
+                  </div>
+                  {cur.reason && (
+                    <input value={reasonNote} onChange={e => setReasonNote(e.target.value)}
+                      onBlur={() => reasonNote.trim() !== cur.note && save(cur.reason, reasonNote)}
+                      placeholder={cur.reason === 'Rakip daha ucuz' ? 'Rakip firma ve fiyatı (ör. ABC Isı 45.000 TL)' : 'Kısa not (isteğe bağlı)'}
+                      className="w-full px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs bg-white" />
+                  )}
+                </div>
+              );
+            })()}
+            {q.status === 'gonderildi' && !isPassive(q) && onPatchQuote && (
+              <div className="mt-2"><FollowUpBox quote={q} onChange={d => onPatchQuote(q.id, { followUpAt: d })} /></div>
+            )}
+          </div>
+
+          {!readOnly && onPatchQuote && (
+            <ValidityBox quote={q} priceChanged={changes?.length || 0}
+              onExtend={day => onPatchQuote(q.id, { validUntil: day })}
+              onRevise={edit} />
+          )}
+
+          {changes && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50/60 p-3">
+              <div className="text-xs font-black text-rose-700 mb-1.5">Teklif verildikten sonra {changes!.length} kalemin fiyatı değişti</div>
+              <div className="space-y-1 max-h-40 overflow-y-auto">
+                {changes!.map(c => (
+                  <div key={c.code} className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="min-w-0 break-words leading-snug text-slate-700">{c.name}</span>
+                    <span className="shrink-0 tabular-nums text-slate-500">{c.old.toLocaleString('tr-TR')} → <b className="text-slate-900">{c.now.toLocaleString('tr-TR')}</b> <b className={c.pct > 0 ? 'text-rose-600' : 'text-emerald-600'}>{c.pct > 0 ? '+' : ''}%{Math.round(c.pct * 100)}</b></span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-[11px] text-slate-600 mt-2">Müşteri onaylamadan önce revize teklif göndermeyi düşünün (Düzenle / Revize Et).</p>
+            </div>
+          )}
+
+          {/* Items Table */}
+          {(q.items?.length || 0) > 0 && (
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
+                Talep Edilen Malzemeler ({q.items?.length || 0} Kalem)
+              </label>
+              <span className="text-xs font-bold text-slate-900">
+                Toplam: {formatQuoteAmount(q)}
+              </span>
+            </div>
+            <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+                  <tr>
+                    <th className="p-2">Malzeme / Ürün</th>
+                    <th className="p-2">Miktar</th>
+                    <th className="p-2 text-right">Birim Fiyat</th>
+                    <th className="p-2 text-right">Toplam</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200">
+                  {q.items?.map((it, idx) => (
+                    <tr key={idx} className="hover:bg-white">
+                      <td className="p-2 font-medium text-slate-900">{it.productName}</td>
+                      <td className="p-2 text-slate-600">{it.quantity} {it.unit}</td>
+                      <td className="p-2 text-right text-slate-600">{it.unitPrice > 0 ? `${trMoney(it.unitPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
+                      <td className="p-2 text-right font-bold text-slate-900">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+          )}
+
+          <RevisionsBox quote={q} rates={rates} older={older} onPrint={onPrintQuote} />
+
+          <QuoteFiles quote={q} requests={requests} />
+
+          {/* Notes */}
+          {q.notes && (
+            <div>
+              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
+                Notlar
+              </label>
+              <p className="p-2.5 bg-slate-50 border border-slate-200 rounded-lg text-xs text-slate-700">
+                {q.notes}
+              </p>
+            </div>
+          )}
+
+          {/* Danger zone delete */}
+          <div className="flex justify-between items-center pt-2 text-xs text-slate-500">
+            <span>{rates.date ? `Kur: 1 USD = ${rates.USD.toLocaleString('tr-TR')} TL · 1 EUR = ${rates.EUR.toLocaleString('tr-TR')} TL (TCMB ${rates.date})` : ''}</span>
+            <button
+              hidden={readOnly}
+              onClick={() => {
+                if (confirm('Bu teklifi silmek istediğinize emin misiniz?')) {
+                  onDeleteQuote(q.id);
+                  onClose();
+                }
+              }}
+              className="text-rose-600 hover:underline flex items-center gap-1"
+            >
+              <Trash2 className="w-3.5 h-3.5" />
+              Teklifi Sil
+            </button>
+          </div>
+
+        </div>
+
+      </div>
+    </div>
+  );
+};
