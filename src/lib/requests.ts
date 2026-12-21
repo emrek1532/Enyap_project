@@ -45,8 +45,6 @@ export interface QuoteRequest {
   cancelledAt?: string | null;
 }
 
-/** Talep iptal nedenleri (biri seçilir ya da not yazılır) */
-export const CANCEL_REASONS = ['Yanlış talep', 'Mükerrer talep', 'Müşteri vazgeçti', 'Başka yerden aldı', 'Fiyat istemiyor'];
 
 export type CheckState = 'bekliyor' | 'revize' | 'onaylandi';
 /** Teklifi onay bekleyen ya da revize istenen talep (teklif Teklifler'de görünmez) */
