@@ -135,7 +135,7 @@ async function adminCall(body: Record<string, unknown>) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
-export const createUser = (u: { email: string; password: string; fullName: string; role: 'isparta' | 'istanbul'; isAdmin: boolean; perms: Profile['perms'] }) =>
+export const createUser = (u: { email: string; password: string; fullName: string; isAdmin: boolean; perms: Profile['perms'] }) =>
   adminCall({ action: 'create', ...u });
 export const setUserPassword = (id: string, password: string) => adminCall({ action: 'password', id, password });
 export const renameUser = (id: string, fullName: string) => adminCall({ action: 'rename', id, fullName });

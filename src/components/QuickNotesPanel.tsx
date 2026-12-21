@@ -99,7 +99,7 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, current
                     </span>
                   )}
                   <span>{new Date(n.createdAt).toLocaleString('tr-TR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</span>
-                  <span>{n.author === 'istanbul' ? 'İstanbul' : n.author === 'isparta' ? 'Isparta' : n.author}</span>
+                  {!n.assignedTo && nameOf(n.createdBy) && <span>{nameOf(n.createdBy)}</span>}
                   {n.updatedBy && n.updatedAt && n.updatedAt !== n.createdAt && <span title={new Date(n.updatedAt).toLocaleString('tr-TR')}>· değiştiren: {n.updatedBy}</span>}
                 </div>
               </button>
