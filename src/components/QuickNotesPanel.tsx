@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Check, ClipboardCheck, Pin, Trash2 } from 'lucide-react';
+import { Bell, Check, ClipboardCheck, Pin, Trash2, X } from 'lucide-react';
 import { QuickNote, UserRole } from '../types';
 import { NoteComposer } from './NoteComposer';
 import { formatReminder } from '../lib/noteTime';
@@ -21,7 +21,12 @@ type Filter = 'open' | 'tasks' | 'remind' | 'done';
 /** Notlar: üstte yazma kutusu (ses + hatırlatma), altında sade liste */
 export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, currentRole, onSaveNote, onDeleteNote, highlightId, meId }) => {
   // Bana atanmış açık görev varsa sayfa "Görevler" sekmesiyle açılır
-  const [filter, setFilter] = useState<Filter>(() => notes.some(n => !n.done && n.assignedTo && n.assignedTo === meId) ? 'tasks' : 'open');
+  const [filter, setFilter] = useState<Filter>(() => {
+    // Bildirimden gelen not: bulunduğu sekmede açılır
+    const h = highlightId ? notes.find(n => n.id === highlightId) : undefined;
+    if (h) return h.done ? 'done' : h.assignedTo ? 'tasks' : 'open';
+    return notes.some(n => !n.done && n.assignedTo && n.assignedTo === meId) ? 'tasks' : 'open';
+  });
   const [assignees, setAssignees] = useState<Assignee[]>([]);
   useEffect(() => { fetchNoteAssignees().then(setAssignees, () => undefined); }, []);
   const nameOf = (id?: string | null) => assignees.find(a => a.id === id)?.fullName || '';
@@ -117,3 +122,16 @@ export const QuickNotesPanel: React.FC<QuickNotesPanelProps> = ({ notes, current
     </div>
   );
 };
+
+/** Bildirimden açılan not: Notlar geniş pencerede, bildirim kutusunun üstünde; kapatınca altta kalan yerinde durur */
+export const NoteOverlay: React.FC<QuickNotesPanelProps & { onClose: () => void }> = ({ onClose, ...p }) => (
+  <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
+    <div onClick={e => e.stopPropagation()} className="bg-[#F1F6FC] w-full sm:max-w-4xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden">
+      <div className="px-4 sm:px-6 py-3.5 pt-safe-3 sm:pt-3.5 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white flex items-center gap-3 shrink-0">
+        <h3 className="flex-1 min-w-0 font-black text-lg">Notlar</h3>
+        <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0"><X className="w-4 h-4" /></button>
+      </div>
+      <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 pb-safe"><QuickNotesPanel {...p} /></div>
+    </div>
+  </div>
+);

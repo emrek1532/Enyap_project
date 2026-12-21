@@ -214,7 +214,9 @@ export const RequestOverlay: React.FC<{
   onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>, req: QuoteRequest) => void; onOpenQuote: (id: string) => void;
   onExcelQuote: (req: QuoteRequest, file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
   onClose: () => void;
-}> = ({ req, quotes, purchases = [], customers, meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
+  /** Geniş pencere (bildirimden açılınca) */
+  wide?: boolean;
+}> = ({ req, quotes, purchases = [], customers, meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
   const [fetched, setFetched] = useState<Assignee[] | null>(null);
   const assignees = fetched && fetched.length > given.length ? fetched : given;
   const need = !assignees.some(a => a.id !== meId);
@@ -228,15 +230,15 @@ export const RequestOverlay: React.FC<{
   return (
     <RequestDetail req={req} flow={flow} meId={meId} isAdmin={isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={canDelete}
       onSaved={onSaved} onDraft={d => { onClose(); onDraft(d, req); }} onOpenQuote={onOpenQuote}
-      onExcelQuote={(f, a, c) => onExcelQuote(req, f, a, c)} onClose={onClose} />
+      onExcelQuote={(f, a, c) => onExcelQuote(req, f, a, c)} onClose={onClose} wide={wide} />
   );
 };
 
 /** Pencere kabuğu (koyu lacivert başlık bandı) */
-const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode }> = ({ title, sub, onClose, children }) => (
+const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, wide }) => (
   /* Telefonda tam ekran (müşteri kartı gibi): dosyalar yüklendikçe pencere uzayıp yukarı büyümesin */
   <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] overflow-y-auto overscroll-contain">
+    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] overflow-y-auto overscroll-contain`}>
       <div className="sticky top-0 z-10 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="font-black text-lg break-words leading-snug">{title}</h3>
@@ -390,7 +392,8 @@ const RequestDetail: React.FC<{
   onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>) => void;
   onOpenQuote: (id: string) => void; onClose: () => void;
   onExcelQuote: (file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
-}> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
+  wide?: boolean;
+}> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
@@ -425,7 +428,7 @@ const RequestDetail: React.FC<{
   const canApprove = isAdmin || (req.createdBy === meId && req.assignedTo !== meId);
 
   return (
-    <Modal title={req.customerName} sub={`${names.get(req.createdBy || '') || 'Ekip'} · ${new Date(req.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`} onClose={onClose}>
+    <Modal title={req.customerName} sub={`${names.get(req.createdBy || '') || 'Ekip'} · ${new Date(req.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`} onClose={onClose} wide={wide}>
       <div className="flex items-center gap-2 flex-wrap">
         {pill(req)}
         {req.quoteId && <button onClick={() => onOpenQuote(req.quoteId!)} className="text-xs font-bold text-brand-700 inline-flex items-center gap-1 hover:underline">Teklifi aç <ExternalLink className="w-3 h-3" /></button>}
