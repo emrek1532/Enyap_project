@@ -52,7 +52,7 @@ let measureCtx: CanvasRenderingContext2D | null | undefined;
 function nameRows(name: string): number {
   if (measureCtx === undefined) {
     measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
-    if (measureCtx) measureCtx.font = "8pt Arial, Arimo, 'Liberation Sans', Helvetica, sans-serif";
+    if (measureCtx) measureCtx.font = "8pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
   }
   if (!measureCtx) return Math.max(1, Math.ceil(name.length / NAME_CHARS_PER_ROW));
   // Yazı tipi farklarına karşı küçük pay bırak
@@ -177,7 +177,7 @@ const HLine: React.FC<{ y: number; x1?: number; x2?: number }> = ({ y, x1 = 8.2,
 
 const PAGE_CSS = `
 .rq-page{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;color:#000;
-  font-family:Arial,Arimo,'Liberation Sans',Helvetica,sans-serif;font-size:8pt;line-height:1;
+  font-family:Arimo,Arial,'Liberation Sans',Helvetica,sans-serif;font-size:8pt;line-height:1;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rq-t{position:absolute}
 .rq-hl{position:absolute;height:0.35mm;background:#000}
@@ -252,7 +252,13 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     setPdfState('busy'); setPdfFile(null);
     (async () => {
       try {
-        await Promise.race([document.fonts?.ready, new Promise(r => setTimeout(r, 1500))]);
+        // Arimo (Arial ile aynı ölçüler) önce: Android'de "Arial" telefonun kendi yazı tipine
+        // yönleniyordu (Samsung yazı stili), PDF Mikro'dan farklı ve kalınsız çıkıyordu.
+        const faces = ['400 8pt Arimo', '700 8pt Arimo', 'italic 700 8pt Arimo'];
+        await Promise.race([
+          Promise.all(faces.map(f => document.fonts?.load(f).catch(() => undefined))).then(() => document.fonts?.ready),
+          new Promise(r => setTimeout(r, 3000)),
+        ]);
         const root = capRef.current;
         if (!root) throw new Error('sayfa yok');
         await Promise.all(Array.from(root.querySelectorAll('img')).map(img => (img.complete ? Promise.resolve() : img.decode().catch(() => undefined))));
@@ -264,7 +270,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         for (let i = 0; i < els.length; i++) {
           // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
           const canvas = await html2canvas(els[i], {
-            scale: 1.6, backgroundColor: '#ffffff', useCORS: true, logging: false,
+            scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
             ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
           });
           if (i > 0) pdf.addPage();
