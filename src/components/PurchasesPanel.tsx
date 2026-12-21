@@ -1010,6 +1010,15 @@ const PriceLine: React.FC<{ i: FormItem; set: (p: Partial<FormItem>) => void; cu
       </div>
       {line > 0 && <span className="text-[12.5px] text-slate-500 tabular-nums">= <b className="font-semibold text-slate-700">{trMoney(line)} {CUR[cur]}</b></span>}
       {!!i.sale && <span className="text-[12px] text-slate-400 tabular-nums">Satış: {trMoney(i.sale)} {CUR[(i.saleCur || 'TRY') as PoCurrency] || i.saleCur}</span>}
+      {i.listPrice == null && (
+        <div className={`${box} w-24`} title="Yazılan fiyattan iskonto düşülür">
+          <span className="px-1.5 flex items-center bg-[#F8FAFC] border-r border-[#EEF2F7] text-[11px] text-slate-400">İsk. %</span>
+          <input inputMode="decimal" value={dText ?? ''} placeholder="0" aria-label="Alış iskontosu"
+            onChange={e => { const d = Math.min(100, parseNum(e.target.value)) || undefined; setDText(e.target.value); if (d && i.price) set({ listPrice: i.price, listCur: cur, disc: d }); }}
+            onBlur={() => setDText(null)}
+            className="flex-1 min-w-0 px-2 text-[13px] text-right tabular-nums outline-none" />
+        </div>
+      )}
     </div>
     </div>
   );
