@@ -481,14 +481,15 @@ const QuoteList: React.FC<{ quotes: Quote[]; onOpenQuote?: (id: string) => void 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
       {quotes.slice(0, n).map(q => (
-        <button key={q.id} type="button" onClick={() => onOpenQuote?.(q.id)} className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-brand-50/40">
-          <span className="text-xs text-slate-500 tabular-nums w-20 shrink-0">{new Date(q.createdAt).toLocaleDateString('tr-TR')}</span>
+        <button key={q.id} type="button" onClick={() => onOpenQuote?.(q.id)} className="w-full text-left px-3 py-2.5 flex items-start gap-3 hover:bg-brand-50/40">
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-bold text-slate-900 break-words">{q.customerName}</span>
-            <span className="block text-xs text-slate-500">No {q.quoteNumber || '—'}</span>
+            <span className="block text-xs text-slate-500 tabular-nums">{new Date(q.createdAt).toLocaleDateString('tr-TR')} · No {q.quoteNumber || '—'}</span>
           </span>
-          <span className="text-sm font-bold text-slate-800 tabular-nums shrink-0">{trMoney(q.totalAmount || 0)} {q.currency}</span>
-          <StatusPill status={q.status} />
+          <span className="shrink-0 flex flex-col items-end gap-1">
+            <span className="text-sm font-bold text-slate-800 tabular-nums whitespace-nowrap">{trMoney(q.totalAmount || 0)} {q.currency}</span>
+            <StatusPill status={q.status} />
+          </span>
         </button>
       ))}
       {quotes.length > n && <MoreBtn busy={false} onClick={() => setN(n + 30)} />}
