@@ -1141,6 +1141,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             requests={requests}
             customers={data.customers || []}
             quotes={data.quotes}
+            purchases={purchases}
             meId={profile.id}
             assignees={assignees}
             canEdit={can(profile, 'quotes', 'edit')}

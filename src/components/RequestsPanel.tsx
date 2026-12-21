@@ -5,6 +5,9 @@ import { listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
+import { formatQuoteAmount } from '../lib/money';
+import type { PurchaseOrder } from '../lib/purchases';
+import { FlowBar, FlowTimeline, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
   Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
@@ -36,6 +39,8 @@ export const RequestsPanel: React.FC<{
   requests: QuoteRequest[];
   customers: Customer[];
   quotes: Quote[];
+  /** Satın alma siparişleri (teklife bağlı sipariş verildiyse "Siparişe alındı" sayılır) */
+  purchases?: PurchaseOrder[];
   meId: string;
   assignees: Assignee[];
   canEdit: boolean;
@@ -53,7 +58,7 @@ export const RequestsPanel: React.FC<{
   newRequest?: number;
   shared?: SharedRequestInput | null;
   onSharedUsed?: () => void;
-}> = ({ requests, customers, quotes, meId, assignees: given, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
+}> = ({ requests, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
   const [tab, setTab] = useState<Tab>('open');
   const [q, setQ] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -79,9 +84,27 @@ export const RequestsPanel: React.FC<{
     done: requests.filter(r => r.status === 'yuklendi').length,
     cancel: requests.filter(r => r.status === 'iptal').length,
   };
-  const list = requests.filter(r => (tab === 'open' ? isOpen(r) : tab === 'mine' ? isOpen(r) && r.assignedTo === meId : tab === 'done' ? r.status === 'yuklendi' : r.status === 'iptal'))
-    .filter(r => !q.trim() || foldTr(`${r.customerName} ${r.note || ''} ${r.rawText || ''}`).includes(foldTr(q)));
+  // Özet: dönem + ölçü (kart) + kişi süzgeci; aşama zamanları bellekteki teklif/siparişten
+  const [period, setPeriod] = useState<Period>('today');
+  const [metric, setMetric] = useState<Metric | null>(null);
+  const [person, setPerson] = useState<string | null>(null);
+  const flows = useMemo(() => {
+    const qm = new Map(quotes.map(x => [x.id, x]));
+    const po = new Map<string, number[]>();
+    for (const o of purchases) if (o.quoteId && o.status !== 'iptal') po.set(o.quoteId, [...(po.get(o.quoteId) || []), Date.parse(o.createdAt)]);
+    return new Map<string, ReqFlow>(requests.map(r => [r.id, buildFlow(r, qm, po)]));
+  }, [requests, quotes, purchases]);
+  const rows = useMemo(() => requests.map(r => ({ r, f: flows.get(r.id)! })), [requests, flows]);
+  const range = periodRange(period);
+  const matchQ = (r: QuoteRequest) => !q.trim() || foldTr(`${r.customerName} ${r.note || ''} ${r.rawText || ''} ${flows.get(r.id)?.quote?.quoteNumber || ''}`).includes(foldTr(q));
+  const byPerson = (r: QuoteRequest) => person === null || (r.assignedTo || '') === person;
+  const list = metric
+    ? rows.filter(x => hitMetric(metric, x.r, x.f, range) && byPerson(x.r) && matchQ(x.r)).sort((a, b) => metricTime(metric, b.f) - metricTime(metric, a.f)).map(x => x.r)
+    : requests.filter(r => (tab === 'open' ? isOpen(r) : tab === 'mine' ? isOpen(r) && r.assignedTo === meId : tab === 'done' ? r.status === 'yuklendi' : r.status === 'iptal'))
+      .filter(r => byPerson(r) && matchQ(r));
   const detail = detailId ? requests.find(r => r.id === detailId) || null : null;
+  const hhmm = (t: number) => new Date(t).toLocaleString('tr-TR', period === 'today' || period === 'yesterday' ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const STEP: Partial<Record<Metric, string>> = { done: 'Yüklendi', approved: 'Onay', ordered: 'Sipariş', cancel: 'İptal' };
 
   return (
     <div className={`${listCard} p-3 sm:p-5 space-y-3`}>
@@ -89,21 +112,35 @@ export const RequestsPanel: React.FC<{
         <SearchBox value={q} onChange={setQ} placeholder="Firma ya da talepte ara…" className="flex-1" />
         {canEdit && <NewButton label="Talep gir" onClick={() => setFormOpen(true)} />}
       </div>
-      <UnderlineTabs<Tab> value={tab} onChange={setTab} items={[
-        { key: 'open', label: `Açık (${counts.open})` },
-        { key: 'mine', label: `Bana atanan (${counts.mine})` },
-        { key: 'done', label: `Teklifi yüklenen (${counts.done})` },
-        { key: 'cancel', label: `İptal (${counts.cancel})` },
-      ]} />
+      <RequestsStats rows={rows} names={names} period={period} onPeriod={setPeriod} metric={metric} onMetric={setMetric} person={person} onPerson={setPerson} />
+      {metric || person !== null ? (
+        <div className="flex items-center gap-2 flex-wrap rounded-xl bg-[#EAF5FC] px-3 py-2 text-xs text-[#173F73]">
+          <b className="text-sm">{metric ? METRIC_LABEL[metric] : 'Talepler'}</b>
+          {metric && metric !== 'open' && <span>· {PERIODS.find(p => p.key === period)!.label}</span>}
+          {person !== null && <span>· {person ? names.get(person) || '—' : 'Atanmadı'}</span>}
+          <span className="font-bold">({list.length})</span>
+          <span className="flex-1" />
+          <button onClick={() => { setMetric(null); setPerson(null); }} className="px-2.5 py-1 rounded-lg bg-white border border-[#cfe3f3] font-bold inline-flex items-center gap-1"><X className="w-3 h-3" /> Süzgeci kaldır</button>
+        </div>
+      ) : null}
+      {!metric && (
+        <UnderlineTabs<Tab> value={tab} onChange={setTab} items={[
+          { key: 'open', label: `Açık (${counts.open})` },
+          { key: 'mine', label: `Bana atanan (${counts.mine})` },
+          { key: 'done', label: `Teklifi yüklenen (${counts.done})` },
+          { key: 'cancel', label: `İptal (${counts.cancel})` },
+        ]} />
+      )}
       {!list.length && (
         <div className="py-10 text-center text-sm text-slate-500">
           <Inbox className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-          {tab === 'open' ? 'Açık talep yok.' : 'Bu bölümde talep yok.'}
-          {canEdit && tab === 'open' && <div className="mt-3"><button onClick={() => setFormOpen(true)} className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-bold">Talep gir</button></div>}
+          {metric ? 'Bu dönemde kayıt yok.' : tab === 'open' ? 'Açık talep yok.' : 'Bu bölümde talep yok.'}
+          {canEdit && !metric && tab === 'open' && <div className="mt-3"><button onClick={() => setFormOpen(true)} className="px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-bold">Talep gir</button></div>}
         </div>
       )}
       <div className="divide-y divide-slate-100">
         {list.map(r => {
+          const f = flows.get(r.id)!;
           return (
             <button key={r.id} onClick={() => setDetailId(r.id)} className="w-full text-left py-3 px-1 sm:px-2 flex items-start gap-3 hover:bg-brand-50/40 rounded-xl">
               <span className="w-10 h-10 rounded-2xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0">
@@ -118,8 +155,16 @@ export const RequestsPanel: React.FC<{
                 <span className="block text-[11px] text-slate-500 mt-0.5">
                   {ago(r.createdAt)} · {names.get(r.createdBy || '') || 'Ekip'}{r.assignedTo ? ` → ${names.get(r.assignedTo) || '—'}` : ''}
                   {r.files.length ? ` · ${r.files.length} dosya` : ''}
+                  {metric && STEP[metric] ? ` · ${STEP[metric]} ${hhmm(metricTime(metric, f))}` : ''}
                 </span>
+                <FlowBar r={r} f={f} />
               </span>
+              {f.quote && (
+                <span className="text-right shrink-0">
+                  {f.quote.quoteNumber && f.quote.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {f.quote.quoteNumber}</span>}
+                  {f.quote.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatQuoteAmount(f.quote)}</span>}
+                </span>
+              )}
             </button>
           );
         })}
@@ -131,7 +176,7 @@ export const RequestsPanel: React.FC<{
           onSaved={r => { setFormOpen(false); onSharedUsed?.(); onSaved(r, { created: true }); setDetailId(r.id); }} />
       )}
       {detail && (
-        <RequestDetail req={detail} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={!!canDelete}
+        <RequestDetail req={detail} flow={flows.get(detail.id)!} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={!!canDelete}
           onSaved={r => onSaved(r)} onDraft={d => { setDetailId(null); onDraft(d, detail); }} onOpenQuote={onOpenQuote}
           onExcelQuote={(f, a, c) => onExcelQuote(detail, f, a, c)}
           onClose={() => setDetailId(null)} />
@@ -294,11 +339,11 @@ const RequestForm: React.FC<{
 
 /** Talep detayı: dosyalar, not; "Teklif gir" ile müşteri dolu teklif formu açılır (PDF'ten / yazıdan doldurulabilir) */
 const RequestDetail: React.FC<{
-  req: QuoteRequest; customers: Customer[]; assignees: Assignee[]; names: Map<string, string>; canEdit: boolean; canDelete: boolean;
+  req: QuoteRequest; flow: ReqFlow; customers: Customer[]; assignees: Assignee[]; names: Map<string, string>; canEdit: boolean; canDelete: boolean;
   onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>) => void;
   onOpenQuote: (id: string) => void; onClose: () => void;
   onExcelQuote: (file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
-}> = ({ req, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
+}> = ({ req, flow, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
   const [xls, setXls] = useState<File | null>(null);
@@ -341,6 +386,7 @@ const RequestDetail: React.FC<{
           </select>
         )}
       </div>
+      <FlowTimeline r={req} f={flow} names={names} />
       {req.note && <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-amber-900"><b>Not:</b> {req.note}</div>}
       {req.rawText && (
         <div>
