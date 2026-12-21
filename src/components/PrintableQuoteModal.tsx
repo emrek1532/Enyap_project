@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
+import { foldName } from '../lib/customerInsights';
 
 interface PrintableQuoteModalProps {
   quote: Quote | null;
@@ -118,8 +119,22 @@ const importedTotals = (q: Quote): Record<Cur, Totals> => {
 };
 
 /** Dosya adı: "Enorpa Enerji EK20260004 16-10-2026" (firma adı aynen, teklif no işaretsiz, tarih) */
+/** PDF adında firma kısa adı: "Üçler İnşaat San.ve Tic.Ltd.Şti." → "Üçler İnşaat" (şirket türü ekleri atılır, en çok 3 kelime) */
+const FILE_FIRM_STOP = new Set(['ve', 'san', 'sanayi', 'tic', 'ticaret', 'ltd', 'limited', 'sti', 'sirketi', 'as', 'ith', 'ihr', 'paz', 'pazarlama', 'malz', 'muhendislik', 'taahhut', 'taah']);
+const fileFirm = (name: string) => {
+  const words = name.split(/\s+-\s*|-(?=\s*\p{Lu})/u)[0].trim().split(/\s+/);
+  const out: string[] = [];
+  for (const w of words) {
+    const f = foldName(w).replace(/[.,]/g, '');
+    if (out.length && (FILE_FIRM_STOP.has(f) || /\./.test(w.slice(0, -1)) || (w.endsWith('.') && w.length <= 6))) break;
+    out.push(w.replace(/[.,]+$/, ''));
+    if (out.length === 3) break;
+  }
+  return out.join(' ') || name;
+};
+
 const fileNameFor = (q: Quote) => {
-  const firm = q.customerName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const firm = fileFirm(q.customerName).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '');
   const d = new Date(q.createdAt);
   const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
