@@ -974,12 +974,17 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
 
 
+  // Ayrı kayıt olarak girilmiş eski revizyonlar ("63470" → "63470-R1"): listelerde, bekleyenlerde ve raporlarda sayılmaz
+  const superseded = useMemo(() => supersededMap(data.quotes), [data.quotes]);
+  // Onay bekleyen / revize istenen talep teklifleri onaylanana dek Teklifler'de ve özetlerde görünmez
+  const heldQuotes = useMemo(() => new Set(requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!)), [requests]);
+  const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   // Bekleyen işler: bana atanan açık talepler, (yöneticiyse) kontrol bekleyen teklifler → menüde ve uygulama simgesinde sayı
   const myOpenRequests = requests.filter(r => r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor')).length;
-  const reviewCount = profile.isAdmin ? data.quotes.filter(q => q.reviewPending).length : 0;
+  const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending).length : 0;
   const myOpenTasks = data.notes.filter(n => !n.done && n.assignedTo === profile.id).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
-  const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? data.quotes.filter(isOrderWaiting).length : 0;
+  const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).length : 0;
   // Satın alma: takibi bende olan, termini bugün ya da geçmiş açık siparişler
   const myUrgentPo = purchases.filter(p => isUrgentFor(p, profile.id)).length;
   const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo };
@@ -1040,11 +1045,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     return () => window.removeEventListener('keydown', on);
   }, []);
   // Sayfa başlığı bandındaki özet rakamlar (cihazdaki veriden)
-  // Ayrı kayıt olarak girilmiş eski revizyonlar ("63470" → "63470-R1"): listelerde, bekleyenlerde ve raporlarda sayılmaz
-  const superseded = useMemo(() => supersededMap(data.quotes), [data.quotes]);
-  // Onay bekleyen / revize istenen talep teklifleri onaylanana dek Teklifler'de ve özetlerde görünmez
-  const heldQuotes = useMemo(() => new Set(requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!)), [requests]);
-  const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   const olderVersions = useMemo(() => {
     const m = new Map<string, Quote[]>();
     data.quotes.forEach(q => { const live = superseded.get(q.id); if (live) m.set(live.id, [...(m.get(live.id) || []), q]); });
