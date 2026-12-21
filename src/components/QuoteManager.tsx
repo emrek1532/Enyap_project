@@ -1,7 +1,7 @@
 import { createPortal } from 'react-dom';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Share2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, Phone, BellRing, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
+import { Share2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, Phone, BellRing, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
 import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
 import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays } from '../lib/quoteRules';
@@ -10,7 +10,7 @@ import { SwipeRow } from './SwipeRow';
 import { quoteNo, isPassive, viewStatus } from '../lib/quoteRules';
 import { SortHeader, SortState, nextSort, compareText, SortDir, MobileSortSelect } from './SortHeader';
 import { QuoteDetailModal } from './QuoteDetailModal';
-import type { QuoteRequest } from '../lib/requests';
+import { fetchRequestQuoteIds, type QuoteRequest } from '../lib/requests';
 import { formatTl, quoteTry, useRates } from '../lib/rates';
 import { usePriceChanges } from '../lib/priceWatch';
 import { textMatcher } from '../lib/materials';
@@ -37,7 +37,8 @@ const addedKey = (q: Quote) => {
 const SORT_KEY = 'enyap-quote-sort';
 const SAVED_KEY = 'enyap-quote-saved-filters';
 /** Kayıtlı filtre: sık kullanılan arama/durum/şehir/tarih birleşimi (bu cihazda saklanır) */
-interface SavedFilter { name: string; status: string; city: string; from: string; to: string; search: string; preset?: string | null; pay?: string[] }
+interface SavedFilter { name: string; status: string; city: string; from: string; to: string; search: string; preset?: string | null; pay?: string[]; src?: SrcKey }
+type SrcKey = 'all' | 'talep' | 'direkt';
 const readJson = <T,>(k: string, d: T): T => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v ?? d; } catch { return d; } };
 const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
 /** Ödeme şekli anahtarı ve etiketi (boşsa 'none' = belirtilmemiş) */
@@ -128,6 +129,16 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const selectedQuote = selectedQuoteRaw ? (quotes.find(x => x.id === selectedQuoteRaw.id) ? { ...selectedQuoteRaw, ...quotes.find(x => x.id === selectedQuoteRaw.id)! } : selectedQuoteRaw) : null;
   /** Ödeme şekli süzgeci (birden çok seçilebilir; 'none' = belirtilmemiş) */
   const [payFilter, setPayFilter] = useState<string[]>([]);
+  /** Kaynak: talepten gelen (bağlı talebi var) / direkt verilen */
+  const [srcFilter, setSrcFilter] = useState<SrcKey>('all');
+  const [serverReqIds, setServerReqIds] = useState<Set<string> | null>(null);
+  useEffect(() => { let on = true; fetchRequestQuoteIds().then(s => on && setServerReqIds(s)).catch(() => undefined); return () => { on = false; }; }, []);
+  const reqByQuote = useMemo(() => {
+    const m = new Map<string, QuoteRequest>();
+    (requests || []).forEach(r => { if (r.quoteId && !r.deletedAt) m.set(r.quoteId, r); });
+    return m;
+  }, [requests]);
+  const fromRequest = (q: Quote) => reqByQuote.has(q.id) || !!serverReqIds?.has(q.id);
   const togglePay = (k: string) => { setPayFilter(v => (v.includes(k) ? v.filter(x => x !== k) : [...v, k])); setPage(0); };
   const [saved, setSavedState] = useState<SavedFilter[]>(() => { const v = readJson<SavedFilter[]>(SAVED_KEY, []); return Array.isArray(v) ? v : []; });
   const setSaved = (v: SavedFilter[]) => { setSavedState(v); writeJson(SAVED_KEY, v); };
@@ -216,6 +227,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const filteredQuotes = useMemo(() => {
     return baseQuotes
       .filter(quote => !payFilter.length || payFilter.includes(payKey(quote.paymentTerm)))
+      .filter(quote => srcFilter === 'all' || (srcFilter === 'talep') === fromRequest(quote))
       .sort((a, b) => {
         let r = 0;
         switch (sort.key) {
@@ -230,13 +242,16 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         return (sort.dir === 'asc' ? r : -r) || (b.createdAt || '').localeCompare(a.createdAt || '');
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [baseQuotes, payFilter, sort, netTry]);
+  }, [baseQuotes, payFilter, srcFilter, reqByQuote, serverReqIds, sort, netTry]);
 
   const cities = useMemo(
     () => [...new Set(quotes.map((q) => q.city).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'tr')),
     [quotes]
   );
   const payCounts = useMemo(() => { const m = new Map<string, number>(); baseQuotes.forEach(q => { const k = payKey(q.paymentTerm); m.set(k, (m.get(k) || 0) + 1); }); return m; }, [baseQuotes]);
+  const srcCount = useMemo(() => { const n = baseQuotes.filter(fromRequest).length; return { talep: n, direkt: baseQuotes.length - n }; },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [baseQuotes, reqByQuote, serverReqIds]);
   const followUpCount = useMemo(() => quotes.filter(q => followDue(q)).length, [quotes]);
   const orderCount = useMemo(() => quotes.filter(isOrderWaiting).length, [quotes]);
   const expiringCount = useMemo(() => quotes.filter(q => isExpiring(q, today)).length, [quotes, today]);
@@ -256,10 +271,10 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
       ['Bu yıl', iso(new Date(d.getFullYear(), 0, 1)), iso(d)],
     ];
   }, []);
-  const hasExtraFilters = payFilter.length > 0 || cityFilter !== 'all' || !!dateFrom || !!dateTo || !!searchTerm;
+  const hasExtraFilters = payFilter.length > 0 || srcFilter !== 'all' || cityFilter !== 'all' || !!dateFrom || !!dateTo || !!searchTerm;
   const resetFilters = () => {
     setSearchTerm(''); setStatusFilter('all');
-    setCityFilter('all'); setDateFrom(''); setDateTo(''); setByApproved(false); setPayFilter([]); setPage(0);
+    setCityFilter('all'); setDateFrom(''); setDateTo(''); setByApproved(false); setPayFilter([]); setSrcFilter('all'); setPage(0);
   };
 
   const getStatusBadge = (status: QuoteStatus | 'pasif') => {
@@ -287,12 +302,12 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   };
   const activePreset = datePresets.find(([, f, t]) => f === dateFrom && t === dateTo)?.[0] ?? null;
   const filteredSum = filteredQuotes.reduce((t, q) => t + (netTry.get(q.id) || 0), 0);
-  const filtering = !!(payFilter.length || searchTerm.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
+  const filtering = !!(payFilter.length || srcFilter !== 'all' || searchTerm.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
 
   // Sayfa başlığındaki rakamlar filtreyi izlesin (tarih ön ayarının adı ya da aralık; yalnız durum/şehir/aramada "Süzülen")
   const viewCb = useRef(onViewChange);
   viewCb.current = onViewChange;
-  const viewFiltering = !!(payFilter.length || deferredSearch.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
+  const viewFiltering = !!(payFilter.length || srcFilter !== 'all' || deferredSearch.trim() || statusFilter !== 'all' || cityFilter !== 'all' || dateFrom || dateTo);
   const trDay = (v: string) => v.split('-').reverse().slice(0, 2).join('.');
   const viewLabel = activePreset ?? (dateFrom || dateTo ? `${dateFrom ? trDay(dateFrom) : '…'}–${dateTo ? trDay(dateTo) : '…'}` : 'Süzülen');
   useEffect(() => { viewCb.current?.(viewFiltering ? { quotes: filteredQuotes, label: viewLabel } : null); }, [filteredQuotes, viewFiltering, viewLabel]);
@@ -324,19 +339,19 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
 
   // Kayıtlı filtreler
   const saveCurrent = () => {
-    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Bugün aranacak', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', payFilter.map(payLabel).join('+'), searchTerm.trim()].filter(Boolean).join(' · ');
+    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Bugün aranacak', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', srcFilter === 'talep' ? 'Talepten' : srcFilter === 'direkt' ? 'Direkt' : '', payFilter.map(payLabel).join('+'), searchTerm.trim()].filter(Boolean).join(' · ');
     const name = prompt('Bu filtreye bir ad verin', def || 'Filtrem')?.trim();
     if (!name) return;
-    setSaved([...saved.filter(f => f.name !== name), { name, status: statusFilter, city: cityFilter, from: dateFrom, to: dateTo, search: searchTerm, preset: activePreset, pay: payFilter }].slice(-8));
+    setSaved([...saved.filter(f => f.name !== name), { name, status: statusFilter, city: cityFilter, from: dateFrom, to: dateTo, search: searchTerm, preset: activePreset, pay: payFilter, src: srcFilter }].slice(-8));
   };
   const applySaved = (f: SavedFilter) => {
-    setStatusFilter(f.status || 'all'); setCityFilter(f.city || 'all'); setSearchTerm(f.search || ''); setPayFilter(f.pay || []);
+    setStatusFilter(f.status || 'all'); setCityFilter(f.city || 'all'); setSearchTerm(f.search || ''); setPayFilter(f.pay || []); setSrcFilter(f.src || 'all');
     // "Bu ay" gibi ön ayarlar bugüne göre yeniden hesaplanır
     const p = f.preset ? datePresets.find(x => x[0] === f.preset) : undefined;
     setDateFrom(p ? p[1] : f.from || ''); setDateTo(p ? p[2] : f.to || ''); setPage(0);
   };
   const savedActive = (f: SavedFilter) => f.status === statusFilter && f.city === cityFilter && (f.search || '') === searchTerm
-    && [...(f.pay || [])].sort().join() === [...payFilter].sort().join()
+    && [...(f.pay || [])].sort().join() === [...payFilter].sort().join() && (f.src || 'all') === srcFilter
     && (f.preset ? f.preset === activePreset : (f.from || '') === dateFrom && (f.to || '') === dateTo);
 
   const moreMenu = (quote: Quote) => menuFor === quote.id && createPortal(
@@ -368,7 +383,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
       )}
       <div className={listCard}>
         {/* Filtreler */}
-        <FilterBar className="p-3 sm:p-4 flex flex-col xl:flex-row gap-2" active={(payFilter.length ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (cityFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
+        <FilterBar className="p-3 sm:p-4 flex flex-col xl:flex-row gap-2" active={(payFilter.length ? 1 : 0) + (srcFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (cityFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
           search={<><SearchBox value={searchTerm} onChange={v => { setSearchTerm(v); setPage(0); }} placeholder="Müşteri adı veya teklif no..." className="flex-1" /></>}
           action={canNew && <NewButton label="Yeni Teklif" onClick={onOpenNewQuote} />}>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap xl:flex-nowrap gap-2">
@@ -429,6 +444,20 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               Tarih: onay tarihine göre <span aria-hidden className="text-sm leading-none">×</span>
             </button>
           )}
+        </div>
+        {/* Kaynak: talepten gelen / direkt (WhatsApp, talepsiz) verilen */}
+        <div className="px-3 sm:px-4 pb-3 sm:pb-4 -mt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          <span className="shrink-0 text-xs font-bold text-slate-500 mr-0.5">Kaynak:</span>
+          {([['talep', 'Talepten'], ['direkt', 'Direkt']] as const).map(([k, label]) => {
+            const on = srcFilter === k;
+            return (
+              <button key={k} type="button" onClick={() => { setSrcFilter(on ? 'all' : k); setPage(0); }} aria-pressed={on}
+                className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-bold whitespace-nowrap ${on ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-[#006DBB]/40'}`}>
+                {on && <Check className="w-3.5 h-3.5" />}{label}
+                <span className={`tabular-nums font-semibold ${on ? 'text-sky-100' : 'text-slate-400'}`}>{srcCount[k]}</span>
+              </button>
+            );
+          })}
         </div>
         {/* Ödeme şekli: birden çok seçilebilir (ör. Peşin + Kredi kartı) */}
         <div className="px-3 sm:px-4 pb-3 sm:pb-4 -mt-1 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
@@ -499,6 +528,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 flex-wrap">
                   <StatusPill status={viewStatus(quote)} />
+                  {fromRequest(quote) && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 bg-violet-50 text-violet-700 border-violet-200" title="Müşteri talebinden gelen teklif"><Inbox className="w-3 h-3" />Talep</span>}
                   {priceBadge(quote.id)}
                   {quote.status === 'gonderildi' && quote.lostReason && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
                   {extraBadges(quote)}
@@ -546,6 +576,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                   </td>
                   <td className="py-3 px-3">
                     <StatusPill status={viewStatus(quote)} />
+                    {fromRequest(quote) && <span className="mt-1 block w-fit"><span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 bg-violet-50 text-violet-700 border-violet-200" title="Müşteri talebinden gelen teklif"><Inbox className="w-3 h-3" />Talep</span></span>}
                     {approvedDay(quote) && <span className="mt-1 block text-[11px] font-semibold text-[#008F79] tabular-nums whitespace-nowrap" title={quote.approvedBy ? `Onaylayan: ${quote.approvedBy}` : undefined}>Onay: {approvedDay(quote)}</span>}
                     {priceChanges.has(quote.id) && <span className="mt-1 block w-fit">{priceBadge(quote.id)}</span>}
                     {quote.status === 'gonderildi' && quote.lostReason && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
