@@ -91,6 +91,7 @@ const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.Pu
 const ReceiptsPanel = lazy(() => loaders.receipts().then(m => ({ default: m.ReceiptsPanel })));
 const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
 const PurchaseOverlay = lazy(() => loaders.purchases().then(m => ({ default: m.PurchaseOverlay })));
+const DayReportModal = lazy(() => import('./components/DayReportModal').then(m => ({ default: m.DayReportModal })));
 const NoteOverlay = lazy(() => loaders.notes().then(m => ({ default: m.NoteOverlay })));
 const ReturnsPanel = lazy(() => import('./components/ReturnsPanel').then(m => ({ default: m.ReturnsPanel })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
@@ -997,6 +998,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const openNotif = (n: HomeNotif) => {
     const p = new URLSearchParams((n.url || '').split('?')[1] || '');
     const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note'), po = p.get('open-purchase');
+    // Gün sonu raporu (eski bildirimlerde adres yok: başlıktan ve bildirim gününden)
+    const dr = p.get('day-report') || (/Bugün ekip/.test(n.title) ? new Date(n.at).toLocaleDateString('sv-SE') : null);
+    if (dr && profile.isAdmin) { setDayReport(dr); return; }
     // Bildirim kutusu açık kalır; ilgili kayıt üstünde geniş pencerede açılır, kapatınca bildirimlere dönülür
     if (q) setOpenQuoteId(q);
     else if (r) {
@@ -1009,6 +1013,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     } else if (nt) setNotifNote(nt);
   };
   const [notifPo, setNotifPo] = useState<string | null>(null);
+  // Gün sonu raporu: bildirimden (/?day-report=YYYY-MM-DD) ya da bildirim kutusundan açılır (yalnız yönetici)
+  const [dayReport, setDayReport] = useState<string | null>(() => profile.isAdmin ? new URLSearchParams(window.location.search).get('day-report') : null);
+  useEffect(() => { if (new URLSearchParams(window.location.search).has('day-report')) window.history.replaceState(window.history.state, '', '/'); }, []);
   const [notifNote, setNotifNote] = useState<string | null>(null);
   const notifPoLive = notifPo ? purchases.find(x => x.id === notifPo) || null : null;
   useEffect(() => {
@@ -1380,6 +1387,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       />
 
       {notifOpen && <NotificationsModal items={inbox.items} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
+      {dayReport && <Suspense fallback={null}><DayReportModal day={dayReport} onClose={() => setDayReport(null)} /></Suspense>}
       {toolMode && (
         <QuickToolsModal
           mode={toolMode}
