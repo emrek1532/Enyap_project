@@ -66,8 +66,8 @@ export const ShortcutKeys: React.FC<{ variant: 'icon' | 'dark' | 'wide'; classNa
           <KeyRound className="w-4 h-4" />
         </button>
       ) : (
-        <button onClick={show} className={`flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 ${className}`}>
-          <KeyRound className="w-4 h-4 text-brand-600" /> Kestirme anahtarı
+        <button onClick={show} className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 ${className}`}>
+          <KeyRound className="w-3.5 h-3.5 text-brand-600" /> Kestirme anahtarı
         </button>
       )}
       {open && createPortal(
