@@ -1129,7 +1129,7 @@ const waPhone = (p?: string) => {
 const ISSUE: [ReceiptIssue, string][] = [['yok', 'Sorun yok'], ['eksik', 'Eksik geldi'], ['hasarli', 'Hasarlı geldi']];
 type Panel = 'confirm' | 'receive' | 'due' | 'remove' | null;
 /** "148.500,00 TL + 300,00 USD" */
-const curText = (t: Partial<Record<PoCurrency, number>>) => (Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => `${trMoney(t[c]!)} ${CUR[c]}`).join(' + ');
+const curText = (t: Partial<Record<PoCurrency, number>>) => (Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => `${trMoney(t[c]!)}\u00A0${CUR[c]}`).join(' + '); // tutar ile para birimi arasında bölünmeyen boşluk: "TL" alt satıra inmez
 const mapCur = (t: Partial<Record<PoCurrency, number>>, f: (v: number) => number) => Object.fromEntries((Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => [c, Math.round(f(t[c]!) * 100) / 100])) as Partial<Record<PoCurrency, number>>;
 /** KDV %20 ve KDV dahil tutar (detaydaki Alış/Satış kutularında) */
 const VatLine: React.FC<{ t: Partial<Record<PoCurrency, number>> }> = ({ t }) => (
@@ -1326,10 +1326,10 @@ const OrderDetail: React.FC<{
 
       {/* Tutar ve kâr: tek satır (düzeltme "Düzenle"de) */}
       {(buy > 0 || sale) && (
-        <div className={`grid gap-2 ${sale ? 'grid-cols-3' : 'grid-cols-1'}`}>
+        <div className={`grid gap-2 ${sale ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1'}`}>
           <Info k="Alış (KDV hariç)" v={buy ? <>{curText(buyCur)}<VatLine t={buyCur} /></> : '—'} />
           {sale && <Info k="Satış (KDV hariç)" v={<>{curText(sale.byCur)}<VatLine t={sale.byCur} /></>} />}
-          {sale && <Info k="Kâr" v={profit != null ? <span className={profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>%{Math.round((profit / (profitBase || 1)) * 100)} <span className="block text-[12px] font-medium">{trMoney(profit)} {one ? CUR[one] : 'TL'}</span></span>
+          {sale && <Info k="Kâr" v={profit != null ? <span className={profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>%{Math.round((profit / (profitBase || 1)) * 100)} <span className="block text-[12px] font-medium">{trMoney(profit)}{'\u00A0'}{one ? CUR[one] : 'TL'}</span></span>
             : !buy ? <span className="block text-[12.5px] font-medium leading-snug text-slate-500">Alış fiyatı girilmemiş{canEdit && <> · <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-700 underline underline-offset-2">gir</button></>}</span>
             : '—'} />}
         </div>
