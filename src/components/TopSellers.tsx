@@ -135,6 +135,7 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
                 <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black tabular-nums ${i < 3 ? 'bg-[#006DBB] text-white' : 'bg-[#F1F6FC] text-[#5E7491]'}`}>{i + 1}</span>
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-bold text-[#17365D] leading-snug break-words">{r.name}</div>
+                  <div className="sm:hidden mt-0.5 text-sm tabular-nums"><b className="text-[#17365D]">{by === 'amount' ? tl(r.amount) : `${trNum(r.qty)} ${r.unit.toLocaleLowerCase('tr')}`}</b> <span className="text-[11px] text-[#5E7491]">· {by === 'amount' ? `${trNum(r.qty)} ${r.unit.toLocaleLowerCase('tr')}` : tl(r.amount)}</span></div>
                   <div className="text-[11px] text-[#5E7491] leading-snug">
                     {r.code ? <span className="tabular-nums">{r.code} · </span> : ''}<b className="text-[#173F73]">{r.firms.length} firma</b> · {r.quoteCount} teklif · son {dmy(r.last)}
                   </div>
@@ -142,7 +143,7 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
                     <div className="h-full rounded-full bg-[#006DBB]" style={{ width: `${Math.max(3, (val / max) * 100)}%` }} />
                   </div>
                 </div>
-                <div className="text-right shrink-0">
+                <div className="hidden sm:block text-right shrink-0">
                   <div className={`text-sm tabular-nums whitespace-nowrap ${by === 'amount' ? 'font-black text-[#17365D]' : 'font-bold text-[#5E7491]'}`}>{tl(r.amount)}</div>
                   <div className={`tabular-nums whitespace-nowrap ${by === 'qty' ? 'text-sm font-black text-[#17365D]' : 'text-[11px] text-[#5E7491]'}`}>{trNum(r.qty)} {r.unit.toLocaleLowerCase('tr')}</div>
                 </div>

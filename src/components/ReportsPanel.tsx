@@ -332,8 +332,8 @@ const WaitingReasons: React.FC<{ rows: [string, { n: number; amt: number; list: 
         return (
           <div key={k} className="text-xs">
             <button type="button" onClick={() => setOpen(isOpen ? null : k)} aria-expanded={isOpen} className="w-full text-left rounded-lg px-1.5 py-1 hover:bg-[#F1F6FC]">
-              <div className="flex justify-between gap-2 mb-0.5">
-                <span className="font-semibold text-[#17365D] flex items-center gap-1 min-w-0"><ChevronRight className={`w-3.5 h-3.5 shrink-0 text-[#5E7491] transition-transform ${isOpen ? 'rotate-90' : ''}`} />{k}</span>
+              <div className="flex flex-wrap justify-between gap-x-2 mb-0.5">
+                <span className="font-semibold text-[#17365D] flex items-center gap-1"><ChevronRight className={`w-3.5 h-3.5 shrink-0 text-[#5E7491] transition-transform ${isOpen ? 'rotate-90' : ''}`} />{k}</span>
                 <span className="tabular-nums text-[#5E7491] whitespace-nowrap"><b className="text-[#0B2343]">{pct(v.n, total)}</b> · {v.n} teklif · <b className="text-[#17365D]">{tl(v.amt)}</b></span>
               </div>
               <div className="h-1.5 rounded-full bg-[#EEF3F9] overflow-hidden"><div className={`h-full rounded-full ${k === 'Neden girilmemiş' ? 'bg-slate-300' : 'bg-[#006DBB]'}`} style={{ width: `${Math.max(2, (v.amt / Math.max(1, totalAmt)) * 100)}%` }} /></div>
