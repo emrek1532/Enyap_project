@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { dragProps, useHomeLayout } from '../lib/homeDock';
 import { Home, LogOut, Bell, BellOff } from 'lucide-react';
 import { disablePush, enablePush, pushEnabled, pushSupported } from '../lib/push';
 import { HelpGuide } from './HelpGuide';
@@ -54,10 +56,17 @@ export const BottomNav: React.FC<{
   notifCount?: number;
   onNotifs?: () => void;
 }> = ({ sections, primary, active, onOpen, onHome, notifCount = 0, onNotifs }) => {
-  const main = primary.map(id => sections.find(s => s.id === id)).filter(Boolean) as NavSection[];
-  const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0) => (
-    <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined}
-      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-end pb-[7px] gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${on ? 'text-[#0B1B33] font-extrabold' : 'text-[#1F2937] font-semibold'}`}>
+  // Bant kullanıcıya göre (basılı tut + sürükle); varsayılan `primary`
+  const all = sections.map(s => s.id);
+  const { view, drag } = useHomeLayout(all, primary);
+  const main = view.dock.map(id => sections.find(s => s.id === id)).filter(Boolean) as NavSection[];
+  const ghost = drag && sections.find(s => s.id === drag.id);
+  // Banttan çıkan simgenin düğmesi sürükleme bitene dek gizli kalır (kaldırılırsa dokunuş olayları kesiliyor)
+  const gone = drag?.from === 'dock' && !view.dock.includes(drag.id) ? ghost : undefined;
+  const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0, slot?: number) => (
+    <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined} hidden={slot === -1}
+      {...(slot !== undefined ? { ...dragProps(key, 'dock', all, primary), 'data-slot': `dock:${slot}` } : { 'data-zone': 'dock', 'data-fixed': '1' })}
+      className={`relative flex-1 min-w-0 h-[52px] flex flex-col items-center justify-end pb-[7px] gap-[3px] text-[10px] max-[359px]:text-[9px] tracking-[-0.01em] whitespace-nowrap transition ${drag?.id === key ? 'opacity-30' : ''} ${on ? 'text-[#0B1B33] font-extrabold' : 'text-[#1F2937] font-semibold'}`}>
       {on ? (
         // Açık sayfa: simge bardan yukarı taşan parlak lacivert yuvarlakta
         <span className="absolute left-1/2 -translate-x-1/2 -top-[20px] w-[46px] h-[46px] rounded-full bg-[linear-gradient(180deg,var(--color-brand-500)_0%,var(--color-brand-700)_55%,var(--color-brand-900)_100%)] text-white flex items-center justify-center shadow-[0_0_0_5px_#F1F6FC,inset_0_1.5px_0_rgba(255,255,255,0.35),0_10px_16px_-6px_rgba(4,55,101,0.6)]">
@@ -72,16 +81,24 @@ export const BottomNav: React.FC<{
   const bar = 'pointer-events-auto bg-white border border-slate-900/[0.08] shadow-[0_12px_26px_-12px_rgba(15,23,42,0.45)]';
   return (
     <nav className="vt-tabbar md:hidden fixed bottom-0 inset-x-0 z-40 px-2 pb-[calc(env(safe-area-inset-bottom,0px)+8px)] flex items-end gap-1.5 pointer-events-none">
-      <div className={`${bar} flex-1 min-w-0 h-[58px] rounded-full flex items-end px-1 pb-[3px]`}>
+      <div data-zone="dock" className={`${bar} flex-1 min-w-0 h-[58px] rounded-full flex items-end px-1 pb-[3px] ${drag ? 'ring-2 ring-brand-300' : ''}`}>
         {item('home', 'Ana Sayfa', Home, active === 'home', onHome)}
-        {main.map(s => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge))}
+        {main.map((s, i) => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge, i))}
+        {gone && item(gone.id, gone.title, gone.icon, false, () => {}, 0, -1)}
       </div>
       {onNotifs && (
-        <button onClick={onNotifs} aria-label="Bildirimler" className={`${bar} relative shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full flex items-center justify-center text-[#0F172A]`}>
+        <button onClick={onNotifs} aria-label="Bildirimler" data-zone="dock" data-fixed="1" className={`${bar} relative shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full flex items-center justify-center text-[#0F172A]`}>
           <Bell className="w-[22px] h-[22px]" strokeWidth={2.3} />
           <Dot n={notifCount} className="-top-1 -right-1" />
         </button>
       )}
+      {ghost && drag && createPortal(
+        // Sürüklenen simge parmağı izler
+        <div className="fixed z-[80] pointer-events-none -translate-x-1/2 -translate-y-1/2 w-[76px] rounded-2xl bg-white/95 shadow-[0_18px_34px_-10px_rgba(15,40,80,0.55)] px-1 py-2 flex flex-col items-center gap-1 scale-110"
+          style={{ left: drag.x, top: drag.y - 28 }}>
+          <span className={`w-10 h-10 rounded-xl flex items-center justify-center ${ghost.tone}`}><ghost.icon className="w-5 h-5" /></span>
+          <span className="max-w-full truncate text-[11px] font-bold text-[#173F73]">{ghost.title}</span>
+        </div>, document.body)}
     </nav>
   );
 };
