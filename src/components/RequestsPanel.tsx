@@ -515,7 +515,7 @@ const CheckBox: React.FC<{
       <div className="flex items-start gap-2">
         {waiting ? <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" /> : <RotateCcw className="w-5 h-5 text-rose-600 shrink-0" />}
         <div className="flex-1 min-w-0">
-          <div className={`font-black ${waiting ? 'text-indigo-900' : 'text-rose-800'}`}>{waiting ? 'Teklif onay bekliyor' : 'Revize istendi'}</div>
+          <div className={`font-black ${waiting ? 'text-indigo-900' : 'text-rose-800'}`}>{waiting ? (req.checkNote ? 'Revize yüklendi · onay bekliyor' : 'Teklif onay bekliyor') : 'Revize istendi'}</div>
           <div className="text-xs text-slate-600">
             {waiting
               ? (canApprove ? "Teklifi inceleyin; doğruysa onaylayın, yanlış ya da eksikse revize isteyin. Onaylanınca Teklifler'de görünür." : "Onaylanınca Teklifler'de görünür; müşteriye göndermeden önce onayı bekleyin.")
@@ -529,7 +529,7 @@ const CheckBox: React.FC<{
           </button>
         )}
       </div>
-      {!waiting && req.checkNote && <div className="rounded-xl bg-white border border-rose-200 px-3 py-2 text-sm text-rose-900 whitespace-pre-wrap"><b>Düzeltilecek:</b> {req.checkNote}</div>}
+      {req.checkNote && <div className={`rounded-xl bg-white border px-3 py-2 text-sm whitespace-pre-wrap ${waiting ? 'border-indigo-200 text-slate-700' : 'border-rose-200 text-rose-900'}`}><b>{waiting ? 'İstenen düzeltme:' : 'Düzeltilecek:'}</b> {req.checkNote}</div>}
       <button onClick={onOpen} className="w-full py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 flex items-center justify-center gap-1.5"><ExternalLink className="w-4 h-4" /> Teklifi incele</button>
       {canApprove && waiting && !rev && (
         <div className="grid grid-cols-2 gap-2">
