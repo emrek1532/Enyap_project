@@ -53,6 +53,8 @@ interface QuoteManagerProps {
   quotes: Quote[];
   /** Bellekteki talepler: teklife bağlı talebin dosyaları "Ekler"de görünür */
   requests?: QuoteRequest[];
+  /** "Talep" rozetine dokununca: teklife bağlı talebi pencerede aç */
+  onOpenRequestOf?: (quoteId: string) => void;
   currentRole: UserRole;
   onOpenNewQuote: () => void;
   /** Yeni teklif düğmesi gösterilsin mi (yetki) */
@@ -87,6 +89,7 @@ interface QuoteManagerProps {
 export const QuoteManager: React.FC<QuoteManagerProps> = ({
   quotes,
   requests,
+  onOpenRequestOf,
   currentRole,
   onOpenNewQuote,
   canNew,
@@ -316,6 +319,13 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const setFollow = (q: Quote, day: string | undefined) => onPatchQuote?.(q.id, { followUpAt: day });
 
   // Takip / geçerlilik rozetleri (liste ve kartlarda)
+  /** Talepten gelen teklif rozeti; dokununca talep penceresi açılır */
+  const reqBadge = (q: Quote) => (
+    <button type="button" onClick={() => onOpenRequestOf?.(q.id)} disabled={!onOpenRequestOf} title="Talebi aç"
+      className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 bg-violet-50 text-violet-700 border-violet-200 hover:bg-violet-100 disabled:cursor-default">
+      <Inbox className="w-3 h-3" />Talep
+    </button>
+  );
   const extraBadges = (q: Quote) => {
     if (!isPendingQuote(q)) return null;
     const exp = daysToExpiry(q, today);
@@ -528,7 +538,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-1 flex-wrap">
                   <StatusPill status={viewStatus(quote)} />
-                  {fromRequest(quote) && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 bg-violet-50 text-violet-700 border-violet-200" title="Müşteri talebinden gelen teklif"><Inbox className="w-3 h-3" />Talep</span>}
+                  {fromRequest(quote) && reqBadge(quote)}
                   {priceBadge(quote.id)}
                   {quote.status === 'gonderildi' && quote.lostReason && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
                   {extraBadges(quote)}
@@ -576,7 +586,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                   </td>
                   <td className="py-3 px-3">
                     <StatusPill status={viewStatus(quote)} />
-                    {fromRequest(quote) && <span className="mt-1 block w-fit"><span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 bg-violet-50 text-violet-700 border-violet-200" title="Müşteri talebinden gelen teklif"><Inbox className="w-3 h-3" />Talep</span></span>}
+                    {fromRequest(quote) && <span className="mt-1 block w-fit">{reqBadge(quote)}</span>}
                     {approvedDay(quote) && <span className="mt-1 block text-[11px] font-semibold text-[#008F79] tabular-nums whitespace-nowrap" title={quote.approvedBy ? `Onaylayan: ${quote.approvedBy}` : undefined}>Onay: {approvedDay(quote)}</span>}
                     {priceChanges.has(quote.id) && <span className="mt-1 block w-fit">{priceBadge(quote.id)}</span>}
                     {quote.status === 'gonderildi' && quote.lostReason && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}

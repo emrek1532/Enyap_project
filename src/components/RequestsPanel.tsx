@@ -206,6 +206,32 @@ export const RequestsPanel: React.FC<{
   );
 };
 
+/** Talep penceresi tek başına (Teklifler'de "Talep" rozetine dokununca; sayfa değişmez, kapatınca liste yerinde kalır) */
+export const RequestOverlay: React.FC<{
+  req: QuoteRequest; quotes: Quote[]; purchases?: PurchaseOrder[]; customers: Customer[]; meId: string; assignees: Assignee[];
+  canEdit: boolean; canDelete: boolean; isAdmin: boolean;
+  onEditQuote?: (id: string) => void; onApproved?: (id: string) => void;
+  onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>, req: QuoteRequest) => void; onOpenQuote: (id: string) => void;
+  onExcelQuote: (req: QuoteRequest, file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
+  onClose: () => void;
+}> = ({ req, quotes, purchases = [], customers, meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
+  const [fetched, setFetched] = useState<Assignee[] | null>(null);
+  const assignees = fetched && fetched.length > given.length ? fetched : given;
+  const need = !assignees.some(a => a.id !== meId);
+  useEffect(() => { if (need) fetchAssignees().then(setFetched, () => undefined); }, [need]);
+  const names = useMemo(() => new Map(assignees.map(a => [a.id, a.fullName])), [assignees]);
+  const flow = useMemo(() => {
+    const po = new Map<string, number[]>();
+    for (const o of purchases) if (o.quoteId && o.quoteId === req.quoteId && o.status !== 'iptal') po.set(o.quoteId, [...(po.get(o.quoteId) || []), Date.parse(o.createdAt)]);
+    return buildFlow(req, new Map(quotes.filter(x => x.id === req.quoteId).map(x => [x.id, x])), po);
+  }, [req, quotes, purchases]);
+  return (
+    <RequestDetail req={req} flow={flow} meId={meId} isAdmin={isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={canDelete}
+      onSaved={onSaved} onDraft={d => { onClose(); onDraft(d, req); }} onOpenQuote={onOpenQuote}
+      onExcelQuote={(f, a, c) => onExcelQuote(req, f, a, c)} onClose={onClose} />
+  );
+};
+
 /** Pencere kabuğu (koyu lacivert başlık bandı) */
 const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode }> = ({ title, sub, onClose, children }) => (
   /* Telefonda tam ekran (müşteri kartı gibi): dosyalar yüklendikçe pencere uzayıp yukarı büyümesin */

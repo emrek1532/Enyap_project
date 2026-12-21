@@ -90,6 +90,13 @@ export function fetchRequestQuoteIds(): Promise<Set<string>> {
   return reqQuoteIds;
 }
 
+/** Teklife bağlı talep (bellekte yoksa; Teklifler'de "Talep" rozetine dokununca) */
+export async function fetchRequestByQuote(quoteId: string): Promise<QuoteRequest | null> {
+  const data = must(await supabase.from('quote_requests').select('*').eq('quote_id', quoteId).is('deleted_at', null)
+    .order('created_at', { ascending: false }).limit(1));
+  return data?.[0] ? fromRow(data[0]) : null;
+}
+
 export async function fetchRequest(id: string): Promise<QuoteRequest | null> {
   const data = must(await supabase.from('quote_requests').select('*').eq('id', id).maybeSingle());
   return data ? fromRow(data) : null;
