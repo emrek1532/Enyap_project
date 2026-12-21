@@ -8,7 +8,7 @@ import { SuggestInput } from './SuggestInput';
 import { quoteAmountParts } from '../lib/money';
 import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
-import { FlowBar, FlowTimeline, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
+import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
   Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
@@ -130,7 +130,7 @@ export const RequestsPanel: React.FC<{
       {metric || person !== null ? (
         <div className="flex items-center gap-2 flex-wrap rounded-xl bg-[#EAF5FC] px-3 py-2 text-xs text-[#173F73]">
           <b className="text-sm">{metric ? METRIC_LABEL[metric] : 'Talepler'}</b>
-          {metric && metric !== 'open' && <span>· {PERIODS.find(p => p.key === period)!.label}</span>}
+          {metric && !NOW_METRICS.includes(metric) && <span>· {PERIODS.find(p => p.key === period)!.label}</span>}
           {person !== null && <span>· {person ? names.get(person) || '—' : 'Atanmadı'}</span>}
           <span className="font-bold">({list.length})</span>
           <span className="flex-1" />
