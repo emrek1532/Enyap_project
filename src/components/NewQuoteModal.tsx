@@ -672,7 +672,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
             <FileText className="w-4 h-4" />
             <span className="hidden sm:inline">Resmi Teklif · Gönder</span><span className="sm:hidden">Resmi Teklif</span>
           </button>
-          ) : (
+          ) : null}
+          {/* Düzenlemede de (revize) muhasebe PDF'inden kalemler doldurulabilir */}
           <button
             type="button"
             onClick={() => pdfInputRef.current?.click()}
@@ -683,7 +684,6 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
             {pdfBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
             <span className="hidden sm:inline">PDF'ten Doldur</span><span className="sm:hidden">PDF</span>
           </button>
-          )}
           <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" hidden
             onChange={e => { const f = e.target.files?.[0]; if (f) fillFromPdf(f); e.target.value = ''; }} />
           <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15" aria-label="Kapat"><X className="w-5 h-5" /></button>
