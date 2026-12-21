@@ -8,6 +8,7 @@ import { CheckCircle2, ClipboardCheck, Clock3, FileUp, Inbox, PackageCheck, XCir
 import type { Quote } from '../types';
 import type { QuoteRequest } from '../lib/requests';
 import { ChipRow } from './ListUI';
+import { quoteNo } from '../lib/quoteRules';
 
 export type Period = 'today' | 'yesterday' | 'week' | 'month';
 export const PERIODS: { key: Period; label: string }[] = [
@@ -160,7 +161,7 @@ export const RequestsStats: React.FC<{
 export const FlowBar: React.FC<{ r: QuoteRequest; f: ReqFlow }> = ({ r, f }) => {
   const steps: { label: string; on: boolean; cls: string }[] = [
     { label: 'Talep', on: true, cls: 'bg-sky-500' },
-    { label: f.done ? `Teklif · ${dur(f.done - f.created)}` : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
+    { label: f.done ? `Teklif · ${dur(f.done - f.created)}` : r.checkState === 'bekliyor' ? 'Onayda' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
     { label: 'Onay', on: !!f.approved, cls: 'bg-indigo-500' },
     { label: 'Sipariş', on: !!f.ordered, cls: 'bg-violet-500' },
   ];
@@ -169,7 +170,7 @@ export const FlowBar: React.FC<{ r: QuoteRequest; f: ReqFlow }> = ({ r, f }) => 
     <span className="mt-1.5 grid grid-cols-4 gap-1 max-w-md">
       {steps.map((s, i) => (
         <span key={i} className="min-w-0">
-          <span className={`block h-1.5 rounded-full ${s.on ? s.cls : i === 1 && r.status === 'hazirlaniyor' ? 'bg-amber-300' : 'bg-slate-200'}`} />
+          <span className={`block h-1.5 rounded-full ${s.on ? s.cls : i === 1 && r.status === 'hazirlaniyor' ? (r.checkState === 'bekliyor' ? 'bg-indigo-300' : r.checkState === 'revize' ? 'bg-rose-300' : 'bg-amber-300') : 'bg-slate-200'}`} />
           <span className={`block text-[10px] mt-0.5 truncate ${s.on ? 'text-slate-700 font-bold' : 'text-slate-400'}`}>{s.label}</span>
         </span>
       ))}
@@ -185,7 +186,7 @@ export const FlowTimeline: React.FC<{ r: QuoteRequest; f: ReqFlow; names: Map<st
   const who = (id?: string | null) => (id ? names.get(id) : undefined);
   const items: { label: string; t?: number; sub?: string; dot: string }[] = [
     { label: 'Talep girildi', t: f.created, sub: who(r.createdBy), dot: 'bg-sky-500' },
-    { label: 'Teklif yüklendi', t: f.done, sub: [q?.quoteNumber && q.quoteNumber !== '-' ? `No ${q.quoteNumber}` : '', f.done ? `${dur(f.done - f.created)} içinde` : '', who(r.assignedTo)].filter(Boolean).join(' · '), dot: 'bg-emerald-500' },
+    { label: 'Teklif yüklendi', t: f.done, sub: [q?.quoteNumber && q.quoteNumber !== '-' ? `No ${quoteNo(q)}` : '', f.done ? `${dur(f.done - f.created)} içinde` : '', who(r.assignedTo)].filter(Boolean).join(' · '), dot: 'bg-emerald-500' },
     { label: 'Müşteri onayladı', t: f.approved, sub: f.approved && f.done ? `tekliften ${dur(f.approved - f.done)} sonra${who(q?.approvedBy) ? ` · ${who(q?.approvedBy)}` : ''}` : undefined, dot: 'bg-indigo-500' },
     { label: 'Siparişe alındı', t: f.ordered, sub: [who(q?.processedBy), f.poCount ? `${f.poCount} satın alma siparişi` : ''].filter(Boolean).join(' · ') || undefined, dot: 'bg-violet-500' },
   ];
