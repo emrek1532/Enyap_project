@@ -6,12 +6,16 @@ import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
 import { quoteAmountParts } from '../lib/money';
+import { formatTl, quoteTry, useRates } from '../lib/rates';
 import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
   Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
+
+// Listede firma adının ilk iki kelimesi (tam ad detayda)
+const twoWords = (s: string) => s.trim().split(/\s+/).slice(0, 2).join(' ');
 
 const ago = (iso: string) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
@@ -102,6 +106,7 @@ export const RequestsPanel: React.FC<{
   const [period, setPeriod] = useState<Period>('today');
   const [metric, setMetric] = useState<Metric | null>(null);
   const [person, setPerson] = useState<string | null>(null);
+  const rates = useRates(quotes);
   const flows = useMemo(() => {
     const qm = new Map(quotes.map(x => [x.id, x]));
     const po = new Map<string, number[]>();
@@ -157,18 +162,18 @@ export const RequestsPanel: React.FC<{
         {list.map(r => {
           const f = flows.get(r.id)!;
           return (
-            <button key={r.id} onClick={() => setDetailId(r.id)} className="w-full text-left py-3 px-1 sm:px-2 flex items-start gap-3 hover:bg-brand-50/40 rounded-xl">
-              <span className="w-10 h-10 rounded-2xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0">
-                {r.files.some(f => f.type.startsWith('image/')) ? <ImageIcon className="w-5 h-5" /> : r.files.length ? <FileSpreadsheet className="w-5 h-5" /> : <FileText className="w-5 h-5" />}
+            <button key={r.id} onClick={() => setDetailId(r.id)} className="w-full text-left py-2.5 px-1 sm:px-2 flex items-start gap-2.5 hover:bg-brand-50/40 rounded-xl">
+              <span className="w-8 h-8 rounded-xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0">
+                {r.files.some(f => f.type.startsWith('image/')) ? <ImageIcon className="w-4 h-4" /> : r.files.length ? <FileSpreadsheet className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
               </span>
               <span className="flex-1 min-w-0">
                 <span className="flex items-center gap-2 flex-wrap">
-                  <span className="font-black text-slate-900 break-words leading-snug">{r.customerName}</span>
+                  <span title={r.customerName} className="text-sm font-black text-slate-900 leading-snug">{twoWords(r.customerName)}</span>
                   {pill(r)}
                 </span>
-                {r.status === 'iptal' && r.cancelReason && <span className="block text-xs font-bold text-slate-600 line-clamp-1">İptal: {r.cancelReason}</span>}
-                {(r.note || r.rawText) && <span className="block text-xs text-slate-600 line-clamp-1">{r.note || r.rawText}</span>}
-                <span className="block text-[11px] text-slate-500 mt-0.5">
+                {r.status === 'iptal' && r.cancelReason && <span className="block text-[11px] font-bold text-slate-600 line-clamp-1">İptal: {r.cancelReason}</span>}
+                {(r.note || r.rawText) && <span className="block text-[11px] text-slate-600 line-clamp-1">{r.note || r.rawText}</span>}
+                <span className="block text-[10px] text-slate-500 mt-0.5">
                   {ago(r.createdAt)} · {names.get(r.createdBy || '') || 'Ekip'}{r.assignedTo ? ` → ${names.get(r.assignedTo) || '—'}` : ''}
                   {r.files.length ? ` · ${r.files.length} dosya` : ''}
                   {metric && STEP[metric] ? ` · ${STEP[metric]} ${hhmm(metricTime(metric, f))}` : ''}
@@ -177,8 +182,8 @@ export const RequestsPanel: React.FC<{
               </span>
               {f.quote && (
                 <span className="text-right shrink-0 max-w-[45%]">
-                  {f.quote.quoteNumber && f.quote.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {quoteNo(f.quote)}</span>}
-                  {f.quote.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums leading-tight">{quoteAmountParts(f.quote).map((x, i) => <span key={i} className="block whitespace-nowrap">{x}</span>)}</span>}
+                  {f.quote.quoteNumber && f.quote.quoteNumber !== '-' && <span className="block text-[10px] font-bold text-slate-500">No {quoteNo(f.quote)}</span>}
+                  {f.quote.totalAmount > 0 && <span className="block text-[13px] font-black text-slate-900 tabular-nums leading-tight whitespace-nowrap">{formatTl(quoteTry(f.quote, rates))}</span>}
                 </span>
               )}
             </button>
