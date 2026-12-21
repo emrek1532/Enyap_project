@@ -9,13 +9,14 @@ import { trMoney } from '../lib/num';
  * Kaynak sunucudaki hareket kaydı (audit_log; yalnız yönetici okur) + girişler. Yalnız açılınca, gün başına tek sorgu.
  */
 type Row = { at: string; actor: string | null; actor_name: string | null; entity: string; op: string; title: string | null; record_id: string | null; changes: Record<string, [unknown, unknown]> | null };
-type Kind = 'qNew' | 'qEdit' | 'qOk' | 'qProc' | 'qCancel' | 'rNew' | 'rDone' | 'rCheck' | 'rCancel' | 'poNew' | 'poShip' | 'poIn'
+type Kind = 'qNew' | 'qEdit' | 'qOk' | 'qProc' | 'qCancel' | 'rNew' | 'rAssign' | 'rDone' | 'rCheck' | 'rCancel' | 'poNew' | 'poShip' | 'poIn'
   | 'col' | 'exp' | 'noteNew' | 'noteDone' | 'cust' | 'rcpt' | 'ret' | 'del' | 'other';
-type Ev = { at: string; kind: Kind; title: string; amount?: { v: number; cur: string } };
+type Ev = { at: string; kind: Kind; title: string; amount?: { v: number; cur: string }; entity: string; id: string | null; who: string; to?: string };
+export type DayRecord = 'quotes' | 'quote_requests' | 'purchase_orders';
 
 const KIND: Record<Kind, string> = {
   qNew: 'Yeni teklif', qEdit: 'Teklif düzenledi', qOk: 'Teklif onaylandı', qProc: 'Siparişe aldı', qCancel: 'Teklif iptal',
-  rNew: 'Talep girdi', rDone: 'Teklif yükledi', rCheck: 'Teklif onayladı', rCancel: 'Talep iptal',
+  rNew: 'Talep girdi', rAssign: 'Talep atadı', rDone: 'Teklif yükledi', rCheck: 'Teklif onayladı', rCancel: 'Talep iptal',
   poNew: 'Satın alma siparişi', poShip: 'Yola çıktı', poIn: 'Malzeme teslim aldı',
   col: 'Tahsilat', exp: 'Harcama', noteNew: 'Not / görev yazdı', noteDone: 'Görev bitirdi', cust: 'Yeni müşteri',
   rcpt: 'Makbuz verdi', ret: 'İade formu', del: 'Sildi', other: 'Diğer düzenleme',
@@ -36,14 +37,15 @@ const nv = (c: Row['changes'], f: string) => c?.[f]?.[1];
 function classify(r: Row): Ev[] {
   const t = r.title || '';
   const c = r.changes;
-  const amt = (): Ev['amount'] => { const v = Number(nv(c, 'amount')); return isFinite(v) && v ? { v, cur: String(nv(c, 'currency') || 'TRY') } : undefined; };
-  if (r.op === 'sil') return [{ at: r.at, kind: 'del', title: t }];
+  const amt = (f = 'amount'): Ev['amount'] => { const v = Number(nv(c, f)); return isFinite(v) && v ? { v, cur: String(nv(c, 'currency') || 'TRY') } : undefined; };
+  const base = { at: r.at, title: t, entity: r.entity, id: r.record_id, who: '' };
+  if (r.op === 'sil') return [{ ...base, kind: 'del' }];
   const ins = r.op === 'ekle';
   const out: Ev[] = [];
-  const add = (kind: Kind, amount?: Ev['amount']) => out.push({ at: r.at, kind, title: t, amount });
+  const add = (kind: Kind, amount?: Ev['amount']) => out.push({ ...base, kind, amount });
   switch (r.entity) {
     case 'quotes':
-      if (ins) add('qNew');
+      if (ins) add('qNew', amt('total_amount'));
       else {
         if (nv(c, 'status') === 'onaylandi') add('qOk');
         if (nv(c, 'status') === 'iptal') add('qCancel');
@@ -59,6 +61,7 @@ function classify(r: Row): Ev[] {
         if (nv(c, 'check_state') === 'onaylandi') add('rCheck');
         if (nv(c, 'status') === 'iptal') add('rCancel');
         if (!out.length && (c?.quote_id || nv(c, 'check_state') === 'bekliyor')) add('rDone');
+        if (!out.length && nv(c, 'assigned_to')) add('rAssign');
       }
       break;
     case 'purchase_orders':
@@ -88,13 +91,14 @@ const parseDay = (s: string) => { const [y, m, d] = s.split('-').map(Number); re
 const hm = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 const first = (n: string) => n.split(' ')[0];
 
-export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = ({ day: day0, onClose }) => {
+export const DayReportModal: React.FC<{ day?: string; onClose: () => void; onOpenRecord?: (e: DayRecord, id: string) => void }> = ({ day: day0, onClose, onOpenRecord }) => {
   const [day, setDay] = useState(day0 && /^\d{4}-\d{2}-\d{2}$/.test(day0) ? day0 : dayKey(new Date()));
   const [rows, setRows] = useState<Row[] | null>(null);
   const [visits, setVisits] = useState<{ user_id: string; at: string }[]>([]);
   const [people, setPeople] = useState<Profile[]>([]);
   const [err, setErr] = useState('');
   const [open, setOpen] = useState<string | null>(null);
+  const [tile, setTile] = useState<string | null>(null);
 
   useEffect(() => { listProfiles().then(setPeople).catch(() => undefined); }, []);
   useEffect(() => {
@@ -118,12 +122,16 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = (
     if (!rows) return null;
     const by = new Map<string, { id: string; name: string; evs: Ev[]; visits: number; last?: string }>();
     const nameOf = (id: string | null, fb: string | null) => people.find(p => p.id === id)?.fullName || fb || 'Sistem';
+    const assignee = (r: Row) => { const v = nv(r.changes, 'assigned_to'); return typeof v === 'string' && v.length > 30 ? people.find(p => p.id === v)?.fullName || 'bir kişi' : undefined; };
     const get = (id: string | null, fb: string | null) => {
       const k = id || fb || 'sistem';
       let p = by.get(k);
       if (!p) { p = { id: k, name: nameOf(id, fb), evs: [], visits: 0 }; by.set(k, p); }
       return p;
     };
+    // Gün içinde sonradan atananlar da "kime"ye girer (son atama)
+    const lastTo = new Map<string, string>();
+    for (const r of rows) { const v = assignee(r); if (v && r.record_id) lastTo.set(`${r.entity}|${r.record_id}`, v); }
     // Aynı teklifin gün içindeki tekrar düzenlemeleri tek sayılır
     const seenEdit = new Set<string>();
     for (const r of rows) {
@@ -134,6 +142,9 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = (
           if (seenEdit.has(k)) continue;
           seenEdit.add(k);
         }
+        e.who = p.name;
+        if (r.op === 'ekle') e.to = lastTo.get(`${r.entity}|${r.record_id}`) || assignee(r);
+        else if (e.kind === 'other' || e.kind === 'rAssign') e.to = assignee(r);
         p.evs.push(e);
         if (!p.last || r.at > p.last) p.last = r.at;
       }
@@ -149,15 +160,16 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = (
     const count = (ks: Kind[], evs = all) => evs.filter(e => ks.includes(e.kind)).length;
     const colSum = new Map<string, number>();
     for (const e of all) if (e.kind === 'col' && e.amount) colSum.set(e.amount.cur, (colSum.get(e.amount.cur) || 0) + e.amount.v);
+    all.sort((x, y) => x.at.localeCompare(y.at));
     return { active, quiet, all, count, colSum };
   }, [rows, visits, people]);
 
   const isToday = day === dayKey(new Date());
-  const shift = (n: number) => { const d = parseDay(day); d.setDate(d.getDate() + n); setDay(dayKey(d)); setOpen(null); };
+  const shift = (n: number) => { const d = parseDay(day); d.setDate(d.getDate() + n); setDay(dayKey(d)); setOpen(null); setTile(null); };
   const label = parseDay(day).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
 
   return (
-    <div className="fixed inset-0 z-[55] bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
       <div onClick={e => e.stopPropagation()} className="bg-[#F1F6FC] w-full sm:max-w-4xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-4 sm:px-6 py-3.5 pt-safe-3 sm:pt-3.5 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white flex items-center gap-2 shrink-0">
           <div className="flex-1 min-w-0">
@@ -173,15 +185,23 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = (
             {err && <p className="text-sm text-rose-600">{err}</p>}
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {TILES.map(t => (
-                <div key={t.label} className="bg-white rounded-2xl border border-[#E2EAF3] px-3 py-2.5">
+                <button key={t.label} onClick={() => setTile(tile === t.label ? null : t.label)} disabled={!rep.count(t.k)}
+                  className={`text-left bg-white rounded-2xl border px-3 py-2.5 disabled:opacity-60 ${tile === t.label ? 'border-[#006DBB] ring-2 ring-[#006DBB]/20' : 'border-[#E2EAF3]'}`}>
                   <div className="text-2xl font-black text-slate-800 tabular-nums">{rep.count(t.k)}</div>
                   <div className="text-xs font-semibold text-slate-500">{t.label}</div>
                   {t.k[0] === 'col' && rep.colSum.size > 0 && (
                     <div className="text-[11px] text-green-700 font-semibold tabular-nums mt-0.5">{[...rep.colSum].map(([c, v]) => `${trMoney(v)} ${c === 'TRY' ? 'TL' : c}`).join(' · ')}</div>
                   )}
-                </div>
+                </button>
               ))}
             </div>
+            {tile && (() => {
+              const t = TILES.find(x => x.label === tile)!;
+              const evs = rep.all.filter(e => t.k.includes(e.kind));
+              const tally = (f: (e: Ev) => string | undefined) => { const m = new Map<string, number>(); for (const e of evs) { const k = f(e); if (k) m.set(k, (m.get(k) || 0) + 1); } return [...m].sort((a, b) => b[1] - a[1]); };
+              const from = tally(e => e.who), to = tally(e => e.to);
+              return <DetailList title={t.label} evs={evs} from={from} to={to} onClose={() => setTile(null)} onOpenRecord={onOpenRecord} />;
+            })()}
 
             {rep.active.length === 0 && <p className="text-sm text-slate-500 text-center py-6">Bu gün kayıtlı işlem yok.</p>}
             <div className="space-y-2">
@@ -210,14 +230,7 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = (
                     </button>
                     {isOpen && p.evs.length > 0 && (
                       <ul className="border-t border-[#E2EAF3] divide-y divide-[#EEF2F7] text-sm">
-                        {p.evs.map((e, i) => (
-                          <li key={i} className="px-3.5 py-2 flex items-baseline gap-3">
-                            <span className="text-xs text-slate-400 tabular-nums w-10 shrink-0">{hm(e.at)}</span>
-                            <span className="text-xs font-semibold text-slate-600 w-32 shrink-0">{KIND[e.kind]}</span>
-                            <span className="flex-1 min-w-0 text-slate-800 break-words">{e.title || '—'}</span>
-                            {e.amount && <span className="text-xs font-semibold tabular-nums text-slate-700 shrink-0">{trMoney(e.amount.v)} {e.amount.cur === 'TRY' ? 'TL' : e.amount.cur}</span>}
-                          </li>
-                        ))}
+                        {p.evs.map((e, i) => <EvLine key={i} e={e} onOpenRecord={onOpenRecord} />)}
                       </ul>
                     )}
                   </div>
@@ -230,6 +243,51 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = (
           </>}
         </div>
       </div>
+    </div>
+  );
+};
+
+const OPENABLE = new Set(['quotes', 'quote_requests', 'purchase_orders']);
+const cur = (c: string) => (c === 'TRY' ? 'TL' : c);
+
+/** Tek işlem satırı: saat · ne · kayıt (→ kime) · tutar; teklif/talep/sipariş dokununca açılır */
+const EvLine: React.FC<{ e: Ev; showWho?: boolean; onOpenRecord?: (e: DayRecord, id: string) => void }> = ({ e, showWho, onOpenRecord }) => {
+  const can = !!onOpenRecord && !!e.id && OPENABLE.has(e.entity) && e.kind !== 'del';
+  const body = <>
+    <span className="text-xs text-slate-400 tabular-nums w-10 shrink-0 pt-0.5">{hm(e.at)}</span>
+    <span className="flex-1 min-w-0">
+      <span className="block text-slate-800 break-words">{e.title || '—'}</span>
+      <span className="block text-xs text-slate-500">
+        {showWho ? <b className="font-semibold text-slate-600">{e.who}</b> : <span className="font-semibold text-slate-600">{KIND[e.kind]}</span>}
+        {showWho && <> · {KIND[e.kind].toLocaleLowerCase('tr')}</>}
+        {e.to && <> → <b className="font-semibold text-[#006DBB]">{e.to}</b></>}
+      </span>
+    </span>
+    {e.amount && <span className="text-xs font-semibold tabular-nums text-slate-700 shrink-0 pt-0.5">{trMoney(e.amount.v)} {cur(e.amount.cur)}</span>}
+    {can && <ChevronRight className="w-4 h-4 text-slate-300 shrink-0 mt-0.5" />}
+  </>;
+  return <li>{can
+    ? <button onClick={() => onOpenRecord!(e.entity as DayRecord, e.id!)} className="w-full text-left px-3.5 py-2 flex items-start gap-3 text-sm hover:bg-slate-50">{body}</button>
+    : <div className="px-3.5 py-2 flex items-start gap-3 text-sm">{body}</div>}</li>;
+};
+
+/** Özet kartına dokununca: o işin tüm kayıtları, kimden / kime dağılımı */
+const DetailList: React.FC<{ title: string; evs: Ev[]; from: [string, number][]; to: [string, number][]; onClose: () => void; onOpenRecord?: (e: DayRecord, id: string) => void }> = ({ title, evs, from, to, onClose, onOpenRecord }) => {
+  const sums = new Map<string, number>();
+  for (const e of evs) if (e.amount) sums.set(e.amount.cur, (sums.get(e.amount.cur) || 0) + e.amount.v);
+  const chips = (l: [string, number][], tone: string) => l.map(([n, c]) => <span key={n} className={`text-xs font-semibold px-2 py-0.5 rounded-full ${tone}`}>{first(n)} {c}</span>);
+  return (
+    <div className="bg-white rounded-2xl border border-[#006DBB]/40 overflow-hidden">
+      <div className="px-3.5 py-2.5 flex items-center gap-2 border-b border-[#E2EAF3]">
+        <span className="flex-1 font-black text-slate-800">{title} · {evs.length}</span>
+        {sums.size > 0 && <span className="text-xs font-semibold text-slate-600 tabular-nums">{[...sums].map(([c, v]) => `${trMoney(v)} ${cur(c)}`).join(' · ')}</span>}
+        <button onClick={onClose} aria-label="Kapat" className="w-7 h-7 flex items-center justify-center rounded-lg bg-slate-100 text-slate-500"><X className="w-3.5 h-3.5" /></button>
+      </div>
+      <div className="px-3.5 py-2 space-y-1.5 border-b border-[#E2EAF3] text-xs">
+        <div className="flex flex-wrap items-center gap-1.5"><span className="text-slate-500 w-12">Yapan</span>{chips(from, 'bg-slate-100 text-slate-700')}</div>
+        {to.length > 0 && <div className="flex flex-wrap items-center gap-1.5"><span className="text-slate-500 w-12">Kime</span>{chips(to, 'bg-[#E8F1FB] text-[#006DBB]')}</div>}
+      </div>
+      <ul className="divide-y divide-[#EEF2F7] max-h-[50vh] overflow-y-auto">{evs.map((e, i) => <EvLine key={i} e={e} showWho onOpenRecord={onOpenRecord} />)}</ul>
     </div>
   );
 };

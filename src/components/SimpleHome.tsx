@@ -3,7 +3,7 @@ import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { ArrowRight, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
+import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
 import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -16,7 +16,7 @@ import { HERO_PHOTO } from './Sections';
 import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
 import { MyTasksCard, OrderWaitingCard, DueChecksCard, TodayCard, RatesCard, QuietCustomersCard } from './HomeCardsDraft';
-import { SmartTodoCard, WeekStripCard, PipelineCard, LikelyWinsCard, TargetCoachCard, ExpectedPaymentsCard, OverdueDebtorsCard, LateForCustomerCard, RequestSpeedCard, type DraftData } from './HomeCardsDraft2';
+import { SmartTodoCard, WeekStripCard, PipelineCard, LikelyWinsCard, TargetCoachCard, ExpectedPaymentsCard, OverdueDebtorsCard, LateForCustomerCard, RequestSpeedCard, DayReportCard, type DraftData } from './HomeCardsDraft2';
 import { MobileTools } from './BottomNav';
 import { AppsSection, EditHomeModal, EditHomeButton, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
 import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
@@ -322,6 +322,7 @@ export const SimpleHome: React.FC<{
     (canQuotes || canMoney) && { id: 'target', title: 'Aylık Hedef', sub: 'Hedefin yüzdesi ve ay sonu tahmini', icon: Target },
     (canQuotes || canMoney) && { id: 'money', title: 'Para özeti', sub: 'Alacak, tahsilat, ürünler', icon: Coins },
     ...(launcher?.draft ? [
+      launcher.draft.onDayReport && { id: 'd-dayend', title: 'Gün sonu raporu', sub: 'Bugün kim ne yaptı, kime ne verildi', icon: ClipboardList },
       { id: 'd-tasks', title: 'Görevlerim (yeni)', sub: 'Sana atanan açık görevler, hatırlatma saati', icon: ListChecks },
       { id: 'd-order', title: 'Sipariş bekleyenler (yeni)', sub: 'Onaylanmış, siparişe alınmamış teklifler', icon: PackageCheck },
       { id: 'd-checks', title: 'Çek / senet vadeleri (yeni)', sub: 'Bu hafta ve 30 gün içinde vadesi gelenler', icon: CalendarClock },
@@ -510,6 +511,7 @@ export const SimpleHome: React.FC<{
         ] as (false | null | undefined | '' | 0 | [string, React.ReactNode])[]).filter(Boolean) as [string, React.ReactNode][];
         const c = launcher?.draft ? { quotes, collections, customers, rates, d: { ...launcher.draft, target: targets.sales }, onOpen: (w: string) => onOpen(w as Tab) } : null;
         const draftCards = (c ? [
+          vis('d-dayend') && c.d.onDayReport && ['d-dayend', <DayReportCard {...c} />],
           vis('d-todo') && ['d-todo', <SmartTodoCard {...c} />],
           vis('d-week') && ['d-week', <WeekStripCard {...c} />],
           vis('d-pipe') && canQuotes && ['d-pipe', <PipelineCard {...c} open={{ onRequest: onOpenRequest, onQuote: onOpenQuoteOver || onShowQuote || onOpenQuote, onPurchase: onOpenPurchase }} />],

@@ -1018,6 +1018,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     } else if (nt) setNotifNote(nt);
   };
   const [notifPo, setNotifPo] = useState<string | null>(null);
+  // Gün sonu raporundaki kayda dokununca: raporun üstünde açılır (sayfa değişmez)
+  const openDayRecord = (e: 'quotes' | 'quote_requests' | 'purchase_orders', id: string) => {
+    if (e === 'quotes') showQuote(id);
+    else if (e === 'quote_requests') openNotif({ id: '', title: '', at: '', read: true, kind: 'request', url: `/?open-request=${id}` });
+    else openNotif({ id: '', title: '', at: '', read: true, kind: 'po', url: `/?open-purchase=${id}` });
+  };
   // Gün sonu raporu: bildirimden (/?day-report=YYYY-MM-DD) ya da bildirim kutusundan açılır (yalnız yönetici)
   const [dayReport, setDayReport] = useState<string | null>(() => profile.isAdmin ? new URLSearchParams(window.location.search).get('day-report') : null);
   useEffect(() => { if (new URLSearchParams(window.location.search).has('day-report')) window.history.replaceState(window.history.state, '', '/'); }, []);
@@ -1162,7 +1168,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSignOut={handleSignOut}
               userEmail={userEmail}
               launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); },
-                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [] } }}
+                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [], onDayReport: profile.isAdmin ? () => setDayReport(new Date().toLocaleDateString('sv-SE')) : undefined } }}
             />
           </KeepAlive>
           </div>
@@ -1392,7 +1398,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       />
 
       {notifOpen && <NotificationsModal items={inbox.items} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
-      {dayReport && <Suspense fallback={null}><DayReportModal day={dayReport} onClose={() => setDayReport(null)} /></Suspense>}
+      {dayReport && <Suspense fallback={null}><DayReportModal day={dayReport} onClose={() => setDayReport(null)} onOpenRecord={openDayRecord} /></Suspense>}
       {toolMode && (
         <QuickToolsModal
           mode={toolMode}

@@ -1,7 +1,7 @@
 // Ana sayfa kartları (v1.47.0, Düzenle ile kapatılabilir): daha işe dönük ana sayfa kartları. Hepsi cihazdaki veriden (ek sorgu yok).
 // Deneme: /preview3/app.html?p=home&cards=1
 import React, { useMemo, useState } from 'react';
-import { Sparkles, CalendarRange, GitBranch, TrendingUp, Flag, HandCoins, AlertTriangle, PhoneCall, Timer, ChevronRight, X } from 'lucide-react';
+import { ClipboardList, Sparkles, CalendarRange, GitBranch, TrendingUp, Flag, HandCoins, AlertTriangle, PhoneCall, Timer, ChevronRight, X } from 'lucide-react';
 import type { Collection, Customer, Quote, QuickNote } from '../types';
 import type { PurchaseOrder } from '../lib/purchases';
 import { isOpenPo, daysLeft, STAGES, stageOf } from '../lib/purchases';
@@ -22,7 +22,7 @@ const gap = (a: string, b: string) => Math.round((new Date(b).getTime() - new Da
 const trDate = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const termDays = (t?: string) => { const m = /(\d+)\s*G[ÜU]N/i.exec(t || ''); return m ? Number(m[1]) : /pe[şs]in|kart/i.test(t || '') ? 0 : null; };
 
-export type DraftData = { notes: QuickNote[]; meId: string; requests: QuoteRequest[]; purchases: PurchaseOrder[]; target: number };
+export type DraftData = { notes: QuickNote[]; meId: string; requests: QuoteRequest[]; purchases: PurchaseOrder[]; target: number; onDayReport?: () => void };
 type Common = { quotes: Quote[]; collections: Collection[]; customers: Customer[]; rates: Rates; d: DraftData; onOpen: (where: string) => void };
 
 /** A. Bugün ne yapmalıyım: tüm modüllerden işler tek listede, önem sırasıyla (gecikmiş > bugün > para) */
@@ -368,6 +368,40 @@ export const RequestSpeedCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
         <div className={`rounded-2xl px-3 py-2 ${open.some(r => hrs(r.createdAt) > 24) ? 'bg-[#FDECEC] text-[#B42318]' : 'bg-[#E6F7F4] text-[#008F79]'}`}><span className="block text-[11px] font-bold">Açık talep</span><span className="block text-[18px] font-black">{open.length}</span></div>
       </div>
       <ul className="px-2 sm:px-3 pb-2">{open.slice(0, 3).map(r => <Row key={r.id} onClick={() => onOpen('requests')} title={r.customerName} sub={r.note || undefined} chip={[`${hrs(r.createdAt)} saat`, hrs(r.createdAt) > 24 ? 'red' : 'blue']} />)}</ul>
+    </section>
+  );
+};
+
+/** Gün sonu raporu (yalnız yönetici): bugünün sayıları cihaz verisinden; dokununca rapor (kim ne yaptı, kime verildi) açılır */
+export const DayReportCard: React.FC<Common> = ({ quotes, collections, rates, d }) => {
+  const today = ymd(new Date());
+  const on = (iso?: string | null) => !!iso && dayOf(iso) === today;
+  const reqs = d.requests.filter(r => on(r.createdAt));
+  const tiles: [string, number][] = [
+    ['Talep', reqs.length],
+    ['Teklif', quotes.filter(q => on(q.createdAt)).length],
+    ['Onay', quotes.filter(q => on(q.approvedAt)).length],
+    ['Siparişe alındı', quotes.filter(q => on(q.processedAt)).length],
+    ['Satın alma', d.purchases.filter(p => on(p.createdAt)).length],
+    ['Tahsilat', collections.filter(c => on(c.createdAt)).length],
+  ];
+  const tl = collections.filter(c => on(c.createdAt) && !/iade/i.test(c.method || '')).reduce((a, c) => a + quoteTry({ totalAmount: c.amount || 0, currency: (c.currency || 'TRY') as Quote['currency'] } as Quote, rates), 0);
+  const open = () => d.onDayReport?.();
+  return (
+    <section className={`${card} cursor-pointer`} onClick={open}>
+      <Head icon={ClipboardList} title="Gün sonu raporu" />
+      <div className="grid grid-cols-3 gap-2 px-4 sm:px-5 pb-2">
+        {tiles.map(([l, n]) => (
+          <div key={l} className="rounded-2xl bg-[#F1F6FC] px-3 py-2">
+            <span className="block text-[18px] font-black text-[#173F73] tabular-nums">{n}</span>
+            <span className="block text-[11px] font-bold text-[#5E7491]">{l}</span>
+          </div>
+        ))}
+      </div>
+      <div className="px-5 pb-3 flex items-center gap-2 text-[12px] font-bold text-[#006DBB]">
+        <span className="flex-1">{tl > 0 ? `Bugün tahsilat ${lira(tl)}` : 'Bugün kim ne yaptı, kime ne verildi'}</span>
+        <span className="flex items-center">Raporu aç <ChevronRight className="w-4 h-4" /></span>
+      </div>
     </section>
   );
 };
