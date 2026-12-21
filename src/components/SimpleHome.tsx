@@ -511,7 +511,7 @@ export const SimpleHome: React.FC<{
         const draftCards = (c ? [
           vis('d-todo') && ['d-todo', <SmartTodoCard {...c} />],
           vis('d-week') && ['d-week', <WeekStripCard {...c} />],
-          vis('d-pipe') && canQuotes && ['d-pipe', <PipelineCard {...c} />],
+          vis('d-pipe') && canQuotes && ['d-pipe', <PipelineCard {...c} open={{ onRequest: onOpenRequest, onQuote: onOpenQuoteOver || onShowQuote || onOpenQuote, onPurchase: onOpenPurchase }} />],
           vis('d-likely') && canQuotes && ['d-likely', <LikelyWinsCard {...c} />],
           vis('d-coach') && canQuotes && ['d-coach', <TargetCoachCard {...c} />],
           vis('d-expected') && canMoney && ['d-expected', <ExpectedPaymentsCard {...c} />],
