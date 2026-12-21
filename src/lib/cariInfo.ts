@@ -16,9 +16,12 @@ export const CARI_FIELDS: (keyof CariInfo)[] = ['street', 'lane', 'postalCode', 
 export function mikroPhone(v: string): string {
   const raw = (v || '').trim();
   // "90(248)" gibi numarası boş, yalnız alan kodu olan kayıt: alan kodu korunur
-  const pm = raw.match(/^\+?(?:90)?\s*\(\s*0?(\d{3})\s*\)\s*$/);
+  const pm = raw.match(/^\+?(?:90)?\s*\(\s*0?(\d{3})\s*\)\D*$/); // "90(274)." de olur
   if (pm) return '0' + pm[1];
   let d = raw.replace(/\D/g, '');
+  // Cep numarası alan kodunun yanına yazılmış: "90(246)5453058480" → "0545 305 84 80"
+  const mob = raw.match(/\(\s*0?\d{3}\s*\)\s*0?(5\d{9})\D*$/);
+  if (mob) d = mob[1];
   if (d.startsWith('90') && d.length >= 12) d = d.slice(2);
   if (/^0?\d{3}$/.test(d) && !/^0?0/.test(d)) return d.length === 3 ? '0' + d : d; // yalnız alan kodu
   if (d.length < 7) return '';
