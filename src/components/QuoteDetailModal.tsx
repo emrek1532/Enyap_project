@@ -245,7 +245,22 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 Toplam: {formatQuoteAmount(q)}
               </span>
             </div>
-            <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
+            {/* Telefonda tablo yerine satırlar: dar sütunlarda tutarın "TL"si alt satıra iniyordu */}
+            <div className="sm:hidden border border-slate-200 rounded-lg bg-slate-50 divide-y divide-slate-200">
+              {q.items?.map((it, idx) => {
+                const cur = CURRENCY_LABEL[itemCurrency(it, q)];
+                return (
+                  <div key={idx} className="px-3 py-2 text-xs">
+                    <div className="font-medium text-slate-900 break-words">{it.productName}</div>
+                    <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                      <span className="text-slate-600 tabular-nums">{it.quantity} {it.unit}{it.unitPrice > 0 && <> × <span className="whitespace-nowrap">{trMoney(it.unitPrice)} {cur}</span></>}</span>
+                      <b className="text-slate-900 tabular-nums whitespace-nowrap">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${cur}` : '-'}</b>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="hidden sm:block border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
               <table className="w-full text-left text-xs">
                 <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
                   <tr>
@@ -259,9 +274,9 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                   {q.items?.map((it, idx) => (
                     <tr key={idx} className="hover:bg-white">
                       <td className="p-2 font-medium text-slate-900">{it.productName}</td>
-                      <td className="p-2 text-slate-600">{it.quantity} {it.unit}</td>
-                      <td className="p-2 text-right text-slate-600">{it.unitPrice > 0 ? `${trMoney(it.unitPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
-                      <td className="p-2 text-right font-bold text-slate-900">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
+                      <td className="p-2 text-slate-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
+                      <td className="p-2 text-right text-slate-600 whitespace-nowrap">{it.unitPrice > 0 ? `${trMoney(it.unitPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
+                      <td className="p-2 text-right font-bold text-slate-900 whitespace-nowrap">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
                     </tr>
                   ))}
                 </tbody>
