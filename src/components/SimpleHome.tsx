@@ -531,7 +531,7 @@ export const SimpleHome: React.FC<{
         </>;
       })()}
       {/* Uygulamalar her zaman kartların altında */}
-      {launcher && <div className="mt-4"><AppsSection all={launcher.apps} apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onOpen={launcher.onOpenApp} /></div>}
+      {launcher && <div className="mt-4"><AppsSection all={launcher.apps} apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onHide={id => saveA([...hiddenA, id])} onOpen={launcher.onOpenApp} /></div>}
       {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
       {launcher && userEmail && <div className="mt-4"><MobileTools onSignOut={onSignOut} userEmail={userEmail} /></div>}
       {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
