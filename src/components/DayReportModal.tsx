@@ -1,0 +1,235 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight, ChevronDown, X } from 'lucide-react';
+import { supabase } from '../lib/supabase';
+import { listProfiles, type Profile } from '../lib/access';
+import { trMoney } from '../lib/num';
+
+/**
+ * Gün sonu raporu ("📊 Bugün ekip" bildirimine dokununca): o günün tüm hareketleri, herkes (yöneticiler dahil).
+ * Kaynak sunucudaki hareket kaydı (audit_log; yalnız yönetici okur) + girişler. Yalnız açılınca, gün başına tek sorgu.
+ */
+type Row = { at: string; actor: string | null; actor_name: string | null; entity: string; op: string; title: string | null; record_id: string | null; changes: Record<string, [unknown, unknown]> | null };
+type Kind = 'qNew' | 'qEdit' | 'qOk' | 'qProc' | 'qCancel' | 'rNew' | 'rDone' | 'rCheck' | 'rCancel' | 'poNew' | 'poShip' | 'poIn'
+  | 'col' | 'exp' | 'noteNew' | 'noteDone' | 'cust' | 'rcpt' | 'ret' | 'del' | 'other';
+type Ev = { at: string; kind: Kind; title: string; amount?: { v: number; cur: string } };
+
+const KIND: Record<Kind, string> = {
+  qNew: 'Yeni teklif', qEdit: 'Teklif düzenledi', qOk: 'Teklif onaylandı', qProc: 'Siparişe aldı', qCancel: 'Teklif iptal',
+  rNew: 'Talep girdi', rDone: 'Teklif yükledi', rCheck: 'Teklif onayladı', rCancel: 'Talep iptal',
+  poNew: 'Satın alma siparişi', poShip: 'Yola çıktı', poIn: 'Malzeme teslim aldı',
+  col: 'Tahsilat', exp: 'Harcama', noteNew: 'Not / görev yazdı', noteDone: 'Görev bitirdi', cust: 'Yeni müşteri',
+  rcpt: 'Makbuz verdi', ret: 'İade formu', del: 'Sildi', other: 'Diğer düzenleme',
+};
+// Üstteki ekip özeti ve kişi çipleri bu sırayla
+const TILES: { k: Kind[]; label: string; tone: string }[] = [
+  { k: ['rNew'], label: 'Talep girildi', tone: 'text-violet-700 bg-violet-50' },
+  { k: ['qNew', 'rDone'], label: 'Teklif hazırlandı', tone: 'text-sky-700 bg-sky-50' },
+  { k: ['qOk', 'rCheck'], label: 'Onay', tone: 'text-emerald-700 bg-emerald-50' },
+  { k: ['qProc'], label: 'Siparişe alındı', tone: 'text-teal-700 bg-teal-50' },
+  { k: ['poNew'], label: 'Satın alma', tone: 'text-amber-700 bg-amber-50' },
+  { k: ['poIn'], label: 'Malzeme geldi', tone: 'text-lime-700 bg-lime-50' },
+  { k: ['col'], label: 'Tahsilat', tone: 'text-green-700 bg-green-50' },
+  { k: ['noteDone'], label: 'Görev bitti', tone: 'text-slate-700 bg-slate-100' },
+];
+
+const nv = (c: Row['changes'], f: string) => c?.[f]?.[1];
+function classify(r: Row): Ev[] {
+  const t = r.title || '';
+  const c = r.changes;
+  const amt = (): Ev['amount'] => { const v = Number(nv(c, 'amount')); return isFinite(v) && v ? { v, cur: String(nv(c, 'currency') || 'TRY') } : undefined; };
+  if (r.op === 'sil') return [{ at: r.at, kind: 'del', title: t }];
+  const ins = r.op === 'ekle';
+  const out: Ev[] = [];
+  const add = (kind: Kind, amount?: Ev['amount']) => out.push({ at: r.at, kind, title: t, amount });
+  switch (r.entity) {
+    case 'quotes':
+      if (ins) add('qNew');
+      else {
+        if (nv(c, 'status') === 'onaylandi') add('qOk');
+        if (nv(c, 'status') === 'iptal') add('qCancel');
+        if (c?.processed_at && nv(c, 'processed_at')) add('qProc');
+        if (!out.length) add('qEdit');
+      }
+      break;
+    case 'quote_requests':
+      if (ins) add('rNew');
+      else if (nv(c, 'deleted_at')) add('del');
+      else {
+        if (nv(c, 'status') === 'yuklendi' && nv(c, 'check_state') !== 'onaylandi') add('rDone');
+        if (nv(c, 'check_state') === 'onaylandi') add('rCheck');
+        if (nv(c, 'status') === 'iptal') add('rCancel');
+        if (!out.length && (c?.quote_id || nv(c, 'check_state') === 'bekliyor')) add('rDone');
+      }
+      break;
+    case 'purchase_orders':
+      if (ins) add('poNew');
+      else if (nv(c, 'deleted_at')) add('del');
+      else {
+        if (nv(c, 'status') === 'geldi') add('poIn');
+        if (c?.shipped_at && nv(c, 'shipped_at')) add('poShip');
+      }
+      break;
+    case 'collections': if (ins) add('col', amt()); break;
+    case 'expenses': if (ins) add('exp', amt()); break;
+    case 'notes':
+      if (ins) add('noteNew');
+      else if (nv(c, 'done') === true) add('noteDone');
+      break;
+    case 'customers': if (ins) add('cust'); break;
+    case 'collection_receipts': if (ins) add('rcpt'); break;
+    case 'return_forms': if (ins) add('ret'); break;
+  }
+  if (!out.length && !ins) add('other');
+  return out;
+}
+
+const dayKey = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const parseDay = (s: string) => { const [y, m, d] = s.split('-').map(Number); return new Date(y, m - 1, d); };
+const hm = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+const first = (n: string) => n.split(' ')[0];
+
+export const DayReportModal: React.FC<{ day?: string; onClose: () => void }> = ({ day: day0, onClose }) => {
+  const [day, setDay] = useState(day0 && /^\d{4}-\d{2}-\d{2}$/.test(day0) ? day0 : dayKey(new Date()));
+  const [rows, setRows] = useState<Row[] | null>(null);
+  const [visits, setVisits] = useState<{ user_id: string; at: string }[]>([]);
+  const [people, setPeople] = useState<Profile[]>([]);
+  const [err, setErr] = useState('');
+  const [open, setOpen] = useState<string | null>(null);
+
+  useEffect(() => { listProfiles().then(setPeople).catch(() => undefined); }, []);
+  useEffect(() => {
+    let off = false;
+    setRows(null); setErr('');
+    const d0 = parseDay(day), d1 = new Date(d0); d1.setDate(d1.getDate() + 1);
+    const a = d0.toISOString(), b = d1.toISOString();
+    Promise.all([
+      supabase.from('audit_log').select('at, actor, actor_name, entity, op, title, record_id, changes').gte('at', a).lt('at', b).order('at').limit(3000),
+      supabase.from('profile_visits').select('user_id, at').gte('at', a).lt('at', b).limit(2000),
+    ]).then(([au, vi]) => {
+      if (off) return;
+      if (au.error) { setErr('Rapor alınamadı.'); setRows([]); return; }
+      setRows((au.data || []) as Row[]);
+      setVisits((vi.data || []) as { user_id: string; at: string }[]);
+    }, () => { if (!off) { setErr('Rapor alınamadı.'); setRows([]); } });
+    return () => { off = true; };
+  }, [day]);
+
+  const rep = useMemo(() => {
+    if (!rows) return null;
+    const by = new Map<string, { id: string; name: string; evs: Ev[]; visits: number; last?: string }>();
+    const nameOf = (id: string | null, fb: string | null) => people.find(p => p.id === id)?.fullName || fb || 'Sistem';
+    const get = (id: string | null, fb: string | null) => {
+      const k = id || fb || 'sistem';
+      let p = by.get(k);
+      if (!p) { p = { id: k, name: nameOf(id, fb), evs: [], visits: 0 }; by.set(k, p); }
+      return p;
+    };
+    // Aynı teklifin gün içindeki tekrar düzenlemeleri tek sayılır
+    const seenEdit = new Set<string>();
+    for (const r of rows) {
+      const p = get(r.actor, r.actor_name);
+      for (const e of classify(r)) {
+        if (e.kind === 'qEdit' || e.kind === 'other') {
+          const k = `${p.id}|${r.entity}|${r.record_id}`;
+          if (seenEdit.has(k)) continue;
+          seenEdit.add(k);
+        }
+        p.evs.push(e);
+        if (!p.last || r.at > p.last) p.last = r.at;
+      }
+    }
+    for (const v of visits) {
+      const p = get(v.user_id, null);
+      p.visits += 1;
+      if (!p.last || v.at > p.last) p.last = v.at;
+    }
+    const active = [...by.values()].filter(p => p.evs.length || p.visits).sort((x, y) => y.evs.length - x.evs.length);
+    const quiet = people.filter(p => p.status === 'active' && !by.get(p.id)?.evs.length && !by.get(p.id)?.visits).map(p => p.fullName || p.email);
+    const all = active.flatMap(p => p.evs);
+    const count = (ks: Kind[], evs = all) => evs.filter(e => ks.includes(e.kind)).length;
+    const colSum = new Map<string, number>();
+    for (const e of all) if (e.kind === 'col' && e.amount) colSum.set(e.amount.cur, (colSum.get(e.amount.cur) || 0) + e.amount.v);
+    return { active, quiet, all, count, colSum };
+  }, [rows, visits, people]);
+
+  const isToday = day === dayKey(new Date());
+  const shift = (n: number) => { const d = parseDay(day); d.setDate(d.getDate() + n); setDay(dayKey(d)); setOpen(null); };
+  const label = parseDay(day).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+
+  return (
+    <div className="fixed inset-0 z-[55] bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="bg-[#F1F6FC] w-full sm:max-w-4xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-3.5 pt-safe-3 sm:pt-3.5 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white flex items-center gap-2 shrink-0">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-black text-lg leading-tight">📊 Gün sonu raporu</h3>
+            <p className="text-xs text-white/75">{label}{isToday ? ' · bugün' : ''}</p>
+          </div>
+          <button onClick={() => shift(-1)} aria-label="Önceki gün" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/15"><ChevronLeft className="w-4 h-4" /></button>
+          <button onClick={() => shift(1)} disabled={isToday} aria-label="Sonraki gün" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/15 disabled:opacity-30"><ChevronRight className="w-4 h-4" /></button>
+          <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/15"><X className="w-4 h-4" /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 pb-safe space-y-4">
+          {!rep ? <p className="text-sm text-slate-500 text-center py-10">Yükleniyor…</p> : <>
+            {err && <p className="text-sm text-rose-600">{err}</p>}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+              {TILES.map(t => (
+                <div key={t.label} className="bg-white rounded-2xl border border-[#E2EAF3] px-3 py-2.5">
+                  <div className="text-2xl font-black text-slate-800 tabular-nums">{rep.count(t.k)}</div>
+                  <div className="text-xs font-semibold text-slate-500">{t.label}</div>
+                  {t.k[0] === 'col' && rep.colSum.size > 0 && (
+                    <div className="text-[11px] text-green-700 font-semibold tabular-nums mt-0.5">{[...rep.colSum].map(([c, v]) => `${trMoney(v)} ${c === 'TRY' ? 'TL' : c}`).join(' · ')}</div>
+                  )}
+                </div>
+              ))}
+            </div>
+
+            {rep.active.length === 0 && <p className="text-sm text-slate-500 text-center py-6">Bu gün kayıtlı işlem yok.</p>}
+            <div className="space-y-2">
+              {rep.active.map(p => {
+                const isOpen = open === p.id;
+                const chips = TILES.map(t => ({ ...t, n: rep.count(t.k, p.evs) })).filter(t => t.n > 0);
+                const rest = p.evs.filter(e => !TILES.some(t => t.k.includes(e.kind)));
+                const restBy = new Map<Kind, number>();
+                for (const e of rest) restBy.set(e.kind, (restBy.get(e.kind) || 0) + 1);
+                return (
+                  <div key={p.id} className="bg-white rounded-2xl border border-[#E2EAF3] overflow-hidden">
+                    <button onClick={() => setOpen(isOpen ? null : p.id)} className="w-full text-left px-3.5 py-3 flex items-start gap-3">
+                      <div className="w-9 h-9 rounded-full bg-[#E8F1FB] text-[#0B2343] font-black flex items-center justify-center shrink-0">{first(p.name).charAt(0)}</div>
+                      <div className="flex-1 min-w-0">
+                        <div className="flex items-baseline gap-2 flex-wrap">
+                          <span className="font-bold text-slate-800 break-words">{p.name}</span>
+                          <span className="text-xs text-slate-500">{p.visits ? `${p.visits} giriş · ` : ''}{p.last ? `son ${hm(p.last)}` : ''} · {p.evs.length} işlem</span>
+                        </div>
+                        <div className="flex flex-wrap gap-1.5 mt-1.5">
+                          {chips.map(t => <span key={t.label} className={`text-xs font-semibold px-2 py-0.5 rounded-full ${t.tone}`}>{t.n} {t.label.toLocaleLowerCase('tr')}</span>)}
+                          {[...restBy].map(([k, n]) => <span key={k} className="text-xs font-semibold px-2 py-0.5 rounded-full text-slate-600 bg-slate-100">{n} {KIND[k].toLocaleLowerCase('tr')}</span>)}
+                          {!p.evs.length && <span className="text-xs text-slate-400">Uygulamaya girdi, işlem yok</span>}
+                        </div>
+                      </div>
+                      {p.evs.length > 0 && <ChevronDown className={`w-4 h-4 text-slate-400 mt-2 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} />}
+                    </button>
+                    {isOpen && p.evs.length > 0 && (
+                      <ul className="border-t border-[#E2EAF3] divide-y divide-[#EEF2F7] text-sm">
+                        {p.evs.map((e, i) => (
+                          <li key={i} className="px-3.5 py-2 flex items-baseline gap-3">
+                            <span className="text-xs text-slate-400 tabular-nums w-10 shrink-0">{hm(e.at)}</span>
+                            <span className="text-xs font-semibold text-slate-600 w-32 shrink-0">{KIND[e.kind]}</span>
+                            <span className="flex-1 min-w-0 text-slate-800 break-words">{e.title || '—'}</span>
+                            {e.amount && <span className="text-xs font-semibold tabular-nums text-slate-700 shrink-0">{trMoney(e.amount.v)} {e.amount.cur === 'TRY' ? 'TL' : e.amount.cur}</span>}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+            {rep.quiet.length > 0 && (
+              <p className="text-xs text-slate-500"><b className="text-slate-600">Hiç girmeyen:</b> {rep.quiet.join(', ')}</p>
+            )}
+          </>}
+        </div>
+      </div>
+    </div>
+  );
+};
