@@ -129,8 +129,8 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
             <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">
               Teklif Durumu
             </label>
-            <div className={`grid gap-2 ${isPassive(q) ? 'grid-cols-4' : 'grid-cols-3'}`}>
-              {isPassive(q) && <span className="p-2 rounded-lg text-xs font-bold border text-center bg-[#173F73] text-white border-[#173F73] shadow-sm" title="Neden seçildi: bekleyenlerde sayılmaz">Pasif</span>}
+            <div className={`grid gap-1.5 sm:gap-2 ${isPassive(q) ? 'grid-cols-4' : 'grid-cols-3'}`}>
+              {isPassive(q) && <span className="min-w-0 py-2 px-1 rounded-lg text-xs max-[400px]:text-[11px] font-bold border text-center whitespace-nowrap bg-[#173F73] text-white border-[#173F73] shadow-sm" title="Neden seçildi: bekleyenlerde sayılmaz">Pasif</span>}
               {(['gonderildi', 'onaylandi', 'iptal'] as QuoteStatus[]).map((st) => {
                 const isCurrent = q.status === st && !(st === 'gonderildi' && isPassive(q));
                 const badge = { label: STATUS_LABEL[st] };
@@ -142,7 +142,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                       const clear = st === 'gonderildi' && isPassive(q);
                       onUpdateQuoteStatus(q.id, st, clear ? '' : undefined);
                     }}
-                    className={`p-2 rounded-lg text-xs font-bold border transition-all text-center ${
+                    className={`min-w-0 py-2 px-1 rounded-lg text-xs max-[400px]:text-[11px] font-bold border transition-all text-center whitespace-nowrap ${
                       isCurrent
                         ? 'bg-brand-500 text-white border-brand-600 shadow-sm'
                         : 'bg-slate-50 text-slate-700 border-slate-200 hover:bg-slate-100'
