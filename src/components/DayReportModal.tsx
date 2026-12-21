@@ -11,12 +11,12 @@ import { trMoney } from '../lib/num';
 type Row = { at: string; actor: string | null; actor_name: string | null; entity: string; op: string; title: string | null; record_id: string | null; changes: Record<string, [unknown, unknown]> | null };
 type Kind = 'qNew' | 'qEdit' | 'qOk' | 'qProc' | 'qCancel' | 'rNew' | 'rAssign' | 'rDone' | 'rCheck' | 'rCancel' | 'poNew' | 'poShip' | 'poIn'
   | 'col' | 'exp' | 'noteNew' | 'noteDone' | 'cust' | 'rcpt' | 'ret' | 'del' | 'other';
-type Ev = { at: string; kind: Kind; title: string; amount?: { v: number; cur: string }; entity: string; id: string | null; who: string; to?: string };
+type Ev = { at: string; kind: Kind; title: string; amount?: { v: number; cur: string }; entity: string; id: string | null; who: string; to?: string; gone?: boolean };
 export type DayRecord = 'quotes' | 'quote_requests' | 'purchase_orders';
 
 const KIND: Record<Kind, string> = {
   qNew: 'Yeni teklif', qEdit: 'Teklif düzenledi', qOk: 'Teklif onaylandı', qProc: 'Siparişe aldı', qCancel: 'Teklif iptal',
-  rNew: 'Talep girdi', rAssign: 'Talep atadı', rDone: 'Teklif yükledi', rCheck: 'Teklif onayladı', rCancel: 'Talep iptal',
+  rNew: 'Talep girdi', rAssign: 'Talep atadı', rDone: 'Talebe teklif yükledi', rCheck: 'Talep teklifini kontrol etti', rCancel: 'Talep iptal',
   poNew: 'Satın alma siparişi', poShip: 'Yola çıktı', poIn: 'Malzeme teslim aldı',
   col: 'Tahsilat', exp: 'Harcama', noteNew: 'Not / görev yazdı', noteDone: 'Görev bitirdi', cust: 'Yeni müşteri',
   rcpt: 'Makbuz verdi', ret: 'İade formu', del: 'Sildi', other: 'Diğer düzenleme',
@@ -24,8 +24,8 @@ const KIND: Record<Kind, string> = {
 // Üstteki ekip özeti ve kişi çipleri bu sırayla
 const TILES: { k: Kind[]; label: string; tone: string }[] = [
   { k: ['rNew'], label: 'Talep girildi', tone: 'text-violet-700 bg-violet-50' },
-  { k: ['qNew', 'rDone'], label: 'Teklif hazırlandı', tone: 'text-sky-700 bg-sky-50' },
-  { k: ['qOk', 'rCheck'], label: 'Onay', tone: 'text-emerald-700 bg-emerald-50' },
+  { k: ['qNew'], label: 'Teklif hazırlandı', tone: 'text-sky-700 bg-sky-50' },
+  { k: ['qOk'], label: 'Onay', tone: 'text-emerald-700 bg-emerald-50' },
   { k: ['qProc'], label: 'Siparişe alındı', tone: 'text-teal-700 bg-teal-50' },
   { k: ['poNew'], label: 'Satın alma', tone: 'text-amber-700 bg-amber-50' },
   { k: ['poIn'], label: 'Malzeme geldi', tone: 'text-lime-700 bg-lime-50' },
@@ -132,16 +132,19 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void; onOpe
     // Gün içinde sonradan atananlar da "kime"ye girer (son atama)
     const lastTo = new Map<string, string>();
     for (const r of rows) { const v = assignee(r); if (v && r.record_id) lastTo.set(`${r.entity}|${r.record_id}`, v); }
-    // Aynı teklifin gün içindeki tekrar düzenlemeleri tek sayılır
+    // Gün içinde silinen kayıtlar (eklenip silinen talep/teklif/sipariş sayılmaz)
+    const gone = new Set(rows.filter(r => r.op === 'sil').map(r => `${r.entity}|${r.record_id}`));
+    // Aynı kayıtta aynı iş gün içinde bir kez sayılır (ör. teklif iki kez "onaylandı" yazıldıysa); düzenlemeler kişi başına bir kez
     const seenEdit = new Set<string>();
     for (const r of rows) {
       const p = get(r.actor, r.actor_name);
       for (const e of classify(r)) {
-        if (e.kind === 'qEdit' || e.kind === 'other') {
-          const k = `${p.id}|${r.entity}|${r.record_id}`;
+        if (r.record_id && e.kind !== 'del') {
+          const k = e.kind === 'qEdit' || e.kind === 'other' ? `${p.id}|${r.entity}|${r.record_id}` : `${e.kind}|${r.entity}|${r.record_id}`;
           if (seenEdit.has(k)) continue;
           seenEdit.add(k);
         }
+        if (e.kind !== 'del' && gone.has(`${r.entity}|${r.record_id}`)) e.gone = true;
         e.who = p.name;
         if (r.op === 'ekle') e.to = lastTo.get(`${r.entity}|${r.record_id}`) || assignee(r);
         else if (e.kind === 'other' || e.kind === 'rAssign') e.to = assignee(r);
@@ -157,7 +160,7 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void; onOpe
     const active = [...by.values()].filter(p => p.evs.length || p.visits).sort((x, y) => y.evs.length - x.evs.length);
     const quiet = people.filter(p => p.status === 'active' && !by.get(p.id)?.evs.length && !by.get(p.id)?.visits).map(p => p.fullName || p.email);
     const all = active.flatMap(p => p.evs);
-    const count = (ks: Kind[], evs = all) => evs.filter(e => ks.includes(e.kind)).length;
+    const count = (ks: Kind[], evs = all) => evs.filter(e => ks.includes(e.kind) && !e.gone).length;
     const colSum = new Map<string, number>();
     for (const e of all) if (e.kind === 'col' && e.amount) colSum.set(e.amount.cur, (colSum.get(e.amount.cur) || 0) + e.amount.v);
     all.sort((x, y) => x.at.localeCompare(y.at));
@@ -256,7 +259,7 @@ const EvLine: React.FC<{ e: Ev; showWho?: boolean; onOpenRecord?: (e: DayRecord,
   const body = <>
     <span className="text-xs text-slate-400 tabular-nums w-10 shrink-0 pt-0.5">{hm(e.at)}</span>
     <span className="flex-1 min-w-0">
-      <span className="block text-slate-800 break-words">{e.title || '—'}</span>
+      <span className="block break-words"><span className={e.gone ? 'text-slate-400 line-through' : 'text-slate-800'}>{e.title || '—'}</span>{e.gone && <span className="ml-1.5 text-[11px] font-semibold text-rose-500">silindi</span>}</span>
       <span className="block text-xs text-slate-500">
         {showWho ? <b className="font-semibold text-slate-600">{e.who}</b> : <span className="font-semibold text-slate-600">{KIND[e.kind]}</span>}
         {showWho && <> · {KIND[e.kind].toLocaleLowerCase('tr')}</>}
