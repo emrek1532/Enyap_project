@@ -43,7 +43,7 @@ export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen
         <div data-zone="apps" className="grid grid-cols-4 gap-2 min-h-[88px]">
           {items.map(a => (
             <button key={a.id} onClick={() => onOpen(a.id)} {...dragProps(a.id, 'apps', ids)} {...slot(a)}
-              className={`${drag?.id === a.id ? 'opacity-30 ' : ''}min-w-0 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2.5 flex flex-col items-center gap-1.5 active:scale-[0.97] transition`}>
+              className={`${drag?.id === a.id ? 'opacity-30 ' : drag ? `jiggle${lay.apps.indexOf(a.id) % 2 ? ' jiggle-b' : ''} ` : ''}min-w-0 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2.5 flex flex-col items-center gap-1.5 active:scale-[0.97] transition`}>
               <span className={`relative w-10 h-10 rounded-xl flex items-center justify-center ${a.tone}`}><a.icon className="w-5 h-5" /><Dot n={a.badge} className="-top-2 -right-2" /></span>
               <span className="max-w-full truncate text-[12px] font-bold text-[#173F73] leading-tight">{a.title}</span>
             </button>
