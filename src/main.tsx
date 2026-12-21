@@ -25,6 +25,13 @@ installTouchTab();
 
 // Android'de ağır görsel efektler (bulanıklık) kapatılır: bkz. index.css html.is-android
 if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('is-android');
+// iPhone/iPad: 16 px'ten küçük yazı kutusuna dokununca Safari sayfayı yakınlaştırıyordu. maximum-scale=1
+// iOS'ta yalnız bu otomatik yakınlaştırmayı kapatır; parmakla büyütme çalışmaya devam eder (Android'e eklenmez,
+// orada parmakla büyütmeyi de kapatırdı). iPad kendini Mac gösterdiği için dokunmatik nokta sayısına da bakılır.
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1)) {
+  const vp = document.querySelector('meta[name="viewport"]');
+  if (vp && !/maximum-scale/.test(vp.getAttribute('content') || '')) vp.setAttribute('content', `${vp.getAttribute('content')}, maximum-scale=1`);
+}
 
 createRoot(document.getElementById('root')!).render(<App />);
 
