@@ -122,6 +122,10 @@ html, body {
     grid-template-areas: "no kod ad qty br fiyat dvz isk tut tools";
   }
 }
+/* Satın alma siparişi: aynı düzen, tek araç düğmesi */
+@media (min-width: 1024px) {
+  .qrow-po { grid-template-columns: 1.75rem 8.5rem minmax(0, 1fr) 4.5rem 4.25rem 6.5rem 3.25rem 3.75rem 7.5rem 1.5rem; }
+}
 /* Sıkı form alanı */
 .qf {
   height: 2rem;
