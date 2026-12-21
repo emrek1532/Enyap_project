@@ -70,6 +70,26 @@ export async function fetchRequests(): Promise<QuoteRequest[]> {
   return (data || []).map(fromRow);
 }
 
+/** Talebe bağlı tekliflerin kimlikleri (Teklifler'de "Talepten / Direkt" ayrımı için).
+ *  Bellekteki talepler son 60 günle sınırlı; eski teklifler için oturumda bir kez, yalnız quote_id çekilir. */
+let reqQuoteIds: Promise<Set<string>> | null = null;
+export function fetchRequestQuoteIds(): Promise<Set<string>> {
+  if (!reqQuoteIds) {
+    reqQuoteIds = (async () => {
+      const ids = new Set<string>();
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('quote_requests').select('quote_id')
+          .not('quote_id', 'is', null).is('deleted_at', null).range(from, from + 999);
+        if (error) throw error;
+        (data || []).forEach(r => r.quote_id && ids.add(r.quote_id));
+        if (!data || data.length < 1000) break;
+      }
+      return ids;
+    })().catch(e => { reqQuoteIds = null; throw e; });
+  }
+  return reqQuoteIds;
+}
+
 export async function fetchRequest(id: string): Promise<QuoteRequest | null> {
   const data = must(await supabase.from('quote_requests').select('*').eq('id', id).maybeSingle());
   return data ? fromRow(data) : null;
