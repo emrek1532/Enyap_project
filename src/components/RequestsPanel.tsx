@@ -10,7 +10,7 @@ import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
-  Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, CANCEL_REASONS, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
+  Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
 
 const ago = (iso: string) => {
@@ -584,25 +584,17 @@ const ReviseForm: React.FC<{ busy: string; onCancel: () => void; onSend: (note: 
   );
 };
 
-/** Talep iptali: neden zorunlu (bir neden seçilir ya da not yazılır; "Diğer"de not şart) */
+/** Talep iptali: neden yazılmadan iptal edilemez */
 const CancelForm: React.FC<{ busy: string; onCancel: () => void; onSend: (reason: string) => void }> = ({ busy, onCancel, onSend }) => {
-  const [pick, setPick] = useState('');
   const [text, setText] = useState('');
-  const other = pick === 'Diğer';
-  const reason = [other ? '' : pick, text.trim()].filter(Boolean).join(' · ');
-  const ok = !!reason && (!other || !!text.trim());
+  const reason = text.trim();
   return (
     <div className="rounded-xl bg-white border border-rose-200 p-2.5 space-y-2">
-      <div className="text-xs font-bold text-slate-700">Neden iptal ediliyor? <span className="text-rose-600">(zorunlu)</span></div>
-      <div className="flex flex-wrap gap-1.5">
-        {[...CANCEL_REASONS, 'Diğer'].map(c => (
-          <button key={c} type="button" onClick={() => setPick(p => (p === c ? '' : c))} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${pick === c ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-200'}`}>{c}</button>
-        ))}
-      </div>
-      <textarea value={text} onChange={e => setText(e.target.value)} rows={2} placeholder={other ? 'Nedeni yazın' : 'Not (isteğe bağlı)'} className={`${input} resize-y`} />
+      <div className="text-xs font-bold text-slate-700">İptal nedeni <span className="text-rose-600">(zorunlu)</span></div>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={2} autoFocus placeholder="Ör. Yanlış talep, aynı talep iki kez girilmiş" className={`${input} resize-y`} />
       <div className="flex gap-2">
         <button onClick={onCancel} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
-        <button onClick={() => onSend(reason)} disabled={!ok || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />} {busy || 'Talebi iptal et'}</button>
+        <button onClick={() => onSend(reason)} disabled={!reason || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />} {busy || 'Talebi iptal et'}</button>
       </div>
     </div>
   );
