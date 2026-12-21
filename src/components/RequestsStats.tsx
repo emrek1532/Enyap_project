@@ -4,9 +4,9 @@
  * talepler + teklifler (+ satın alma siparişleri) kullanılır.
  */
 import React from 'react';
-import { CheckCircle2, ClipboardCheck, Clock3, FileUp, Inbox, PackageCheck, XCircle } from 'lucide-react';
+import { CheckCircle2, ClipboardCheck, Clock3, FileUp, Inbox, PackageCheck, RotateCcw, ShieldCheck, XCircle } from 'lucide-react';
 import type { Quote } from '../types';
-import type { QuoteRequest } from '../lib/requests';
+import { isHeld, type QuoteRequest } from '../lib/requests';
 import { ChipRow } from './ListUI';
 import { quoteNo } from '../lib/quoteRules';
 
@@ -23,9 +23,9 @@ export const periodRange = (p: Period): [number, number] => {
   return [new Date(d.getFullYear(), d.getMonth(), 1).getTime(), Infinity];
 };
 
-export type Metric = 'in' | 'done' | 'approved' | 'ordered' | 'cancel' | 'open';
+export type Metric = 'in' | 'done' | 'approved' | 'ordered' | 'cancel' | 'open' | 'checking' | 'revise';
 export const METRIC_LABEL: Record<Metric, string> = {
-  in: 'Gelen talepler', done: 'Teklifi yüklenenler', approved: 'Onaylananlar', ordered: 'Siparişe alınanlar', cancel: 'İptal edilenler', open: 'Bekleyen talepler',
+  in: 'Gelen talepler', done: 'Teklifi yüklenenler', approved: 'Onaylananlar', ordered: 'Siparişe alınanlar', cancel: 'İptal edilenler', open: 'Bekleyen talepler', checking: 'Onay bekleyen teklifler', revise: 'Revize bekleyen teklifler',
 };
 
 /** Talebin aşama zamanları (ms; olmamışsa undefined) */
@@ -46,8 +46,10 @@ export const buildFlow = (r: QuoteRequest, quotes: Map<string, Quote>, po: Map<s
 export const isOpenReq = (r: QuoteRequest) => r.status === 'yeni' || r.status === 'hazirlaniyor';
 const inR = (t: number | undefined, [a, b]: [number, number]) => t !== undefined && t >= a && t < b;
 /** Talep bu dönemde bu ölçüye giriyor mu (bekleyen: dönemden bağımsız, şu an açık) */
+/** Şu anki duruma göre (dönemden bağımsız) sayılan ölçüler */
+export const NOW_METRICS: Metric[] = ['open', 'checking', 'revise'];
 export const hitMetric = (m: Metric, r: QuoteRequest, f: ReqFlow, range: [number, number]) =>
-  m === 'open' ? isOpenReq(r) : inR(m === 'in' ? f.created : m === 'done' ? f.done : m === 'approved' ? f.approved : m === 'ordered' ? f.ordered : f.cancelled, range);
+  m === 'open' ? isOpenReq(r) : m === 'checking' ? isHeld(r) && r.checkState === 'bekliyor' : m === 'revise' ? isHeld(r) && r.checkState === 'revize' : inR(m === 'in' ? f.created : m === 'done' ? f.done : m === 'approved' ? f.approved : m === 'ordered' ? f.ordered : f.cancelled, range);
 export const metricTime = (m: Metric, f: ReqFlow) =>
   (m === 'done' ? f.done : m === 'approved' ? f.approved : m === 'ordered' ? f.ordered : m === 'cancel' ? f.cancelled : f.created) ?? f.created;
 
@@ -68,9 +70,11 @@ const CARDS: { m: Metric; icon: React.ElementType; cls: string }[] = [
   { m: 'approved', icon: CheckCircle2, cls: 'text-indigo-700 bg-indigo-50' },
   { m: 'ordered', icon: PackageCheck, cls: 'text-violet-700 bg-violet-50' },
   { m: 'open', icon: Clock3, cls: 'text-amber-700 bg-amber-50' },
+  { m: 'checking', icon: ShieldCheck, cls: 'text-indigo-700 bg-indigo-50' },
+  { m: 'revise', icon: RotateCcw, cls: 'text-rose-700 bg-rose-50' },
   { m: 'cancel', icon: XCircle, cls: 'text-slate-600 bg-slate-100' },
 ];
-const SHORT: Record<Metric, string> = { in: 'Gelen', done: 'Teklifi yüklenen', approved: 'Onaylanan', ordered: 'Siparişe alınan', open: 'Bekleyen', cancel: 'İptal' };
+const SHORT: Record<Metric, string> = { in: 'Gelen', done: 'Teklifi yüklenen', approved: 'Onaylanan', ordered: 'Siparişe alınan', open: 'Bekleyen', checking: 'Onay bekleyen', revise: 'Revize bekleyen', cancel: 'İptal' };
 
 export const RequestsStats: React.FC<{
   rows: { r: QuoteRequest; f: ReqFlow }[];
@@ -102,7 +106,7 @@ export const RequestsStats: React.FC<{
   return (
     <div className="space-y-3">
       <ChipRow<Period> items={PERIODS} value={period} onChange={onPeriod} />
-      <div className="grid grid-cols-3 xl:grid-cols-6 gap-1.5 sm:gap-2">
+      <div className="grid grid-cols-3 sm:grid-cols-4 xl:grid-cols-8 gap-1.5 sm:gap-2">
         {CARDS.map(({ m, icon: Icon, cls }) => {
           const on = metric === m;
           return (
@@ -117,6 +121,8 @@ export const RequestsStats: React.FC<{
                 {m === 'done' ? (doneRows.length ? `ort. ${dur(prep)}` : '—')
                   : m === 'in' ? (came ? `%${Math.round((cameDone / came) * 100)} teklife döndü` : '—')
                   : m === 'open' ? (oldOpen ? `${oldOpen} tanesi 1 günden eski` : 'şu an açık')
+                  : m === 'checking' ? 'onay verilecek'
+                  : m === 'revise' ? 'düzeltilecek'
                   : PERIODS.find(p => p.key === period)!.label.toLocaleLowerCase('tr')}
               </span>
             </button>
