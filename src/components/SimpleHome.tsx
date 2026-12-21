@@ -17,6 +17,7 @@ import type { ToolInfo, ToolMode } from './QuickTools';
 import { Targets, useSetting } from '../lib/settings';
 import { MyTasksCard, OrderWaitingCard, DueChecksCard, TodayCard, RatesCard, QuietCustomersCard } from './HomeCardsDraft';
 import { SmartTodoCard, WeekStripCard, PipelineCard, LikelyWinsCard, TargetCoachCard, ExpectedPaymentsCard, OverdueDebtorsCard, LateForCustomerCard, RequestSpeedCard, type DraftData } from './HomeCardsDraft2';
+import { MobileTools } from './BottomNav';
 import { AppsSection, EditHomeModal, EditHomeButton, NotifCard, type LaunchApp, type HomeNotif, type WidgetDef } from './HomeLauncher';
 import { PurchaseOrder, daysLeft, isOpenPo, laneOf, progressOf, todayIso } from '../lib/purchases';
 
@@ -532,6 +533,7 @@ export const SimpleHome: React.FC<{
       {/* Uygulamalar her zaman kartların altında */}
       {launcher && <div className="mt-4"><AppsSection apps={launcher.apps.filter(a => !hiddenA.includes(a.id))} onOpen={launcher.onOpenApp} /></div>}
       {launcher && <EditHomeButton onClick={() => setHomeModal('edit')} />}
+      {launcher && userEmail && <div className="mt-4"><MobileTools onSignOut={onSignOut} userEmail={userEmail} /></div>}
       {homeModal === 'edit' && launcher && <EditHomeModal widgets={widgetDefs} hiddenW={hiddenW} onW={saveW} apps={launcher.apps} hiddenA={hiddenA} onA={saveA} onClose={() => setHomeModal(null)} />}
     </div>
   );
