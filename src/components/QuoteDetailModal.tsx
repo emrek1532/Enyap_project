@@ -154,7 +154,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
               })}
             </div>
             {q.status === 'onaylandi' && (() => {
-              const live = quotes.find(q => q.id === q.id) ?? q;
+              const live = q; // q zaten güncel hâl (quotes içinden)
               return (
                 <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 flex items-center gap-2">
                   <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center font-black shrink-0">✓</span>
