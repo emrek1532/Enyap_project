@@ -411,6 +411,9 @@ const RequestDetail: React.FC<{
           onRevise={note => run(async () => onSaved(await patchRequest(req.id, { checkState: 'revize', checkNote: note })), 'Gönderiliyor…')}
           onResubmit={() => patch({ checkState: 'bekliyor' }, 'Gönderiliyor…')} />
       )}
+      {canApprove && req.status === 'yuklendi' && req.quoteId && flow.quote && flow.quote.status !== 'onaylandi' && (
+        <ReviseDone busy={busy} onSend={note => run(async () => onSaved(await patchRequest(req.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note })), 'Gönderiliyor…')} />
+      )}
       {req.checkState === 'onaylandi' && req.status === 'yuklendi' && (
         <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 inline-flex items-center gap-1.5">
           <ShieldCheck className="w-4 h-4" /> Teklif onaylandı{req.checkedBy ? ` · ${names.get(req.checkedBy) || ''}` : ''}{req.checkedAt ? ` · ${new Date(req.checkedAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
@@ -504,9 +507,6 @@ const CheckBox: React.FC<{
   onOpen: () => void; onFix?: () => void; onApprove: () => void; onRevise: (note: string) => void; onResubmit: () => void;
 }> = ({ req, flow, names, canApprove, canFix, busy, onOpen, onFix, onApprove, onRevise, onResubmit }) => {
   const [rev, setRev] = useState(false);
-  const [picked, setPicked] = useState<string[]>([]);
-  const [text, setText] = useState('');
-  const note = [picked.join(', '), text.trim()].filter(Boolean).join(': ');
   const q = flow.quote;
   const waiting = req.checkState === 'bekliyor';
   const when = (s?: string | null) => (s ? ` · ${new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : '');
@@ -537,22 +537,7 @@ const CheckBox: React.FC<{
           <button onClick={onApprove} disabled={!!busy} className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {busy || 'Onayla'}</button>
         </div>
       )}
-      {canApprove && waiting && rev && (
-        <div className="rounded-xl bg-white border border-rose-200 p-2.5 space-y-2">
-          <div className="text-xs font-bold text-slate-700">Ne yanlış ya da eksik?</div>
-          <div className="flex flex-wrap gap-1.5">
-            {REVISE_CHIPS.map(c => {
-              const on = picked.includes(c);
-              return <button key={c} type="button" onClick={() => setPicked(p => (on ? p.filter(x => x !== c) : [...p, c]))} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-200'}`}>{c}</button>;
-            })}
-          </div>
-          <textarea value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Ör. 2. kalemde iskonto %10 olmalı, genleşme tankı eksik" className={`${input} resize-y`} />
-          <div className="flex gap-2">
-            <button onClick={() => { setRev(false); setPicked([]); setText(''); }} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
-            <button onClick={() => onRevise(note)} disabled={!note || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || 'Revize iste'}</button>
-          </div>
-        </div>
-      )}
+      {canApprove && waiting && rev && <ReviseForm busy={busy} onCancel={() => setRev(false)} onSend={onRevise} />}
       {!waiting && canFix && (
         <>
           <div className="grid grid-cols-2 gap-2">
@@ -564,5 +549,41 @@ const CheckBox: React.FC<{
       )}
       {!waiting && canApprove && <button onClick={onApprove} disabled={!!busy} className="w-full py-2 rounded-xl border border-emerald-300 bg-white text-emerald-700 text-sm font-bold">Yine de onayla</button>}
     </div>
+  );
+};
+
+/** Revize notu: hazır çipler + serbest yazı */
+const ReviseForm: React.FC<{ busy: string; onCancel: () => void; onSend: (note: string) => void }> = ({ busy, onCancel, onSend }) => {
+  const [picked, setPicked] = useState<string[]>([]);
+  const [text, setText] = useState('');
+  const note = [picked.join(', '), text.trim()].filter(Boolean).join(': ');
+  return (
+    <div className="rounded-xl bg-white border border-rose-200 p-2.5 space-y-2">
+      <div className="text-xs font-bold text-slate-700">Ne yanlış ya da eksik?</div>
+      <div className="flex flex-wrap gap-1.5">
+        {REVISE_CHIPS.map(c => {
+          const on = picked.includes(c);
+          return <button key={c} type="button" onClick={() => setPicked(p => (on ? p.filter(x => x !== c) : [...p, c]))} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-200'}`}>{c}</button>;
+        })}
+      </div>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Ör. 2. kalemde iskonto %10 olmalı, genleşme tankı eksik" className={`${input} resize-y`} />
+      <div className="flex gap-2">
+        <button onClick={onCancel} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
+        <button onClick={() => onSend(note)} disabled={!note || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || 'Revize iste'}</button>
+      </div>
+    </div>
+  );
+};
+
+/** Yüklenmiş teklif için revize: talep yeniden hazırlanıyor + "Revize istendi" olur, teklif düzeltilip onaylanana dek Teklifler'de görünmez */
+const ReviseDone: React.FC<{ busy: string; onSend: (note: string) => void }> = ({ busy, onSend }) => {
+  const [open, setOpen] = useState(false);
+  return open ? (
+    <div className="space-y-1.5">
+      <ReviseForm busy={busy} onCancel={() => setOpen(false)} onSend={onSend} />
+      <p className="text-[11px] text-slate-500">Hazırlayana bildirim gider; teklif düzeltilip onaylanana dek Teklifler'de görünmez.</p>
+    </div>
+  ) : (
+    <button onClick={() => setOpen(true)} disabled={!!busy} className="w-full py-2.5 rounded-xl border border-rose-300 bg-white text-rose-700 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><RotateCcw className="w-4 h-4" /> Revize iste</button>
   );
 };
