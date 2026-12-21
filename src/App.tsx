@@ -1352,15 +1352,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
       <BottomNav
         sections={navSections}
-        primary={['quotes', 'customers'].filter(id => tabAllowed(id as ActiveTab))}
+        primary={['quotes', 'customers', 'requests', 'notes'].filter(id => tabAllowed(id as ActiveTab))}
         notifCount={inbox.unread}
         onNotifs={() => { inbox.refresh(); setNotifOpen(true); }}
-        onSearch={() => openTool('search')}
         active={activeTab}
         onOpen={id => setActiveTab(id as ActiveTab)}
         onHome={goHome}
-        onSignOut={handleSignOut}
-        userEmail={userEmail}
       />
 
       {notifOpen && <NotificationsModal items={inbox.items} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}

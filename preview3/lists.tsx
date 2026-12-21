@@ -37,7 +37,7 @@ const App = () => {
       p === 'quotes' && h(QuoteManager, { quotes, currentRole: 'admin' as any, onOpenNewQuote: noop, canNew: true, onUpdateQuoteStatus: noop, onDeleteQuote: noop, onPrintQuote: noop, onEditQuote: noop, statusFilter: f, onStatusFilterChange: setF }),
       p === 'customers' && h(CustomersPanel, { customers, quotes, collections, showCollections: true, onSaveCollection: noop, onSaveCustomer: noop, onDeleteCustomer: noop, onCreateQuoteForCustomer: noop }),
       p === 'materials' && h(MaterialsPanel, { quotes, canAdd: true })),
-    h(BottomNav, { sections: secs as any, primary: ['quotes', 'customers', 'materials'], active: p, onOpen: noop, onHome: noop, onSignOut: noop, userEmail: 'e@x.com' }),
+    h(BottomNav, { sections: secs as any, primary: ['quotes', 'customers', 'materials'], active: p, onOpen: noop, onHome: noop }),
   );
 };
 createRoot(document.getElementById('root')!).render(h(App));
