@@ -1368,7 +1368,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         )}
 
         {/* Malzemeler (fiyat kataloğu) */}
-        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined} />}
+        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
+          purchases={canPo ? purchases : undefined} onOpenPurchase={setNotifPo} />}
 
         {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} newRequest={newRequest} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
 
