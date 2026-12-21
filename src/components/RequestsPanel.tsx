@@ -5,7 +5,7 @@ import { listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
-import { formatQuoteAmount } from '../lib/money';
+import { quoteAmountParts } from '../lib/money';
 import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { FlowBar, FlowTimeline, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
@@ -175,9 +175,9 @@ export const RequestsPanel: React.FC<{
                 <FlowBar r={r} f={f} />
               </span>
               {f.quote && (
-                <span className="text-right shrink-0">
+                <span className="text-right shrink-0 max-w-[45%]">
                   {f.quote.quoteNumber && f.quote.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {quoteNo(f.quote)}</span>}
-                  {f.quote.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatQuoteAmount(f.quote)}</span>}
+                  {f.quote.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums leading-tight">{quoteAmountParts(f.quote).map((x, i) => <span key={i} className="block whitespace-nowrap">{x}</span>)}</span>}
                 </span>
               )}
             </button>
@@ -523,9 +523,9 @@ const CheckBox: React.FC<{
           </div>
         </div>
         {q && (
-          <button onClick={onOpen} className="text-right shrink-0">
+          <button onClick={onOpen} className="text-right shrink-0 max-w-[45%]">
             {q.quoteNumber && q.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {quoteNo(q)}</span>}
-            {q.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatQuoteAmount(q)}</span>}
+            {q.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums leading-tight">{quoteAmountParts(q).map((x, i) => <span key={i} className="block whitespace-nowrap">{x}</span>)}</span>}
           </button>
         )}
       </div>
