@@ -755,14 +755,18 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     // Talepten hazırlandıysa talep "Teklif yüklendi" olur ve teklife bağlanır.
     // Yönetici olmayan hazırladıysa teklif önce onaya gider (talep "Onay bekliyor"; teklif onaylanana dek Teklifler'de görünmez)
     let held = false;
+    // Talebe bağlama bitmeden teklif sunucuya yazılmaz: sunucu talepten gelen teklifi "Kontrol bekliyor" yapmasın
+    // (talepten gelen teklif talepteki "Onayla" ile kontrol edilir; çift kontrol olmasın). En çok 5 sn beklenir.
+    let linked: Promise<unknown> = Promise.resolve();
     if (linkReqRef.current) {
       const rid = linkReqRef.current;
       linkReqRef.current = null;
       held = !profile.isAdmin;
       const req = requests.find(r => r.id === rid);
       if (held && req) upsertReq({ ...req, status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null });
-      patchRequest(rid, held ? { status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null } : { status: 'yuklendi', quoteId: newQuote.id })
+      const patch = patchRequest(rid, held ? { status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null } : { status: 'yuklendi', quoteId: newQuote.id })
         .then(upsertReq).catch(() => undefined);
+      linked = Promise.race([patch, new Promise(r => setTimeout(r, 5000))]);
       if (held) setOpenRequestId(rid);
     }
     const activity = logActivity(
@@ -777,11 +781,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       quotes: [newQuote, ...d.quotes.filter(q => q.id !== newQuote.id)],
       activities: [activity, ...(d.activities || [])],
     }));
-    persist([
+    const ops: PendingOp[] = [
       ...(customer ? [{ kind: 'upsert', entity: 'customers', record: customer } as PendingOp] : []),
       { kind: 'upsert', entity: 'quotes', record: newQuote },
       { kind: 'upsert', entity: 'activities', record: activity },
-    ]);
+    ];
+    linked.then(() => persist(ops));
     // Onaya giden teklif: Talepler'de kalınır, talep detayı açılır
     if (held) { setActiveTab('requests'); return; }
     // Kaydettikten sonra Teklifler sayfasına geç: yeni teklif en üstte görünsün
