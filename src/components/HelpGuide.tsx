@@ -81,8 +81,8 @@ export const HelpGuide: React.FC<{ variant: 'icon' | 'wide' | 'dark'; className?
           <HelpCircle className="w-3.5 h-3.5" />
         </button>
       ) : (
-        <button onClick={show} className={`flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 text-sm font-semibold text-slate-700 ${className}`}>
-          <HelpCircle className="w-4 h-4 text-brand-600" /> Kullanım kılavuzu
+        <button onClick={show} className={`flex items-center justify-center gap-1.5 py-2 rounded-xl border border-slate-200 bg-white text-xs font-semibold text-slate-600 ${className}`}>
+          <HelpCircle className="w-3.5 h-3.5 text-brand-600" /> Kullanım kılavuzu
         </button>
       )}
       {open && createPortal(

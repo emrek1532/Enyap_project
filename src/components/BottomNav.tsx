@@ -26,8 +26,8 @@ export const MobileTools: React.FC<{ onSignOut?: () => void; userEmail: string }
   };
   return (
     <div className="md:hidden grid grid-cols-2 gap-2">
-      <HelpGuide variant="wide" className="col-span-2" />
-      <ShortcutKeys variant="wide" className="col-span-2" />
+      <HelpGuide variant="wide" />
+      <ShortcutKeys variant="wide" />
       {push !== null && (
         <button onClick={togglePush} className="flex items-center justify-center gap-2 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-semibold text-slate-700">
           {push ? <Bell className="w-4 h-4 text-brand-600" /> : <BellOff className="w-4 h-4 text-slate-500" />}
