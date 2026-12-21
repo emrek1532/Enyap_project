@@ -78,6 +78,12 @@ export const FIELD: Record<string, string> = {
   cancelled_at: 'İptal', cancelled_by: 'İptal eden', raw_text: 'Talep metni', urgency: 'Aciliyet', is_encrypted: 'Şifreli',
 };
 
+/** Anlamı kalmamış eski alanlar (Isparta/İstanbul ekip damgası, kaldırılan aciliyet/şifreli): Hareketler'de gösterilmez */
+const TEAM = new Set(['isparta', 'istanbul', 'all']);
+export const isLegacyField = (k: string, o: unknown, n: unknown) =>
+  k === 'urgency' || k === 'is_encrypted' ||
+  (['created_by', 'assigned_to', 'author', 'assigned_user'].includes(k) && [o, n].every(v => v == null || v === '' || TEAM.has(String(v))));
+
 const STATUS: Record<string, string> = {
   gonderildi: 'Beklemede', onaylandi: 'Onaylandı', iptal: 'İptal', hazirlaniyor: 'Hazırlanıyor', yeni_talep: 'Yeni talep', revizyon: 'Revizyon',
   yeni: 'Yeni', yuklendi: 'Teklif yüklendi', acik: 'Açık', kismi: 'Kısmen geldi', geldi: 'Teslim alındı',

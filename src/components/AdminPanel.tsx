@@ -3,7 +3,7 @@ import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink,
 import { ActivityLog, Quote } from '../types';
 import { FLAGS, Level, MODULES, PRESETS, Profile, createUser, levelOf, listProfiles, removeUser, renameUser, setUserPassword, updateProfile } from '../lib/access';
 import { ChipRow, ctrl, listCard, StatusPill, UnderlineTabs } from './ListUI';
-import { AuditRow, ENTITY, FIELD, NotifRow, OP, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
+import { AuditRow, ENTITY, FIELD, NotifRow, OP, isLegacyField, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
 import { trMoney } from '../lib/num';
 import { UserDevice, countPendingDevices, fetchDevices, setDeviceStatus } from '../lib/devices';
 
@@ -260,7 +260,7 @@ const dayLabel = (iso: string) => {
 };
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 const changeSummary = (a: AuditRow, names: Map<string, string>) => {
-  const c = a.changes || {};
+  const c = Object.fromEntries(Object.entries(a.changes || {}).filter(([k, [o, n]]) => !isLegacyField(k, o, n)));
   if (a.op === 'degistir' && c.status) return `Durum: ${showVal('status', c.status[0], names)} → ${showVal('status', c.status[1], names)}`;
   const ks = Object.keys(c).filter(k => a.op !== 'ekle' || ['items', 'total_amount', 'amount', 'status', 'assigned_to'].includes(k));
   if (a.op === 'ekle') return ks.map(k => `${FIELD[k] || k}: ${showVal(k, c[k][1], names)}`).join(' · ');
@@ -288,7 +288,7 @@ const AuditItem: React.FC<{ a: AuditRow; names: Map<string, string>; showActor: 
   const [open, setOpen] = useState(false);
   const [hist, setHist] = useState<AuditRow[] | null>(null);
   const who = (a.actor && names.get(a.actor)) || a.actorName || 'Bilinmiyor';
-  const ch = Object.entries(a.changes || {});
+  const ch = Object.entries(a.changes || {}).filter(([k, [o, n]]) => !isLegacyField(k, o, n));
   const sum = changeSummary(a, names);
   return (
     <div className={open ? 'bg-slate-50/70' : ''}>
