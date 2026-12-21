@@ -166,6 +166,7 @@ export const RequestsPanel: React.FC<{
                   <span className="font-black text-slate-900 break-words leading-snug">{r.customerName}</span>
                   {pill(r)}
                 </span>
+                {r.status === 'iptal' && r.cancelReason && <span className="block text-xs font-bold text-slate-600 line-clamp-1">İptal: {r.cancelReason}</span>}
                 {(r.note || r.rawText) && <span className="block text-xs text-slate-600 line-clamp-1">{r.note || r.rawText}</span>}
                 <span className="block text-[11px] text-slate-500 mt-0.5">
                   {ago(r.createdAt)} · {names.get(r.createdBy || '') || 'Ekip'}{r.assignedTo ? ` → ${names.get(r.assignedTo) || '—'}` : ''}
@@ -361,6 +362,7 @@ const RequestDetail: React.FC<{
 }> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
   const [xls, setXls] = useState<File | null>(null);
   const [amount, setAmount] = useState('');
   const [cur, setCur] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
@@ -417,6 +419,12 @@ const RequestDetail: React.FC<{
       {req.checkState === 'onaylandi' && req.status === 'yuklendi' && (
         <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 inline-flex items-center gap-1.5">
           <ShieldCheck className="w-4 h-4" /> Teklif onaylandı{req.checkedBy ? ` · ${names.get(req.checkedBy) || ''}` : ''}{req.checkedAt ? ` · ${new Date(req.checkedAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
+        </div>
+      )}
+      {req.status === 'iptal' && (req.cancelReason || req.cancelledAt) && (
+        <div className="rounded-xl bg-slate-50 border border-slate-200 px-3 py-2 text-sm text-slate-700">
+          <b>İptal nedeni:</b> {req.cancelReason || 'Belirtilmemiş'}
+          {(req.cancelledBy || req.cancelledAt) && <span className="block text-[11px] text-slate-500 mt-0.5">{[names.get(req.cancelledBy || ''), req.cancelledAt && new Date(req.cancelledAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')}</span>}
         </div>
       )}
       <FlowTimeline r={req} f={flow} names={names} />
@@ -482,8 +490,9 @@ const RequestDetail: React.FC<{
           </>}
           <div className="flex gap-2 text-xs">
             {req.status === 'yeni' && <button onClick={() => patch({ status: 'hazirlaniyor' })} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-slate-200 font-bold">Hazırlıyorum</button>}
-            <button onClick={() => { if (confirm('Talep iptal edilsin mi?')) patch({ status: 'iptal' }); }} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 font-bold">Talebi iptal et</button>
+            {!cancelOpen && <button onClick={() => setCancelOpen(true)} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 font-bold">Talebi iptal et</button>}
           </div>
+          {cancelOpen && <CancelForm busy={busy} onCancel={() => setCancelOpen(false)} onSend={reason => run(async () => { onSaved(await patchRequest(req.id, { status: 'iptal', cancelReason: reason })); setCancelOpen(false); }, 'İptal ediliyor…')} />}
           {!held && <p className="text-[11px] text-slate-500">Teklif gir: müşteri ve talep notu dolu teklif formu açılır. Formda "PDF'ten doldur" kullanılabilir. Kaydedince talep "Teklif yüklendi" olur. Teklifi müşteriye Excel olarak gönderdiyseniz "Excel teklif yükle" ile dosyayı yükleyin; teklif no'suz teklif açılır.{!isAdmin && ' Teklif kaydedilince önce onaya gider; onaylanınca Teklifler\'de görünür.'}</p>}
         </div>
       )}
@@ -570,6 +579,22 @@ const ReviseForm: React.FC<{ busy: string; onCancel: () => void; onSend: (note: 
       <div className="flex gap-2">
         <button onClick={onCancel} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
         <button onClick={() => onSend(note)} disabled={!note || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || 'Revize iste'}</button>
+      </div>
+    </div>
+  );
+};
+
+/** Talep iptali: neden yazılmadan iptal edilemez */
+const CancelForm: React.FC<{ busy: string; onCancel: () => void; onSend: (reason: string) => void }> = ({ busy, onCancel, onSend }) => {
+  const [text, setText] = useState('');
+  const reason = text.trim();
+  return (
+    <div className="rounded-xl bg-white border border-rose-200 p-2.5 space-y-2">
+      <div className="text-xs font-bold text-slate-700">İptal nedeni <span className="text-rose-600">(zorunlu)</span></div>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={2} autoFocus placeholder="Ör. Yanlış talep, aynı talep iki kez girilmiş" className={`${input} resize-y`} />
+      <div className="flex gap-2">
+        <button onClick={onCancel} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
+        <button onClick={() => onSend(reason)} disabled={!reason || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />} {busy || 'Talebi iptal et'}</button>
       </div>
     </div>
   );

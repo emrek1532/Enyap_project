@@ -39,7 +39,12 @@ export interface QuoteRequest {
   checkNote?: string | null;
   checkedBy?: string | null;
   checkedAt?: string | null;
+  /** İptal nedeni ("neden · not"; iptal ederken zorunlu), iptal eden ve zamanı */
+  cancelReason?: string | null;
+  cancelledBy?: string | null;
+  cancelledAt?: string | null;
 }
+
 
 export type CheckState = 'bekliyor' | 'revize' | 'onaylandi';
 /** Teklifi onay bekleyen ya da revize istenen talep (teklif Teklifler'de görünmez) */
@@ -51,6 +56,7 @@ const fromRow = (r: Row): QuoteRequest => ({
   files: r.files || [], lines: r.lines ?? null, status: r.status, assignedTo: r.assigned_to, createdBy: r.created_by,
   quoteId: r.quote_id, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at ?? null,
   checkState: r.check_state ?? null, checkNote: r.check_note ?? null, checkedBy: r.checked_by ?? null, checkedAt: r.checked_at ?? null,
+  cancelReason: r.cancel_reason ?? null, cancelledBy: r.cancelled_by ?? null, cancelledAt: r.cancelled_at ?? null,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
@@ -133,7 +139,7 @@ export async function removeRequest(id: string): Promise<QuoteRequest> {
   return fromRow(data);
 }
 
-export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest, 'status' | 'assignedTo' | 'quoteId' | 'lines' | 'note' | 'checkState' | 'checkNote'>>): Promise<QuoteRequest> {
+export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest, 'status' | 'assignedTo' | 'quoteId' | 'lines' | 'note' | 'checkState' | 'checkNote' | 'cancelReason'>>): Promise<QuoteRequest> {
   const row: Row = {};
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.assignedTo !== undefined) row.assigned_to = patch.assignedTo;
@@ -142,6 +148,7 @@ export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest,
   if (patch.note !== undefined) row.note = patch.note;
   if (patch.checkState !== undefined) row.check_state = patch.checkState;
   if (patch.checkNote !== undefined) row.check_note = patch.checkNote;
+  if (patch.cancelReason !== undefined) row.cancel_reason = patch.cancelReason;
   const data = must(await supabase.from('quote_requests').update(row).eq('id', id).select('*').single());
   return fromRow(data);
 }
