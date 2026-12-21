@@ -34,13 +34,23 @@ export interface QuoteRequest {
   updatedAt: string;
   /** Silinme zamanı (yumuşak silme; listelerde görünmez) */
   deletedAt?: string | null;
+  /** Teklif onayı: yönetici olmayan kişinin hazırladığı teklif onay bekler (bekliyor), revize istenir ya da onaylanır */
+  checkState?: CheckState | null;
+  checkNote?: string | null;
+  checkedBy?: string | null;
+  checkedAt?: string | null;
 }
+
+export type CheckState = 'bekliyor' | 'revize' | 'onaylandi';
+/** Teklifi onay bekleyen ya da revize istenen talep (teklif Teklifler'de görünmez) */
+export const isHeld = (r: Pick<QuoteRequest, 'checkState' | 'status'>) => (r.checkState === 'bekliyor' || r.checkState === 'revize') && r.status !== 'yuklendi' && r.status !== 'iptal';
 
 type Row = Record<string, any>;
 const fromRow = (r: Row): QuoteRequest => ({
   id: r.id, customerName: r.customer_name, note: r.note ?? undefined, rawText: r.raw_text ?? undefined,
   files: r.files || [], lines: r.lines ?? null, status: r.status, assignedTo: r.assigned_to, createdBy: r.created_by,
   quoteId: r.quote_id, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at ?? null,
+  checkState: r.check_state ?? null, checkNote: r.check_note ?? null, checkedBy: r.checked_by ?? null, checkedAt: r.checked_at ?? null,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
@@ -123,13 +133,15 @@ export async function removeRequest(id: string): Promise<QuoteRequest> {
   return fromRow(data);
 }
 
-export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest, 'status' | 'assignedTo' | 'quoteId' | 'lines' | 'note'>>): Promise<QuoteRequest> {
+export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest, 'status' | 'assignedTo' | 'quoteId' | 'lines' | 'note' | 'checkState' | 'checkNote'>>): Promise<QuoteRequest> {
   const row: Row = {};
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.assignedTo !== undefined) row.assigned_to = patch.assignedTo;
   if (patch.quoteId !== undefined) row.quote_id = patch.quoteId;
   if (patch.lines !== undefined) row.lines = patch.lines ? slimRows(patch.lines) : null;
   if (patch.note !== undefined) row.note = patch.note;
+  if (patch.checkState !== undefined) row.check_state = patch.checkState;
+  if (patch.checkNote !== undefined) row.check_note = patch.checkNote;
   const data = must(await supabase.from('quote_requests').update(row).eq('id', id).select('*').single());
   return fromRow(data);
 }

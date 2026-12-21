@@ -1,15 +1,16 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Camera, CheckCircle2, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, Inbox, Loader2, Paperclip, Send, Trash2, X } from 'lucide-react';
+import { Camera, CheckCircle2, PencilLine, RotateCcw, ShieldCheck, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, Inbox, Loader2, Paperclip, Send, Trash2, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
 import { formatQuoteAmount } from '../lib/money';
+import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { FlowBar, FlowTimeline, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
-  Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
+  Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
 
 const ago = (iso: string) => {
@@ -26,14 +27,20 @@ const ago = (iso: string) => {
 export const WA_SENT = "WhatsApp'tan gönderildi";
 export const isWaSent = (r: Pick<QuoteRequest, 'status' | 'note' | 'quoteId'>) => r.status === 'yuklendi' && !r.quoteId && (r.note || '').includes(WA_SENT);
 
-export const RequestPill: React.FC<{ status: RequestStatus; wa?: boolean }> = ({ status, wa }) => (
-  <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap ${REQUEST_STATUS[status].cls}`}>{wa ? WA_SENT : REQUEST_STATUS[status].label}</span>
-);
+const CHECK_PILL: Partial<Record<CheckState, { label: string; cls: string }>> = {
+  bekliyor: { label: 'Onay bekliyor', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  revize: { label: 'Revize istendi', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
+};
+export const RequestPill: React.FC<{ status: RequestStatus; wa?: boolean; check?: CheckState | null }> = ({ status, wa, check }) => {
+  const c = check && status !== 'yuklendi' && status !== 'iptal' ? CHECK_PILL[check] : undefined;
+  return <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap ${c?.cls || REQUEST_STATUS[status].cls}`}>{c?.label || (wa ? WA_SENT : REQUEST_STATUS[status].label)}</span>;
+};
+const pill = (r: QuoteRequest) => <RequestPill status={r.status} wa={isWaSent(r)} check={r.checkState} />;
 
 /** Paylaş menüsünden (WhatsApp) gelen yazı / dosya: Talep gir formu dolu açılır */
 export interface SharedRequestInput { text?: string; file?: File }
 
-type Tab = 'open' | 'mine' | 'done' | 'cancel';
+type Tab = 'open' | 'mine' | 'check' | 'done' | 'cancel';
 
 export const RequestsPanel: React.FC<{
   requests: QuoteRequest[];
@@ -46,6 +53,12 @@ export const RequestsPanel: React.FC<{
   canEdit: boolean;
   /** Talep silme yalnız yönetici */
   canDelete?: boolean;
+  /** Yönetici: talep tekliflerini onaylar / revize ister */
+  isAdmin?: boolean;
+  /** Revize: teklif düzenleme penceresi */
+  onEditQuote?: (quoteId: string) => void;
+  /** Onaylanınca teklifin "Kontrol bekliyor" işareti kalkar */
+  onApproved?: (quoteId: string) => void;
   onSaved: (r: QuoteRequest, opts?: { created?: boolean }) => void;
   onDraft: (draft: Partial<Quote>, req: QuoteRequest) => void;
   onOpenQuote: (quoteId: string) => void;
@@ -58,7 +71,7 @@ export const RequestsPanel: React.FC<{
   newRequest?: number;
   shared?: SharedRequestInput | null;
   onSharedUsed?: () => void;
-}> = ({ requests, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
+}> = ({ requests, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
   const [tab, setTab] = useState<Tab>('open');
   const [q, setQ] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -81,6 +94,7 @@ export const RequestsPanel: React.FC<{
   const counts = {
     open: requests.filter(isOpen).length,
     mine: requests.filter(r => isOpen(r) && r.assignedTo === meId).length,
+    check: requests.filter(isHeld).length,
     done: requests.filter(r => r.status === 'yuklendi').length,
     cancel: requests.filter(r => r.status === 'iptal').length,
   };
@@ -100,7 +114,7 @@ export const RequestsPanel: React.FC<{
   const byPerson = (r: QuoteRequest) => person === null || (r.assignedTo || '') === person;
   const list = metric
     ? rows.filter(x => hitMetric(metric, x.r, x.f, range) && byPerson(x.r) && matchQ(x.r)).sort((a, b) => metricTime(metric, b.f) - metricTime(metric, a.f)).map(x => x.r)
-    : requests.filter(r => (tab === 'open' ? isOpen(r) : tab === 'mine' ? isOpen(r) && r.assignedTo === meId : tab === 'done' ? r.status === 'yuklendi' : r.status === 'iptal'))
+    : requests.filter(r => (tab === 'open' ? isOpen(r) : tab === 'mine' ? isOpen(r) && r.assignedTo === meId : tab === 'check' ? isHeld(r) : tab === 'done' ? r.status === 'yuklendi' : r.status === 'iptal'))
       .filter(r => byPerson(r) && matchQ(r));
   const detail = detailId ? requests.find(r => r.id === detailId) || null : null;
   const hhmm = (t: number) => new Date(t).toLocaleString('tr-TR', period === 'today' || period === 'yesterday' ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
@@ -127,6 +141,7 @@ export const RequestsPanel: React.FC<{
         <UnderlineTabs<Tab> value={tab} onChange={setTab} items={[
           { key: 'open', label: `Açık (${counts.open})` },
           { key: 'mine', label: `Bana atanan (${counts.mine})` },
+          ...(counts.check || tab === 'check' ? [{ key: 'check' as Tab, label: `Onay / revize (${counts.check})` }] : []),
           { key: 'done', label: `Teklifi yüklenen (${counts.done})` },
           { key: 'cancel', label: `İptal (${counts.cancel})` },
         ]} />
@@ -149,7 +164,7 @@ export const RequestsPanel: React.FC<{
               <span className="flex-1 min-w-0">
                 <span className="flex items-center gap-2 flex-wrap">
                   <span className="font-black text-slate-900 break-words leading-snug">{r.customerName}</span>
-                  <RequestPill status={r.status} wa={isWaSent(r)} />
+                  {pill(r)}
                 </span>
                 {(r.note || r.rawText) && <span className="block text-xs text-slate-600 line-clamp-1">{r.note || r.rawText}</span>}
                 <span className="block text-[11px] text-slate-500 mt-0.5">
@@ -161,7 +176,7 @@ export const RequestsPanel: React.FC<{
               </span>
               {f.quote && (
                 <span className="text-right shrink-0">
-                  {f.quote.quoteNumber && f.quote.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {f.quote.quoteNumber}</span>}
+                  {f.quote.quoteNumber && f.quote.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {quoteNo(f.quote)}</span>}
                   {f.quote.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatQuoteAmount(f.quote)}</span>}
                 </span>
               )}
@@ -176,7 +191,7 @@ export const RequestsPanel: React.FC<{
           onSaved={r => { setFormOpen(false); onSharedUsed?.(); onSaved(r, { created: true }); setDetailId(r.id); }} />
       )}
       {detail && (
-        <RequestDetail req={detail} flow={flows.get(detail.id)!} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={!!canDelete}
+        <RequestDetail req={detail} flow={flows.get(detail.id)!} meId={meId} isAdmin={!!isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={!!canDelete}
           onSaved={r => onSaved(r)} onDraft={d => { setDetailId(null); onDraft(d, detail); }} onOpenQuote={onOpenQuote}
           onExcelQuote={(f, a, c) => onExcelQuote(detail, f, a, c)}
           onClose={() => setDetailId(null)} />
@@ -339,11 +354,11 @@ const RequestForm: React.FC<{
 
 /** Talep detayı: dosyalar, not; "Teklif gir" ile müşteri dolu teklif formu açılır (PDF'ten / yazıdan doldurulabilir) */
 const RequestDetail: React.FC<{
-  req: QuoteRequest; flow: ReqFlow; customers: Customer[]; assignees: Assignee[]; names: Map<string, string>; canEdit: boolean; canDelete: boolean;
+  req: QuoteRequest; flow: ReqFlow; meId: string; isAdmin: boolean; onEditQuote?: (id: string) => void; onApproved?: (id: string) => void; customers: Customer[]; assignees: Assignee[]; names: Map<string, string>; canEdit: boolean; canDelete: boolean;
   onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>) => void;
   onOpenQuote: (id: string) => void; onClose: () => void;
   onExcelQuote: (file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
-}> = ({ req, flow, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
+}> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose }) => {
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
   const [xls, setXls] = useState<File | null>(null);
@@ -372,11 +387,14 @@ const RequestDetail: React.FC<{
     if (req.status === 'yeni') patchRequest(req.id, { status: 'hazirlaniyor' }).then(r => onSaved(r), () => undefined);
   };
   const closed = req.status === 'yuklendi' || req.status === 'iptal';
+  const held = isHeld(req) && !!req.quoteId;
+  // Onaylayabilen: yönetici ya da talebi giren (teklifi kendisi hazırlamadıysa)
+  const canApprove = isAdmin || (req.createdBy === meId && req.assignedTo !== meId);
 
   return (
     <Modal title={req.customerName} sub={`${names.get(req.createdBy || '') || 'Ekip'} · ${new Date(req.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`} onClose={onClose}>
       <div className="flex items-center gap-2 flex-wrap">
-        <RequestPill status={req.status} wa={isWaSent(req)} />
+        {pill(req)}
         {req.quoteId && <button onClick={() => onOpenQuote(req.quoteId!)} className="text-xs font-bold text-brand-700 inline-flex items-center gap-1 hover:underline">Teklifi aç <ExternalLink className="w-3 h-3" /></button>}
         <span className="flex-1" />
         {canEdit && !closed && (
@@ -386,6 +404,18 @@ const RequestDetail: React.FC<{
           </select>
         )}
       </div>
+      {held && (
+        <CheckBox req={req} flow={flow} names={names} canApprove={canApprove} canFix={canEdit && (req.assignedTo === meId || isAdmin)} busy={busy}
+          onOpen={() => onOpenQuote(req.quoteId!)} onFix={onEditQuote ? () => onEditQuote(req.quoteId!) : undefined}
+          onApprove={() => run(async () => { onSaved(await patchRequest(req.id, { status: 'yuklendi', checkState: 'onaylandi' })); onApproved?.(req.quoteId!); }, 'Onaylanıyor…')}
+          onRevise={note => run(async () => onSaved(await patchRequest(req.id, { checkState: 'revize', checkNote: note })), 'Gönderiliyor…')}
+          onResubmit={() => patch({ checkState: 'bekliyor' }, 'Gönderiliyor…')} />
+      )}
+      {req.checkState === 'onaylandi' && req.status === 'yuklendi' && (
+        <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 inline-flex items-center gap-1.5">
+          <ShieldCheck className="w-4 h-4" /> Teklif onaylandı{req.checkedBy ? ` · ${names.get(req.checkedBy) || ''}` : ''}{req.checkedAt ? ` · ${new Date(req.checkedAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
+        </div>
+      )}
       <FlowTimeline r={req} f={flow} names={names} />
       {req.note && <div className="rounded-xl bg-amber-50 border border-amber-200 px-3 py-2 text-amber-900"><b>Not:</b> {req.note}</div>}
       {req.rawText && (
@@ -413,6 +443,7 @@ const RequestDetail: React.FC<{
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
       {canEdit && !closed && (
         <div className="space-y-2">
+          {!held && <>
           <button onClick={manualQuote} disabled={!!busy}
             className="w-full py-2.5 rounded-xl bg-brand-600 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-40">
             {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
@@ -445,11 +476,12 @@ const RequestDetail: React.FC<{
               <p className="text-[11px] text-slate-500">Teklif no verilmez; teklif Teklifler'de görünür, Excel dosyası bu talepte saklanır.</p>
             </div>
           )}
+          </>}
           <div className="flex gap-2 text-xs">
             {req.status === 'yeni' && <button onClick={() => patch({ status: 'hazirlaniyor' })} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-slate-200 font-bold">Hazırlıyorum</button>}
             <button onClick={() => { if (confirm('Talep iptal edilsin mi?')) patch({ status: 'iptal' }); }} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 font-bold">Talebi iptal et</button>
           </div>
-          <p className="text-[11px] text-slate-500">Teklif gir: müşteri ve talep notu dolu teklif formu açılır. Formda "PDF'ten doldur" kullanılabilir. Kaydedince talep "Teklif yüklendi" olur. Teklifi müşteriye Excel olarak gönderdiyseniz "Excel teklif yükle" ile dosyayı yükleyin; teklif no'suz teklif açılır.</p>
+          {!held && <p className="text-[11px] text-slate-500">Teklif gir: müşteri ve talep notu dolu teklif formu açılır. Formda "PDF'ten doldur" kullanılabilir. Kaydedince talep "Teklif yüklendi" olur. Teklifi müşteriye Excel olarak gönderdiyseniz "Excel teklif yükle" ile dosyayı yükleyin; teklif no'suz teklif açılır.{!isAdmin && ' Teklif kaydedilince önce onaya gider; onaylanınca Teklifler\'de görünür.'}</p>}
         </div>
       )}
       {(canEdit || canDelete) && (
@@ -461,5 +493,76 @@ const RequestDetail: React.FC<{
         </div>
       )}
     </Modal>
+  );
+};
+
+const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İskonto', 'Vade / ödeme', 'Adet / birim'];
+
+/** Teklif onayı: onay bekliyor → Onayla / Revize iste; revize istendi → Teklifi düzelt / Tekrar onaya gönder */
+const CheckBox: React.FC<{
+  req: QuoteRequest; flow: ReqFlow; names: Map<string, string>; canApprove: boolean; canFix: boolean; busy: string;
+  onOpen: () => void; onFix?: () => void; onApprove: () => void; onRevise: (note: string) => void; onResubmit: () => void;
+}> = ({ req, flow, names, canApprove, canFix, busy, onOpen, onFix, onApprove, onRevise, onResubmit }) => {
+  const [rev, setRev] = useState(false);
+  const [picked, setPicked] = useState<string[]>([]);
+  const [text, setText] = useState('');
+  const note = [picked.join(', '), text.trim()].filter(Boolean).join(': ');
+  const q = flow.quote;
+  const waiting = req.checkState === 'bekliyor';
+  const when = (s?: string | null) => (s ? ` · ${new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : '');
+  return (
+    <div className={`rounded-2xl border p-3 space-y-2.5 ${waiting ? 'border-indigo-200 bg-indigo-50/60' : 'border-rose-200 bg-rose-50/60'}`}>
+      <div className="flex items-start gap-2">
+        {waiting ? <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" /> : <RotateCcw className="w-5 h-5 text-rose-600 shrink-0" />}
+        <div className="flex-1 min-w-0">
+          <div className={`font-black ${waiting ? 'text-indigo-900' : 'text-rose-800'}`}>{waiting ? 'Teklif onay bekliyor' : 'Revize istendi'}</div>
+          <div className="text-xs text-slate-600">
+            {waiting
+              ? (canApprove ? "Teklifi inceleyin; doğruysa onaylayın, yanlış ya da eksikse revize isteyin. Onaylanınca Teklifler'de görünür." : "Onaylanınca Teklifler'de görünür; müşteriye göndermeden önce onayı bekleyin.")
+              : `${(req.checkedBy && names.get(req.checkedBy)) || 'Yönetici'}${when(req.checkedAt)}`}
+          </div>
+        </div>
+        {q && (
+          <button onClick={onOpen} className="text-right shrink-0">
+            {q.quoteNumber && q.quoteNumber !== '-' && <span className="block text-[11px] font-bold text-slate-500">No {quoteNo(q)}</span>}
+            {q.totalAmount > 0 && <span className="block text-sm font-black text-slate-900 tabular-nums whitespace-nowrap">{formatQuoteAmount(q)}</span>}
+          </button>
+        )}
+      </div>
+      {!waiting && req.checkNote && <div className="rounded-xl bg-white border border-rose-200 px-3 py-2 text-sm text-rose-900 whitespace-pre-wrap"><b>Düzeltilecek:</b> {req.checkNote}</div>}
+      <button onClick={onOpen} className="w-full py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 flex items-center justify-center gap-1.5"><ExternalLink className="w-4 h-4" /> Teklifi incele</button>
+      {canApprove && waiting && !rev && (
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={() => setRev(true)} disabled={!!busy} className="py-2.5 rounded-xl border border-rose-300 bg-white text-rose-700 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><RotateCcw className="w-4 h-4" /> Revize iste</button>
+          <button onClick={onApprove} disabled={!!busy} className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {busy || 'Onayla'}</button>
+        </div>
+      )}
+      {canApprove && waiting && rev && (
+        <div className="rounded-xl bg-white border border-rose-200 p-2.5 space-y-2">
+          <div className="text-xs font-bold text-slate-700">Ne yanlış ya da eksik?</div>
+          <div className="flex flex-wrap gap-1.5">
+            {REVISE_CHIPS.map(c => {
+              const on = picked.includes(c);
+              return <button key={c} type="button" onClick={() => setPicked(p => (on ? p.filter(x => x !== c) : [...p, c]))} className={`px-2.5 py-1 rounded-full text-xs font-bold border ${on ? 'bg-rose-600 text-white border-rose-600' : 'bg-white text-slate-700 border-slate-200'}`}>{c}</button>;
+            })}
+          </div>
+          <textarea value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Ör. 2. kalemde iskonto %10 olmalı, genleşme tankı eksik" className={`${input} resize-y`} />
+          <div className="flex gap-2">
+            <button onClick={() => { setRev(false); setPicked([]); setText(''); }} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
+            <button onClick={() => onRevise(note)} disabled={!note || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || 'Revize iste'}</button>
+          </div>
+        </div>
+      )}
+      {!waiting && canFix && (
+        <>
+          <div className="grid grid-cols-2 gap-2">
+            {onFix && <button onClick={onFix} disabled={!!busy} className="py-2.5 rounded-xl bg-brand-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><PencilLine className="w-4 h-4" /> Teklifi düzelt</button>}
+            <button onClick={onResubmit} disabled={!!busy} className={`py-2.5 rounded-xl border border-indigo-300 bg-white text-indigo-800 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 ${onFix ? '' : 'col-span-2'}`}><Send className="w-4 h-4" /> Tekrar onaya gönder</button>
+          </div>
+          <p className="text-[11px] text-slate-500">Teklifi düzeltip kaydedince kendiliğinden yeniden onaya gider.</p>
+        </>
+      )}
+      {!waiting && canApprove && <button onClick={onApprove} disabled={!!busy} className="w-full py-2 rounded-xl border border-emerald-300 bg-white text-emerald-700 text-sm font-bold">Yine de onayla</button>}
+    </div>
   );
 };

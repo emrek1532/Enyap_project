@@ -49,7 +49,7 @@ import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, SharedRequestInput } from './components/RequestsPanel';
 import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
-import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, patchRequest, subscribeRequests, addRequestFile } from './lib/requests';
+import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useSetting } from './lib/settings';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
@@ -741,11 +741,18 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     // Mevcut teklifin üstüne yazıldıysa revizyon sayısı hemen artar (veritabanı da aynısını yapar)
     const prevQ = data.quotes.find(q => q.id === saved.id);
     const newQuote = prevQ ? { ...saved, rev: nextRev(prevQ, saved) } : saved;
-    // Talepten hazırlandıysa talep "Teklif yüklendi" olur ve teklife bağlanır
+    // Talepten hazırlandıysa talep "Teklif yüklendi" olur ve teklife bağlanır.
+    // Yönetici olmayan hazırladıysa teklif önce onaya gider (talep "Onay bekliyor"; teklif onaylanana dek Teklifler'de görünmez)
+    let held = false;
     if (linkReqRef.current) {
       const rid = linkReqRef.current;
       linkReqRef.current = null;
-      patchRequest(rid, { status: 'yuklendi', quoteId: newQuote.id }).then(upsertReq).catch(() => undefined);
+      held = !profile.isAdmin;
+      const req = requests.find(r => r.id === rid);
+      if (held && req) upsertReq({ ...req, status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null });
+      patchRequest(rid, held ? { status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null } : { status: 'yuklendi', quoteId: newQuote.id })
+        .then(upsertReq).catch(() => undefined);
+      if (held) setOpenRequestId(rid);
     }
     const activity = logActivity(
       'Yeni Teklif Talebi Açıldı',
@@ -764,6 +771,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       { kind: 'upsert', entity: 'quotes', record: newQuote },
       { kind: 'upsert', entity: 'activities', record: activity },
     ]);
+    // Onaya giden teklif: Talepler'de kalınır, talep detayı açılır
+    if (held) { setActiveTab('requests'); return; }
     // Kaydettikten sonra Teklifler sayfasına geç: yeni teklif en üstte görünsün
     setQuoteFilter('all');
     setActiveTab('quotes');
@@ -828,6 +837,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     ]);
     if (opts?.fromPdf) showSavedQuote(updated);
     markReviewed(updated);
+    // Revize istenen teklif düzeltildi: talep yeniden onaya gider
+    const revReq = !profile.isAdmin && requests.find(r => r.quoteId === updated.id && r.checkState === 'revize');
+    if (revReq) {
+      upsertReq({ ...revReq, checkState: 'bekliyor' });
+      patchRequest(revReq.id, { checkState: 'bekliyor' }).then(upsertReq).catch(() => undefined);
+    }
   };
 
   // Update Quote Status
@@ -1018,7 +1033,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Sayfa başlığı bandındaki özet rakamlar (cihazdaki veriden)
   // Ayrı kayıt olarak girilmiş eski revizyonlar ("63470" → "63470-R1"): listelerde, bekleyenlerde ve raporlarda sayılmaz
   const superseded = useMemo(() => supersededMap(data.quotes), [data.quotes]);
-  const liveQuotes = useMemo(() => (superseded.size ? data.quotes.filter(q => !superseded.has(q.id)) : data.quotes), [data.quotes, superseded]);
+  // Onay bekleyen / revize istenen talep teklifleri onaylanana dek Teklifler'de ve özetlerde görünmez
+  const heldQuotes = useMemo(() => new Set(requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!)), [requests]);
+  const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   const olderVersions = useMemo(() => {
     const m = new Map<string, Quote[]>();
     data.quotes.forEach(q => { const live = superseded.get(q.id); if (live) m.set(live.id, [...(m.get(live.id) || []), q]); });
@@ -1142,6 +1159,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {activeTab === 'requests' && (
           <RequestsPanel
             canDelete={profile.isAdmin}
+            isAdmin={profile.isAdmin}
+            onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
+            onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
             requests={requests}
             customers={data.customers || []}
             quotes={data.quotes}
