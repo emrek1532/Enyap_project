@@ -1,9 +1,13 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, FileUp, ImagePlus, Link2, Pencil, Loader2, Plus, Search, X, XCircle } from 'lucide-react';
+import { CheckCircle2, ChevronDown, ChevronRight, FileUp, ImagePlus, Link2, Pencil, Loader2, Plus, Search, X, XCircle } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
 import { supabase } from '../lib/supabase';
 import { CURRENCY_LABEL } from '../lib/money';
-import { formatPrice } from '../lib/materials';
+import { trMoney, trNum } from '../lib/num';
+import { CodeChip, DetailTarget, ProductThumb } from './MaterialDetail';
+import { useProductPhotos } from '../lib/productPhotos';
+import { can, useAccess } from '../lib/access';
+import { WideOnly, NarrowOnly, theadCls } from './ListUI';
 import { SupplierItem, SupplierList, fetchSupplierLists, searchSupplierItems, deleteSupplierList, exportListToExcel, importListFromSheet, importListFromText, reimportList, updateSupplierListInfo, logoFromFile, setSupplierDiscount, setSupplierLogo, setSupplierOurCode, learnFromLinked, learnAllFromLinked, clearSupplierMatches, rematchSupplierItems, ruleMatchList, aiMatchUploaded, supplierColor, uploadSupplierPdf, uploadedSupplierFiles, priceDiffText } from '../lib/suppliers';
 
 const PAGE = 50;
@@ -188,7 +192,11 @@ const SupplierLogo: React.FC<{ list: SupplierList; size?: 'md' | 'lg' }> = ({ li
 };
 
 /** Malzemeler → Firma Fiyat Listeleri: her firma ayrı klasör; kalemleri bizim katalogla karışmaz */
-export const SupplierListsPanel: React.FC = () => {
+export const SupplierListsPanel: React.FC<{ onOpen: (t: DetailTarget) => void }> = ({ onOpen }) => {
+  const canEdit = can(useAccess(), 'suppliers', 'edit');
+  const photo = useProductPhotos();
+  // "Liste işlemleri": iskonto, liste bilgisi, logo, Excel, eşleştirme, silme (kapalı gelir)
+  const [tools, setTools] = useState(false);
   const [lists, setLists] = useState<SupplierList[] | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const [query, setQuery] = useState('');
@@ -367,6 +375,45 @@ export const SupplierListsPanel: React.FC = () => {
       ? <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#F1F6FC] text-[#173F73] border border-[#C7DFF5] whitespace-nowrap">{age} ay önce</span>
       : <span className="text-[11px] font-extrabold px-2.5 py-0.5 rounded-full bg-[#E6F7F4] text-[#008F79] border border-[#BFE9DF] whitespace-nowrap">Güncel</span>;
   };
+  const visible = items.filter(it => !onlyUnlinked || !it.ourCode);
+  const open = (it: SupplierItem) => onOpen({ sup: { ...it, listDate: lists.find(l => l.id === it.listId)?.listDate } });
+  const newGroup = (it: SupplierItem, i: number) => !!it.grp && (i === 0 || visible[i - 1].grp !== it.grp || visible[i - 1].listId !== it.listId);
+  const groupHead = (it: SupplierItem) => (
+    <div className="flex flex-wrap items-center gap-2 text-xs font-extrabold text-[#204D84]">
+      <span className="min-w-0 break-words">{it.grp}</span>
+      {active && tools && bulkActions(it.grp!, '#C9DDF1')}
+    </div>
+  );
+  const firmLine = (it: SupplierItem) => `${active ? '' : `${it.listName} · `}${it.code ? `Firma kodu: ${it.code}` : 'kodsuz'}`;
+  // Bizim kod: dokununca bağlama satırı açılır (kartı açmaz)
+  const codeCell = (it: SupplierItem) => !canEdit
+    ? (it.ourCode ? <CodeChip code={it.ourCode} /> : <span className="text-xs text-[#5E7491]">bağlı değil</span>)
+    : (
+      <button type="button" title={it.ourCode ? 'Bağı değiştir' : 'Bizim malzemeye bağla'}
+        onClick={e => { e.stopPropagation(); setLinking(l => (l === it.id ? null : it.id)); setLinkText(''); }}>
+        {it.ourCode ? <CodeChip code={it.ourCode} />
+          : <span className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-dashed border-[#7DB6E3] px-2 py-1 text-xs font-bold text-[#006DBB]"><Link2 className="h-3 w-3" />Kod bağla</span>}
+      </button>
+    );
+  const linkEditor = (it: SupplierItem) => (
+    <div className="space-y-2">
+      {it.ourCode && (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-[#5E7491]">
+          <span className="min-w-0 break-words">Bağlı: <b className="text-[#17365D]">{it.ourCode}</b>{it.ourName ? ` · ${it.ourName}` : ''}</span>
+          <button type="button" onClick={() => learnAll(it)} disabled={learning === it.id} className="inline-flex items-center gap-1 font-bold text-[#006DBB] disabled:opacity-60">
+            {learning === it.id ? <Loader2 className="h-3 w-3 animate-spin" /> : <Link2 className="h-3 w-3" />}Diğer ölçülere uygula
+          </button>
+          <button type="button" onClick={() => linkItem(it, null)} className="inline-flex items-center gap-1 font-bold text-[#5E7491] hover:text-rose-600"><X className="h-3 w-3" />Bağı kaldır</button>
+        </div>
+      )}
+      <div className="flex items-center gap-2">
+        <MaterialPicker field="all" ownOnly autoFocus value={linkText} onChange={setLinkText} onPick={m => linkItem(it, m.code)}
+          placeholder="Bizim malzemelerde ara (kod veya ad)…" className="flex-1 min-w-0"
+          inputClassName="w-full px-3 py-2 border border-brand-300 rounded-xl text-sm bg-white" />
+        <button type="button" onClick={() => setLinking(null)} className="px-2 py-2 text-xs font-semibold text-[#5E7491]">Vazgeç</button>
+      </div>
+    </div>
+  );
   const showUploader = uploadOpen || !lists.length;
 
   return (
@@ -381,14 +428,14 @@ export const SupplierListsPanel: React.FC = () => {
               value={query}
               onChange={e => setQuery(e.target.value)}
               placeholder={current ? `${current.name} listesinde ara…` : 'Listelerde ara (kod, ürün)…'}
-              className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#E2EAF3] text-sm bg-white"
+              className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#E2EAF3] text-sm bg-white"
             />
           </div>
         ) : <div className="flex-1" />}
         <button
           type="button"
           onClick={() => setUploadOpen(o => !o)}
-          className="shrink-0 inline-flex h-9 items-center gap-1.5 px-3 rounded-xl border border-brand-200 bg-white text-brand-700 text-sm font-extrabold hover:bg-brand-50"
+          className="shrink-0 inline-flex h-10 items-center gap-1.5 px-3 rounded-xl border border-[#C9DDF1] bg-white text-[#173F73] text-sm font-bold hover:bg-[#F1F6FC]"
         >
           {uploadOpen ? <X className="w-4 h-4" /> : <Plus className="w-4 h-4" />} Liste Yükle
         </button>
@@ -410,21 +457,27 @@ export const SupplierListsPanel: React.FC = () => {
               return (
                 <button
                   key={c.id ?? 'all'}
-                  onClick={() => { setActive(c.id); setOnlyUnlinked(false); setConfirmDelete(false); setEditInfo(null); }}
-                  className={`shrink-0 inline-flex items-center gap-2 px-4 py-2 rounded-full border text-sm font-extrabold whitespace-nowrap transition-colors ${on ? 'text-white' : 'bg-white border-slate-300 text-slate-700 hover:border-brand-300'}`}
-                  style={on ? { background: c.id ? supplierColor(c.name) : '#006DBB', borderColor: c.id ? supplierColor(c.name) : '#006DBB' } : undefined}
+                  onClick={() => { setActive(c.id); setOnlyUnlinked(false); setConfirmDelete(false); setEditInfo(null); setLinking(null); }}
+                  className={`shrink-0 whitespace-nowrap rounded-full border px-3.5 py-1.5 text-xs font-bold ${on ? 'border-[#006DBB] bg-[#006DBB] text-white' : 'border-[#E2EAF3] bg-white text-[#173F73] hover:border-[#7DB6E3]'}`}
                 >
-                  {!on && c.id && <span className="w-2 h-2 rounded-full" style={{ background: supplierColor(c.name) }} />}
                   {c.name}
-                  <span className={`text-[11px] font-bold tabular-nums ${on ? 'text-white/75' : 'text-slate-500'}`}>{c.count.toLocaleString('tr-TR')}</span>
                 </button>
               );
             })}
           </div>
 
           {/* Seçili firmanın bilgi kartı veya firma kartları */}
-          {current ? (
-            <div className="bg-white rounded-2xl border border-slate-200 border-t-4 p-3.5 flex items-center gap-3.5" style={{ borderTopColor: supplierColor(current.name) }}>
+          {current ? (<>
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-2xl border border-[#E2EAF3] bg-white px-4 py-3 text-sm">
+              <b className="text-base text-[#0B2343]">{current.name}</b>
+              <span className="text-[#5E7491]">{current.listDate || 'tarih yok'} · {CURRENCY_LABEL[current.currency]}</span>
+              <span className="rounded-lg bg-[#EAF5FC] px-2.5 py-1 font-bold text-[#173F73]">İskonto {current.discount ? `%${trNum(current.discount)}` : 'yok'}</span>
+              {ageBadge(current.listDate)}
+              <button type="button" onClick={() => setTools(v => !v)} aria-expanded={tools} className="ml-auto inline-flex items-center gap-1 font-bold text-[#006DBB] hover:text-[#173F73]">
+                Liste işlemleri <ChevronDown className={`h-4 w-4 transition-transform ${tools ? 'rotate-180' : ''}`} />
+              </button>
+            </div>
+            {tools && <div className="bg-white rounded-2xl border border-[#E2EAF3] p-3.5 flex items-center gap-3.5">
               <label className="relative cursor-pointer shrink-0" title="Logoyu değiştir">
                 <SupplierLogo list={current} />
                 <span className="absolute -bottom-1 -right-1 w-5 h-5 rounded-full bg-white border border-slate-300 flex items-center justify-center text-slate-500">
@@ -481,8 +534,7 @@ export const SupplierListsPanel: React.FC = () => {
                   />
                 </label>
               </div>
-              <div className="shrink-0 self-stretch flex flex-col items-end justify-between gap-2">
-                {ageBadge(current.listDate)}
+              <div className="shrink-0 self-stretch flex flex-col items-end justify-center gap-2">
                 {confirmDelete ? (
                   <span className="flex items-center gap-1.5 text-xs">
                     <button type="button" onClick={removeList} className="px-2 py-1 rounded-lg bg-rose-600 text-white font-bold">Sil</button>
@@ -504,14 +556,14 @@ export const SupplierListsPanel: React.FC = () => {
                   </span>
                 )}
               </div>
-            </div>
-          ) : !query.trim() && (
+            </div>}
+          </>) : !query.trim() && (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
               {lists.map(l => (
                 <button key={l.id} onClick={() => setActive(l.id)}
                   className="text-left bg-white rounded-2xl border border-slate-200 hover:border-brand-300 hover:shadow-sm p-3.5 flex flex-col gap-1.5 transition">
                   <SupplierLogo list={l} />
-                  <span className="font-black text-slate-900 text-base leading-tight truncate mt-0.5">{l.name}</span>
+                  <span className="font-black text-slate-900 text-base leading-tight break-words mt-0.5">{l.name}</span>
                   <span className="text-xs text-slate-500">{l.itemCount.toLocaleString('tr-TR')} kalem · {CURRENCY_LABEL[l.currency]}</span>
                   <span className="text-xs text-slate-500">{l.listDate || 'tarih yok'}{l.discount ? ` · %${l.discount}` : ''}</span>
                   <span className="mt-0.5">{ageBadge(l.listDate)}</span>
@@ -544,95 +596,74 @@ export const SupplierListsPanel: React.FC = () => {
 
           {(active || query.trim()) && (
             <>
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
+              {(loading || tools || onlyUnlinked) && <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-1 text-xs text-slate-500">
                 {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                {items.length > 0 && (
+                {items.length > 0 && (tools || onlyUnlinked) && (
                   <label className="ml-auto inline-flex items-center gap-1.5 cursor-pointer">
                     <input type="checkbox" checked={onlyUnlinked} onChange={e => setOnlyUnlinked(e.target.checked)} />
-                    sadece eşleşmeyenler
+                    sadece bizim koda bağlı olmayanlar
                   </label>
                 )}
-              </div>
-              <div className="bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] overflow-hidden">
-                {items.filter(it => !onlyUnlinked || !it.ourCode).length === 0 && !loading && <p className="py-8 text-center text-sm text-slate-500">{onlyUnlinked && items.length ? 'Yüklenen kalemlerin hepsi bağlı. Daha fazlası için aşağı kaydırın ya da aramayı daraltın.' : 'Sonuç yok.'}</p>}
-                <div className="divide-y divide-slate-100">
-                  {items.filter(it => !onlyUnlinked || !it.ourCode).map((it, idx, arr) => (
+              </div>}
+              <div className="bg-white rounded-2xl border border-[#E2EAF3] shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)] overflow-hidden">
+                {visible.length === 0 && !loading && <p className="py-8 text-center text-sm text-slate-500">{onlyUnlinked && items.length ? 'Yüklenen kalemlerin hepsi bağlı. Daha fazlası için aşağı kaydırın ya da aramayı daraltın.' : 'Sonuç yok.'}</p>}
+                {visible.length > 0 && <>
+                <WideOnly from="lg"><table className="hidden w-full text-sm lg:table">
+                  <thead className={`${theadCls} text-left`}>
+                    <tr className="[&>th]:whitespace-nowrap [&>th]:px-3 [&>th]:py-3 [&>th]:text-[12px] [&>th]:font-bold [&>th]:text-[#17365D]">
+                      <th className="!pl-4">Ürün</th><th>Bizim kod</th><th className="text-right">Liste fiyatı</th><th className="text-right">İskonto</th><th className="text-right">Net fiyat</th><th aria-hidden />
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#E2EAF3]">
+                    {visible.map((it, idx) => (
+                      <React.Fragment key={it.id}>
+                        {newGroup(it, idx) && <tr className="bg-[#F6FAFE]"><td colSpan={6} className="px-4 py-2">{groupHead(it)}</td></tr>}
+                        <tr onClick={() => open(it)} className="cursor-pointer hover:bg-[#F1F8FE]">
+                          <td className="py-2 pl-4 pr-3">
+                            <div className="flex items-center gap-3">
+                              <ProductThumb url={photo({ sup: it }).url} />
+                              <div className="min-w-0">
+                                <button type="button" className="break-words rounded-sm text-left text-[13px] font-bold leading-snug text-[#17365D] hover:text-[#006DBB]">{it.name}</button>
+                                <div className="mt-0.5 break-words text-xs text-[#5E7491]">{firmLine(it)}</div>
+                              </div>
+                            </div>
+                          </td>
+                          <td className="px-3">{codeCell(it)}</td>
+                          <td className="whitespace-nowrap px-3 text-right tabular-nums text-[#5E7491]">{it.price > 0 ? <>{trMoney(it.price)}{!it.discount && <span className="ml-1 text-[11px] font-bold">{CURRENCY_LABEL[it.currency]}</span>}</> : 'fiyat yok'}</td>
+                          <td className="px-3 text-right tabular-nums text-[#5E7491]">{it.discount > 0 ? `%${trNum(it.discount)}` : '—'}</td>
+                          <td className="whitespace-nowrap px-3 text-right font-black tabular-nums text-[#17365D]">{it.price > 0 && it.discount > 0 ? <>{trMoney(net(it))} <span className="text-[11px] font-bold text-[#5E7491]">{CURRENCY_LABEL[it.currency]}</span></> : '—'}</td>
+                          <td className="pr-3"><ChevronRight className="h-4 w-4 text-[#9DB2C9]" /></td>
+                        </tr>
+                        {linking === it.id && <tr><td colSpan={6} className="bg-[#FAFCFF] px-4 py-3">{linkEditor(it)}</td></tr>}
+                      </React.Fragment>
+                    ))}
+                  </tbody>
+                </table></WideOnly>
+                <NarrowOnly from="lg"><div className="divide-y divide-[#E2EAF3] lg:hidden">
+                  {visible.map((it, idx) => (
                     <React.Fragment key={it.id}>
-                    {it.grp && (idx === 0 || arr[idx - 1].grp !== it.grp || arr[idx - 1].listId !== it.listId) && (
-                      <div className="px-3.5 py-2 border-y text-[12px] font-black uppercase tracking-wide flex items-center gap-2"
-                        style={{ background: `${supplierColor(it.grp)}14`, borderColor: `${supplierColor(it.grp)}40`, color: supplierColor(it.grp) }}>
-                        <span className="w-1.5 h-4 rounded-full shrink-0" style={{ background: supplierColor(it.grp) }} />
-                        <span className="min-w-0 truncate">{it.grp}</span>
-                        {active && bulkActions(it.grp, `${supplierColor(it.grp)}60`)}
-                      </div>
-                    )}
-                    <div className="px-3.5 py-3">
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-sm font-extrabold text-slate-900 leading-snug break-words">
-                            {!active && (
-                              <span className="text-[11px] font-black text-white rounded px-1.5 py-0.5 mr-1.5 align-[1px]" style={{ background: supplierColor(it.listName) }}>
-                                {it.listName.toLocaleUpperCase('tr')}
+                      {newGroup(it, idx) && <div className="bg-[#F6FAFE] px-3 py-2">{groupHead(it)}</div>}
+                      <div>
+                        <div onClick={() => open(it)} className="flex cursor-pointer gap-3 p-3 hover:bg-[#F6FAFE]">
+                          <ProductThumb url={photo({ sup: it }).url} className="h-14 w-14" />
+                          <div className="min-w-0 flex-1">
+                            <button type="button" className="block break-words text-left text-[13px] font-bold leading-snug text-[#17365D]">{it.name}</button>
+                            <div className="mt-0.5 break-words text-[11px] text-[#5E7491]">{firmLine(it)}</div>
+                            <div className="mt-1.5 flex items-center justify-between gap-2">
+                              {codeCell(it)}
+                              <span className="whitespace-nowrap text-right tabular-nums">
+                                {it.price > 0 ? <span className="text-sm font-black text-[#17365D]">{trMoney(net(it))} <span className="text-[11px] font-bold text-[#5E7491]">{CURRENCY_LABEL[it.currency]}</span></span> : <span className="text-xs text-[#5E7491]">fiyat yok</span>}
+                                {it.price > 0 && <span className="block text-[11px] text-[#5E7491]">{it.discount > 0 ? `liste ${trMoney(it.price)} · %${trNum(it.discount)}` : 'liste fiyatı'}</span>}
                               </span>
-                            )}
-                            {it.name}
-                          </div>
-                          <div className="text-xs text-slate-500 tabular-nums mt-0.5">
-                            {it.code ? `${it.listName} kodu: ${it.code}` : `${it.listName} · kodsuz`}
-                          </div>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-slate-500">
-                            Bizim kod:
-                            {it.ourCode ? (
-                              <>
-                                <button type="button" onClick={() => { setLinking(it.id); setLinkText(''); }} title="Değiştir"
-                                  className="tabular-nums px-2 py-0.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 hover:border-brand-300">
-                                  {it.ourCode}
-                                </button>
-                                <button type="button" onClick={() => linkItem(it, null)} className="text-slate-300 hover:text-rose-600" title="Bağı kaldır"><X className="w-3.5 h-3.5" /></button>
-                                <button type="button" onClick={() => learnAll(it)} disabled={learning === it.id}
-                                  title="Aynı adlı diğer ölçüleri de bu kodun ailesine bağla"
-                                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-lg text-brand-700 font-semibold hover:bg-brand-50 disabled:opacity-60">
-                                  {learning === it.id ? <Loader2 className="w-3 h-3 animate-spin" /> : <Link2 className="w-3 h-3" />} Diğer ölçülere uygula
-                                </button>
-                                {it.ourName && <span className="basis-full text-[11px] text-slate-500 leading-snug">{it.ourName}</span>}
-                              </>
-                            ) : (
-                              <button type="button" onClick={() => { setLinking(it.id); setLinkText(''); }}
-                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg border border-[#C7DFF5] bg-[#F1F6FC] text-[#173F73] font-semibold hover:border-[#7DB6E3]">
-                                eşleşmedi <Link2 className="w-3 h-3" />
-                              </button>
-                            )}
+                            </div>
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
-                          <div className="text-base font-black text-slate-900 tabular-nums whitespace-nowrap">
-                            {it.price > 0 ? `${formatPrice(it.price)} ${CURRENCY_LABEL[it.currency]}` : <span className="text-sm text-slate-500 font-semibold">fiyat yok</span>}
-                          </div>
-                          {it.price > 0 && it.discount > 0 && (
-                            <div className="text-xs font-bold text-slate-500 tabular-nums whitespace-nowrap">net {formatPrice(net(it))}</div>
-                          )}
-                        </div>
+                        {linking === it.id && <div className="bg-[#FAFCFF] px-3 pb-3">{linkEditor(it)}</div>}
                       </div>
-                      {linking === it.id && (
-                        <div className="mt-2 flex items-center gap-2">
-                          <MaterialPicker
-                            field="all"
-                            ownOnly
-                            autoFocus
-                            value={linkText}
-                            onChange={setLinkText}
-                            onPick={m => linkItem(it, m.code)}
-                            placeholder="Bizim malzemelerde ara (kod veya ad)…"
-                            className="flex-1 min-w-0"
-                            inputClassName="w-full px-3 py-2 border border-brand-300 rounded-xl text-sm bg-white"
-                          />
-                          <button type="button" onClick={() => setLinking(null)} className="text-xs font-semibold text-slate-500 px-2 py-2">Vazgeç</button>
-                        </div>
-                      )}
-                    </div>
                     </React.Fragment>
                   ))}
-                </div>
+                </div></NarrowOnly>
+                </>}
                 {items.length < total && (
                   <button onClick={() => load(items.length, true)} disabled={loading}
                     className="w-full py-3 text-sm font-bold text-brand-700 hover:bg-brand-50 border-t border-slate-100 disabled:opacity-50">
@@ -640,13 +671,13 @@ export const SupplierListsPanel: React.FC = () => {
                   </button>
                 )}
               </div>
-              {active && (
+              {active && tools && (
                 <div className="flex flex-wrap items-center gap-2 px-1 text-xs text-slate-500">
                   <span className="font-semibold">Tüm liste:</span>
                   {bulkActions(null, '#cbd5e1')}
                 </div>
               )}
-              <p className="px-1 text-xs text-slate-500">Firma kodları bizim kodlarla karışmaz; aynı ürünse "Bizim kod" bağlantısı gösterilir. Elle bağladığınız ya da kaldırdığınız kalemlere otomatik eşleştirme dokunmaz; liste yeniden yüklense de korunur.</p>
+              {tools && <p className="px-1 text-xs text-slate-500">Firma kodları bizim kodlarla karışmaz; aynı ürünse "Bizim kod" bağlantısı gösterilir. Elle bağladığınız ya da kaldırdığınız kalemlere otomatik eşleştirme dokunmaz; liste yeniden yüklense de korunur.</p>}
             </>
           )}
         </>
