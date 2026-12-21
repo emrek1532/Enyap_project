@@ -2036,3 +2036,25 @@ const SupplierAccount: React.FC<{ init: PoSupplier; canEdit: boolean; orders: Pu
     </div>
   );
 };
+
+/** Bildirimden açılan sipariş: bulunulan sayfanın (bildirim kutusunun) üstünde geniş pencerede; kapatınca altta kalan yerinde durur */
+export const PurchaseOverlay: React.FC<{
+  o: PurchaseOrder; orders: PurchaseOrder[]; quotes: Quote[]; meId: string; people: PoPerson[]; canEdit: boolean; canDelete: boolean;
+  onSaved: (o: PurchaseOrder) => void; onOpenQuote?: (id: string) => void; onClose: () => void;
+}> = ({ o, orders, quotes, meId, people: given, canEdit, canDelete, onSaved, onOpenQuote, onClose }) => {
+  const [fetched, setFetched] = useState<PoPerson[] | null>(null);
+  const people = fetched && fetched.length > given.length ? fetched : given;
+  useEffect(() => { if (people.length < 2) fetchPurchaseAssignees().then(setFetched, () => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const names = useMemo(() => new Map(people.map(p => [p.id, p.fullName])), [people]);
+  const [suppliers, setSuppliers] = useState<PoSupplier[]>([]);
+  useEffect(() => { fetchPoSuppliers().then(setSuppliers, () => undefined); }, []);
+  const rates = useRates(quotes);
+  // "Bu teklifin diğer siparişleri"ne dokununca aynı pencerede o siparişe geçer
+  const [id, setId] = useState(o.id);
+  const cur = id === o.id ? o : orders.find(x => x.id === id) || o;
+  return (
+    <OrderDetail wide o={cur} orders={orders} onOpenOrder={setId} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
+      suppliers={suppliers} onSupplierSaved={s => setSuppliers(l => [s, ...l.filter(x => x.id !== s.id)])} rates={rates}
+      onSaved={onSaved} onOpenQuote={onOpenQuote} onClose={onClose} />
+  );
+};

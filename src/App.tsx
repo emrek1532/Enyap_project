@@ -90,6 +90,8 @@ const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.Cu
 const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
 const ReceiptsPanel = lazy(() => loaders.receipts().then(m => ({ default: m.ReceiptsPanel })));
 const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
+const PurchaseOverlay = lazy(() => loaders.purchases().then(m => ({ default: m.PurchaseOverlay })));
+const NoteOverlay = lazy(() => loaders.notes().then(m => ({ default: m.NoteOverlay })));
 const ReturnsPanel = lazy(() => import('./components/ReturnsPanel').then(m => ({ default: m.ReturnsPanel })));
 const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
@@ -994,13 +996,21 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [notifOpen, setNotifOpen] = useState(false);
   const openNotif = (n: HomeNotif) => {
     const p = new URLSearchParams((n.url || '').split('?')[1] || '');
-    const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note');
-    if (!q && !r && !nt) return;
-    setNotifOpen(false);
+    const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note'), po = p.get('open-purchase');
+    // Bildirim kutusu açık kalır; ilgili kayıt üstünde geniş pencerede açılır, kapatınca bildirimlere dönülür
     if (q) setOpenQuoteId(q);
-    else if (r) { setActiveTab('requests'); setOpenRequestId(r); }
-    else if (nt) { setActiveTab('notes'); setHighlightNote(nt); }
+    else if (r) {
+      const x = requests.find(y => y.id === r);
+      if (x) setOverReq(x);
+      else fetchRequest(r).then(y => { if (y) { upsertReq(y); setOverReq(y); } }).catch(() => undefined);
+    } else if (po && canPo) {
+      if (purchases.some(y => y.id === po)) setNotifPo(po);
+      else fetchPurchase(po).then(y => { if (y) { upsertPo(y); setNotifPo(po); } }).catch(() => undefined);
+    } else if (nt) setNotifNote(nt);
   };
+  const [notifPo, setNotifPo] = useState<string | null>(null);
+  const [notifNote, setNotifNote] = useState<string | null>(null);
+  const notifPoLive = notifPo ? purchases.find(x => x.id === notifPo) || null : null;
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo;
@@ -1486,7 +1496,17 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           onExcelQuote={handleExcelQuote}
           onOpenQuote={showQuote}
           onClose={() => setOverReq(null)}
+          wide
         />
+      )}
+      {/* Bildirimden açılan sipariş / not (bildirim kutusunun üstünde) */}
+      {notifPoLive && (
+        <PurchaseOverlay o={notifPoLive} orders={purchases} quotes={data.quotes} meId={profile.id} people={poPeople}
+          canEdit={can(profile, 'purchases', 'edit')} canDelete={profile.isAdmin} onSaved={upsertPo} onOpenQuote={openQuoteOverPanel} onClose={() => setNotifPo(null)} />
+      )}
+      {notifNote && (
+        <NoteOverlay notes={data.notes} currentRole={currentRole} onSaveNote={handleSaveNote} onDeleteNote={canRemove ? handleDeleteNote : noRemove}
+          highlightId={notifNote} meId={profile.id} onClose={() => setNotifNote(null)} />
       )}
       {detailQuote && (
         <QuoteDetailModal
