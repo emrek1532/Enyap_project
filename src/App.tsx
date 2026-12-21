@@ -85,6 +85,7 @@ const LedgerPanel = lazy(() => loaders.ledger().then(m => ({ default: m.LedgerPa
 const MaterialsPanel = lazy(() => loaders.materials().then(m => ({ default: m.MaterialsPanel })));
 const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.ReportsPanel })));
 const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
+const QuoteDetailModal = lazy(() => import('./components/QuoteDetailModal').then(m => ({ default: m.QuoteDetailModal })));
 const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
 const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
 const ReceiptsPanel = lazy(() => loaders.receipts().then(m => ({ default: m.ReceiptsPanel })));
@@ -317,7 +318,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
   // Satın Alma'dan açılan teklif: sayfa değişmez, teklif siparişin üstünde açılır; kapatınca sipariş yerinde kalır
   const [quoteRaised, setQuoteRaised] = useState(false);
-  const openQuoteOverPanel = (id: string) => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } };
+  // Teklif no'ya nereden basılırsa basılsın aynı teklif detay penceresi açılır (QuoteDetailModal);
+  // bulunulan sayfanın / pencerenin üstünde açılır, kapatınca her şey yerinde kalır
+  const [detailQuote, setDetailQuote] = useState<Quote | null>(null);
+  const showQuote = (x: Quote | string) => { const q = typeof x === 'string' ? data.quotes.find(y => y.id === x) : x; if (q) setDetailQuote(q); };
+  const openQuoteOverPanel = (id: string) => showQuote(id);
   // WhatsApp vb. uygulamadan "Paylaş" ile gelen teklif PDF'i: forma otomatik doldurulur
   const [sharedPdf, setSharedPdf] = useState<File | null>(null);
   const [shareError, setShareError] = useState('');
@@ -601,8 +606,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     if (!q) return;
     window.history.replaceState(window.history.state, '', '/');
     // Kontrol bekleyen teklif: detayı açılır (kontrol et → Yazdır / PDF ile gönder)
-    if (q.reviewPending) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }
-    else { setActiveTab('quotes'); setEditingQuote(q); }
+    showQuote(q);
     setOpenQuoteId(null);
   }, [openQuoteId, data.quotes]);
 
@@ -1085,9 +1089,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               sections={MENU_ORDER.filter(tabAllowed)}
               onOpen={setActiveTab}
               onOpenQuotes={v => { setQuoteFilter(v.status); setQuoteRange(v.from || v.to ? { from: v.from, to: v.to, by: v.by } : null); setActiveTab('quotes'); }}
-              onOpenQuote={setEditingQuote}
-              onOpenQuoteOver={q => { setQuoteRaised(true); setEditingQuote(q); }}
-              onShowQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now(), back: 'home' }); }}
+              onOpenQuote={showQuote}
+              onOpenQuoteOver={showQuote}
+              onShowQuote={showQuote}
               canAdd={{ quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') }}
               onNewQuote={() => setIsNewQuoteOpen(true)}
               onNewCollection={() => { setLedgerStartNew('collections'); setActiveTab('collections'); }}
@@ -1148,7 +1152,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onSaved={r => upsertReq(r)}
             onDraft={openDraftFromRequest}
             onExcelQuote={handleExcelQuote}
-            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
+            onOpenQuote={showQuote}
             openId={openRequestId}
             onOpenedId={() => setOpenRequestId(null)}
             newRequest={newRequest}
@@ -1227,7 +1231,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             showCollections={can(profile, 'collections') && allowed(profile, 'balances')}
             canEdit={canCustomers}
             canRemove={canRemove}
-            onOpenQuote={can(profile, 'quotes') ? setEditingQuote : undefined}
+            onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
             onSaveCollection={can(profile, 'collections', 'edit') ? handleSaveCollection : undefined}
             currentRole={currentRole}
             quotes={liveQuotes}
@@ -1306,7 +1310,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         )}
 
         {/* Malzemeler (fiyat kataloğu) */}
-        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? setEditingQuote : undefined} />}
+        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined} />}
 
         {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} newRequest={newRequest} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
 
@@ -1317,7 +1321,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             collections={data.collections || []}
             expenses={companyExp}
             customers={data.customers || []}
-            onOpenQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }}
+            onOpenQuote={showQuote}
             onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
           />
         )}
@@ -1349,7 +1353,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           customers={data.customers || []}
           allow={toolAllow}
           onVoice={handleVoice}
-          onOpenQuote={setEditingQuote}
+          onOpenQuote={showQuote}
           onOpenCustomer={name => { setFocusCustomer(name); setActiveTab('customers'); }}
           ai={allowed(profile, 'ai')}
         />
@@ -1434,6 +1438,28 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           {shareError}
           <button onClick={() => setShareError('')} className="font-black" aria-label="Kapat">✕</button>
         </div>
+      )}
+
+      {/* Teklif detay penceresi: her yerden aynı (Teklifler sayfası kendi içinde de aynısını açar) */}
+      {detailQuote && (
+        <QuoteDetailModal
+          key={detailQuote.id}
+          quote={detailQuote}
+          quotes={liveQuotes}
+          requests={requests}
+          raised
+          readOnly={!can(profile, 'quotes', 'edit')}
+          older={olderVersions.get(detailQuote.id)}
+          onClose={() => setDetailQuote(null)}
+          onUpdateQuoteStatus={handleUpdateQuoteStatus}
+          onPatchQuote={handlePatchQuote}
+          onDeleteQuote={canRemove ? handleDeleteQuote : noRemove}
+          onPrintQuote={printQuote}
+          onEditQuote={q => { setQuoteRaised(true); setEditingQuote(q); }}
+          onMarkReviewed={markReviewed}
+          onMarkProcessed={markProcessed}
+          onOpenCustomer={name => { setDetailQuote(null); setFocusCustomer(name); setActiveTab('customers'); }}
+        />
       )}
 
       {/* Teklif düzenleme / revize */}
