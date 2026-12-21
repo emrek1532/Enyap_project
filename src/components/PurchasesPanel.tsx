@@ -1130,6 +1130,11 @@ const ISSUE: [ReceiptIssue, string][] = [['yok', 'Sorun yok'], ['eksik', 'Eksik 
 type Panel = 'confirm' | 'receive' | 'due' | 'remove' | null;
 /** "148.500,00 TL + 300,00 USD" */
 const curText = (t: Partial<Record<PoCurrency, number>>) => (Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => `${trMoney(t[c]!)} ${CUR[c]}`).join(' + ');
+const mapCur = (t: Partial<Record<PoCurrency, number>>, f: (v: number) => number) => Object.fromEntries((Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => [c, Math.round(f(t[c]!) * 100) / 100])) as Partial<Record<PoCurrency, number>>;
+/** KDV %20 ve KDV dahil tutar (detaydaki Alış/Satış kutularında) */
+const VatLine: React.FC<{ t: Partial<Record<PoCurrency, number>> }> = ({ t }) => (
+  <span className="block text-[11.5px] font-medium text-slate-500">KDV %20 {curText(mapCur(t, v => v * 0.2))} · <span className="text-slate-700">KDV dahil {curText(mapCur(t, v => v * 1.2))}</span></span>
+);
 
 const OrderDetail: React.FC<{
   o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
@@ -1322,8 +1327,8 @@ const OrderDetail: React.FC<{
       {/* Tutar ve kâr: tek satır (düzeltme "Düzenle"de) */}
       {(buy > 0 || sale) && (
         <div className={`grid gap-2 ${sale ? 'grid-cols-3' : 'grid-cols-1'}`}>
-          <Info k="Alış (KDV hariç)" v={buy ? curText(buyCur) : '—'} />
-          {sale && <Info k="Satış" v={curText(sale.byCur)} />}
+          <Info k="Alış (KDV hariç)" v={buy ? <>{curText(buyCur)}<VatLine t={buyCur} /></> : '—'} />
+          {sale && <Info k="Satış (KDV hariç)" v={<>{curText(sale.byCur)}<VatLine t={sale.byCur} /></>} />}
           {sale && <Info k="Kâr" v={profit != null ? <span className={profit >= 0 ? 'text-emerald-700' : 'text-rose-600'}>%{Math.round((profit / (profitBase || 1)) * 100)} <span className="block text-[12px] font-medium">{trMoney(profit)} {one ? CUR[one] : 'TL'}</span></span>
             : !buy ? <span className="block text-[12.5px] font-medium leading-snug text-slate-500">Alış fiyatı girilmemiş{canEdit && <> · <button type="button" onClick={() => setEditing(true)} className="font-semibold text-sky-700 underline underline-offset-2">gir</button></>}</span>
             : '—'} />}
