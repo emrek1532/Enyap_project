@@ -47,9 +47,9 @@ import { isOrderWaiting, nextRev, quoteNo, supersededMap } from './lib/quoteRule
 import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
-import { RequestsPanel, SharedRequestInput } from './components/RequestsPanel';
+import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
 import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
-import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
+import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useSetting } from './lib/settings';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
@@ -711,6 +711,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setActiveTab('purchases');
     fetchPurchase(openPurchaseId).then(r => r && upsertPo(r)).catch(() => undefined);
   }, [openPurchaseId, canPo, upsertPo, setActiveTab]);
+  // Teklifler'de "Talep" rozeti: teklife bağlı talep sayfanın üstünde pencerede açılır (bellekte yoksa tek kayıt getirilir)
+  const [overReq, setOverReq] = useState<QuoteRequest | null>(null);
+  const openRequestOf = (quoteId: string) => {
+    const r = requests.find(x => x.quoteId === quoteId && !x.deletedAt);
+    if (r) { setOverReq(r); return; }
+    fetchRequestByQuote(quoteId).then(x => { if (x) { upsertReq(x); setOverReq(x); } }).catch(() => undefined);
+  };
+  const overReqLive = overReq ? requests.find(x => x.id === overReq.id) || overReq : null;
   const openDraftFromRequest = (draft: Partial<Quote>, req: QuoteRequest) => {
     linkReqRef.current = req.id;
     setQuoteDraft(draft);
@@ -1223,6 +1231,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           <QuoteManager
             quotes={liveQuotes}
             requests={requests}
+            onOpenRequestOf={canReq ? openRequestOf : undefined}
             currentRole={currentRole}
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
@@ -1459,6 +1468,26 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       )}
 
       {/* Teklif detay penceresi: her yerden aynı (Teklifler sayfası kendi içinde de aynısını açar) */}
+      {overReqLive && (
+        <RequestOverlay
+          req={overReqLive}
+          quotes={data.quotes}
+          purchases={purchases}
+          customers={data.customers || []}
+          meId={profile.id}
+          assignees={assignees}
+          canEdit={can(profile, 'quotes', 'edit')}
+          canDelete={profile.isAdmin}
+          isAdmin={profile.isAdmin}
+          onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
+          onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
+          onSaved={r => { upsertReq(r); if (r.deletedAt) setOverReq(null); }}
+          onDraft={openDraftFromRequest}
+          onExcelQuote={handleExcelQuote}
+          onOpenQuote={showQuote}
+          onClose={() => setOverReq(null)}
+        />
+      )}
       {detailQuote && (
         <QuoteDetailModal
           key={detailQuote.id}
