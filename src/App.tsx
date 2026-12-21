@@ -1039,7 +1039,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
   useEffect(() => { syncPushOwner(userEmail).catch(() => {}); }, [userEmail]);
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
-  const roleLabel = profile.isAdmin ? 'Yönetici' : currentRole === 'istanbul' ? 'İstanbul ekibi' : 'Isparta ekibi';
+  const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';
   const toolAllow = { quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') };
   const tools = toolList(tabAllowed('quotes'), toolAllow, allowed(profile, 'ai'));
   const canRemove = allowed(profile, 'remove');

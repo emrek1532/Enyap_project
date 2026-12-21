@@ -106,7 +106,7 @@ const PermEditor: React.FC<{ value: Perms; onChange: (p: Perms) => void; disable
 
 /** Kişi ekleme penceresi */
 const AddUserModal: React.FC<{ onClose: () => void; onDone: () => void }> = ({ onClose, onDone }) => {
-  const [f, setF] = useState({ fullName: '', email: '', password: newPassword(), role: 'isparta' as 'isparta' | 'istanbul', isAdmin: false });
+  const [f, setF] = useState({ fullName: '', email: '', password: newPassword(), isAdmin: false });
   const [perms, setPerms] = useState<Perms>({ ...PRESETS[1].perms });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -161,13 +161,6 @@ const AddUserModal: React.FC<{ onClose: () => void; onDone: () => void }> = ({ o
                   <input required minLength={6} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} className={`${inputCls} font-mono`} autoComplete="new-password" />
                   <button type="button" onClick={() => setF({ ...f, password: newPassword() })} className="px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 shrink-0">Üret</button>
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Ekip</label>
-                <select value={f.role} onChange={e => setF({ ...f, role: e.target.value as 'isparta' | 'istanbul' })} className={inputCls}>
-                  <option value="isparta">Isparta</option>
-                  <option value="istanbul">İstanbul</option>
-                </select>
               </div>
               <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 self-end h-10">
                 <input type="checkbox" checked={f.isAdmin} onChange={e => setF({ ...f, isAdmin: e.target.checked })} className="w-4 h-4 accent-brand-600" />

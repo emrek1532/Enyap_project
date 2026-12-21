@@ -3,7 +3,6 @@ import { Mail, Lock, User, Loader2 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { supabase } from '../lib/supabase';
 import { loginGate } from '../lib/devices';
-import { UserRole } from '../types';
 
 type Mode = 'signin' | 'signup';
 
@@ -12,7 +11,6 @@ export const AuthScreen: React.FC = () => {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
-  const [role, setRole] = useState<UserRole>('isparta');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -33,7 +31,7 @@ export const AuthScreen: React.FC = () => {
           email,
           password,
           options: {
-            data: { full_name: fullName, role },
+            data: { full_name: fullName },
             emailRedirectTo: window.location.origin,
           },
         });
@@ -95,17 +93,6 @@ export const AuthScreen: React.FC = () => {
                   onChange={(e) => setFullName(e.target.value)}
                   className={inputCls}
                 />
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Konum / Ekip</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  <option value="isparta">Isparta Saha Satış</option>
-                  <option value="istanbul">İstanbul Merkez Ofis</option>
-                </select>
               </div>
             </>
           )}
