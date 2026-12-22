@@ -11,7 +11,7 @@ import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
-  Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
+  Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, editRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
 
 // Listede firma adının ilk iki kelimesi (tam ad detayda)
@@ -262,19 +262,24 @@ const parseNum = (s: string) => {
 const label = 'block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5';
 const input = 'w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-brand-200';
 
-/** Talep gir: müşteri, WhatsApp yazısı / fotoğraf / Excel, kime */
+/** Talep gir / düzenle (`edit` verilirse dolu açılır): müşteri, WhatsApp yazısı / fotoğraf / Excel, kime */
 const RequestForm: React.FC<{
-  customers: Customer[]; assignees: Assignee[]; meId: string; shared: SharedRequestInput | null;
+  customers: Customer[]; assignees: Assignee[]; meId: string; shared: SharedRequestInput | null; edit?: QuoteRequest; wide?: boolean;
   onClose: () => void; onSaved: (r: QuoteRequest) => void;
-}> = ({ customers, assignees, meId, shared, onClose, onSaved }) => {
+}> = ({ customers, assignees, meId, shared, edit, wide, onClose, onSaved }) => {
   const others = assignees.filter(a => a.id !== meId);
-  const [customer, setCustomer] = useState('');
-  const [text, setText] = useState(shared?.text || '');
-  const [note, setNote] = useState('');
+  const [customer, setCustomer] = useState(edit?.customerName || '');
+  const [text, setText] = useState(edit?.rawText || shared?.text || '');
+  const [note, setNote] = useState(edit?.note || '');
+  // Düzenlemede kayıtlı dosyalar (× ile çıkarılır)
+  const [removed, setRemoved] = useState<string[]>([]);
+  const kept = (edit?.files || []).filter(f => !removed.includes(f.path));
+  // Açıldığı andaki hâl: yalnız burada değişen alan yazılır (form açıkken gelen canlı değişiklik geri alınmaz)
+  const [base] = useState(edit);
   const [files, setFiles] = useState<File[]>(shared?.file ? [shared.file] : []);
-  const [to, setTo] = useState<string>(others[0]?.id || meId);
+  const [to, setTo] = useState<string>(edit ? edit.assignedTo || '' : others[0]?.id || meId);
   // Kişiler sonradan yüklenirse varsayılanı ilk kişiye çevir (kullanıcı seçim yapmadıysa)
-  const picked = useRef(false);
+  const picked = useRef(!!edit);
   useEffect(() => { if (!picked.current && others[0] && to === meId) setTo(others[0].id); }, [others, to, meId]);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
@@ -292,14 +297,16 @@ const RequestForm: React.FC<{
       .map(x => x.c);
   }, [customers, customer]);
   // Seçilen dosyalar hemen diziye alınır (input sıfırlanınca liste boşalmasın)
-  const add = (l: FileList | null) => { const picked = l ? Array.from(l) : []; if (picked.length) setFiles(f => [...f, ...picked].slice(0, 6)); };
+  const add = (l: FileList | null) => { const picked = l ? Array.from(l) : []; if (picked.length) setFiles(f => [...f, ...picked].slice(0, Math.max(0, 6 - kept.length))); };
 
   const save = async () => {
     if (!customer.trim()) { setErr('Müşteriyi seçin.'); return; }
-    if (!text.trim() && !files.length) { setErr('Talep yazısı ya da dosya ekleyin.'); return; }
+    if (!text.trim() && !files.length && !kept.length) { setErr('Talep yazısı ya da dosya ekleyin.'); return; }
     setErr(''); setBusy(files.length ? 'Dosyalar yükleniyor…' : 'Kaydediliyor…');
     try {
-      const r = await createRequest({ customerName: match?.name || customer, note, rawText: text, files, assignedTo: to, status: 'yeni' });
+      const r = base
+        ? await editRequest(base, { customerName: match?.name || customer, note, rawText: text, assignedTo: to || null, addFiles: files, removePaths: removed })
+        : await createRequest({ customerName: match?.name || customer, note, rawText: text, files, assignedTo: to, status: 'yeni' });
       onSaved(r);
     } catch (e) {
       setErr((e as Error)?.message || 'Kaydedilemedi'); setBusy('');
@@ -307,10 +314,11 @@ const RequestForm: React.FC<{
   };
 
   return (
-    <Modal title="Talep gir" sub="Müşterinin talebini yükleyin; atanan kişiye bildirim gider." onClose={onClose}>
+    <Modal title={edit ? 'Talebi düzenle' : 'Talep gir'} sub={edit ? 'Hazırlayacak kişi değişirse yeni kişiye bildirim gider.' : 'Müşterinin talebini yükleyin; atanan kişiye bildirim gider.'} onClose={onClose} wide={wide}>
       <div>
         <label className={label}>Müşteri</label>
-        <SuggestInput<Customer>
+        {/* Teklifi yüklenmiş talepte müşteri değişmez (teklifle uyuşmaz) */}
+        {edit?.quoteId ? <p className="font-semibold text-slate-800 break-words">{edit.customerName}<span className="block text-[11px] font-normal text-slate-500">Teklifi girildiği için müşteri değiştirilemez.</span></p> : <SuggestInput<Customer>
           value={customer}
           placeholder="Yazın, Enter / Tab ile seçin"
           onChange={setCustomer}
@@ -318,7 +326,7 @@ const RequestForm: React.FC<{
           suggestions={suggestions}
           getKey={c => c.id}
           inputClassName={input}
-          autoFocus
+          autoFocus={!edit}
           dataAttrs={{ 'data-req-customer': '1' }}
           renderItem={c => (
             <span className="flex items-center justify-between gap-2 text-sm">
@@ -326,7 +334,7 @@ const RequestForm: React.FC<{
               <span className="text-xs text-slate-500 shrink-0">{c.city}</span>
             </span>
           )}
-        />
+        />}
         {match && match.status && match.status !== 'aktif' && (
           <p className={`mt-1 text-[11px] font-bold rounded-md px-2 py-1 ${match.status === 'kara_liste' ? 'bg-rose-50 text-rose-700' : 'bg-slate-100 text-slate-600'}`}>
             {match.status === 'kara_liste' ? '⚠ Bu firma kara listede' : 'Bu firma pasif'}{match.statusNote ? `: ${match.statusNote}` : ''}
@@ -350,8 +358,15 @@ const RequestForm: React.FC<{
             <input type="file" accept=".xlsx,.xls,.pdf,application/pdf" multiple className="hidden" onChange={e => { add(e.target.files); e.target.value = ''; }} />
           </label>
         </div>
-        {files.length > 0 && (
+        {kept.length + files.length > 0 && (
           <ul className="mt-2 space-y-1">
+            {kept.map(f => (
+              <li key={f.path} className="flex items-center gap-2 text-xs bg-slate-50 rounded-lg px-2.5 py-1.5">
+                {f.type.startsWith('image/') ? <ImageIcon className="w-3.5 h-3.5 text-sky-600" /> : <FileSpreadsheet className="w-3.5 h-3.5 text-[#008F79]" />}
+                <span className="flex-1 min-w-0 truncate">{f.name}</span>
+                <button onClick={() => setRemoved([...removed, f.path])} aria-label="Kaldır" className="p-0.5 text-slate-500 hover:text-rose-600"><X className="w-3.5 h-3.5" /></button>
+              </li>
+            ))}
             {files.map((f, i) => (
               <li key={i} className="flex items-center gap-2 text-xs bg-slate-50 rounded-lg px-2.5 py-1.5">
                 {f.type.startsWith('image/') ? <ImageIcon className="w-3.5 h-3.5 text-sky-600" /> : <FileSpreadsheet className="w-3.5 h-3.5 text-[#008F79]" />}
@@ -380,7 +395,7 @@ const RequestForm: React.FC<{
       </div>
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
       <button onClick={save} disabled={!!busy} className="w-full py-2.5 rounded-xl bg-brand-600 text-white font-bold flex items-center justify-center gap-2 disabled:opacity-50">
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || (to === meId ? 'Kaydet' : 'Kaydet ve gönder')}
+        {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || (edit || to === meId ? 'Kaydet' : 'Kaydet ve gönder')}
       </button>
     </Modal>
   );
@@ -397,6 +412,7 @@ const RequestDetail: React.FC<{
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
   const [xls, setXls] = useState<File | null>(null);
   const [amount, setAmount] = useState('');
   const [cur, setCur] = useState<'TRY' | 'USD' | 'EUR'>('TRY');
@@ -409,7 +425,7 @@ const RequestDetail: React.FC<{
     Promise.all(req.files.map(async f => [f.path, await fileUrl(f.path).catch(() => '')] as const))
       .then(list => { if (!off) setUrls(Object.fromEntries(list)); });
     return () => { off = true; };
-  }, [req.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [req.id, req.files.map(f => f.path).join('|')]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const run = async (fn: () => Promise<void>, msg: string) => {
     setErr(''); setBusy(msg);
@@ -427,12 +443,20 @@ const RequestDetail: React.FC<{
   // Onaylayabilen: yönetici ya da talebi giren (teklifi kendisi hazırlamadıysa)
   const canApprove = isAdmin || (req.createdBy === meId && req.assignedTo !== meId);
 
+  if (editOpen && canEdit && !closed) return (
+    <RequestForm customers={customers} assignees={assignees} meId={meId} shared={null} edit={req} wide={wide}
+      onClose={() => setEditOpen(false)} onSaved={r => { setEditOpen(false); onSaved(r); }} />
+  );
+
   return (
     <Modal title={req.customerName} sub={`${names.get(req.createdBy || '') || 'Ekip'} · ${new Date(req.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`} onClose={onClose} wide={wide}>
       <div className="flex items-center gap-2 flex-wrap">
         {pill(req)}
         {req.quoteId && <button onClick={() => onOpenQuote(req.quoteId!)} className="text-xs font-bold text-brand-700 inline-flex items-center gap-1 hover:underline">Teklifi aç <ExternalLink className="w-3 h-3" /></button>}
         <span className="flex-1" />
+        {canEdit && !closed && (
+          <button onClick={() => setEditOpen(true)} disabled={!!busy} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-brand-700 inline-flex items-center gap-1"><PencilLine className="w-3.5 h-3.5" /> Düzenle</button>
+        )}
         {canEdit && !closed && (
           <select value={req.assignedTo || ''} onChange={e => patch({ assignedTo: e.target.value || null })} className="px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white" aria-label="Kim hazırlasın">
             <option value="">— atanmadı —</option>
