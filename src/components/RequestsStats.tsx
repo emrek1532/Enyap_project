@@ -25,7 +25,7 @@ export const periodRange = (p: Period): [number, number] => {
 
 export type Metric = 'in' | 'done' | 'approved' | 'ordered' | 'cancel' | 'open' | 'checking' | 'revise';
 export const METRIC_LABEL: Record<Metric, string> = {
-  in: 'Gelen talepler', done: 'Teklifi yüklenenler', approved: 'Onaylananlar', ordered: 'Siparişe alınanlar', cancel: 'İptal edilenler', open: 'Bekleyen talepler', checking: 'Onay bekleyen teklifler', revise: 'Revize bekleyen teklifler',
+  in: 'Gelen talepler', done: 'Teklifi yüklenenler', approved: 'Müşterinin onayladıkları', ordered: 'Siparişe alınanlar', cancel: 'İptal edilenler', open: 'Bekleyen talepler', checking: 'Kontrol bekleyen teklifler', revise: 'Revize bekleyen teklifler',
 };
 
 /** Talebin aşama zamanları (ms; olmamışsa undefined) */
@@ -74,7 +74,7 @@ const CARDS: { m: Metric; icon: React.ElementType; cls: string }[] = [
   { m: 'revise', icon: RotateCcw, cls: 'text-rose-700 bg-rose-50' },
   { m: 'cancel', icon: XCircle, cls: 'text-slate-600 bg-slate-100' },
 ];
-const SHORT: Record<Metric, string> = { in: 'Gelen', done: 'Teklifi yüklenen', approved: 'Onaylanan', ordered: 'Siparişe alınan', open: 'Bekleyen', checking: 'Onay bekleyen', revise: 'Revize bekleyen', cancel: 'İptal' };
+const SHORT: Record<Metric, string> = { in: 'Gelen', done: 'Teklifi yüklenen', approved: 'Müşteri onayladı', ordered: 'Siparişe alınan', open: 'Bekleyen', checking: 'Kontrol bekleyen', revise: 'Revize bekleyen', cancel: 'İptal' };
 
 export const RequestsStats: React.FC<{
   rows: { r: QuoteRequest; f: ReqFlow }[];
@@ -121,7 +121,7 @@ export const RequestsStats: React.FC<{
                 {m === 'done' ? (doneRows.length ? `ort. ${dur(prep)}` : '—')
                   : m === 'in' ? (came ? `%${Math.round((cameDone / came) * 100)} teklife döndü` : '—')
                   : m === 'open' ? (oldOpen ? `${oldOpen} tanesi 1 günden eski` : 'şu an açık')
-                  : m === 'checking' ? 'onay verilecek'
+                  : m === 'checking' ? 'içeride onaylanacak'
                   : m === 'revise' ? 'düzeltilecek'
                   : PERIODS.find(p => p.key === period)!.label.toLocaleLowerCase('tr')}
               </span>
