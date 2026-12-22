@@ -55,6 +55,9 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   const changes = priceChanges ?? own.get(q.id);
   const [reasonNote, setReasonNote] = useState('');
   useEffect(() => setReasonNote(splitReason(q.lostReason).note), [q.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // İptal: önce neden yazılır, yazılmadan durum değişmez
+  const [cancelOpen, setCancelOpen] = useState(false);
+  useEffect(() => setCancelOpen(false), [q.id, q.status]);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processErr, setProcessErr] = useState('');
   const edit = () => { onEditQuote(q); onClose(); };
@@ -132,12 +135,15 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
             <div className={`grid gap-1.5 sm:gap-2 ${isPassive(q) ? 'grid-cols-4' : 'grid-cols-3'}`}>
               {isPassive(q) && <span className="min-w-0 py-2 px-1 rounded-lg text-xs max-[400px]:text-[11px] font-bold border text-center whitespace-nowrap bg-[#173F73] text-white border-[#173F73] shadow-sm" title="Neden seçildi: bekleyenlerde sayılmaz">Pasif</span>}
               {(['gonderildi', 'onaylandi', 'iptal'] as QuoteStatus[]).map((st) => {
-                const isCurrent = q.status === st && !(st === 'gonderildi' && isPassive(q));
+                const isCurrent = cancelOpen ? st === 'iptal' : q.status === st && !(st === 'gonderildi' && isPassive(q));
                 const badge = { label: STATUS_LABEL[st] };
                 return (
                   <button
                     key={st}
                     onClick={() => {
+                      if (st === 'iptal') { setCancelOpen(true); return; }
+                      setCancelOpen(false);
+                      if (st === q.status && !isPassive(q)) return;
                       // Pasif teklifte "Beklemede"ye basmak nedeni kaldırır (yeniden karar bekler)
                       const clear = st === 'gonderildi' && isPassive(q);
                       onUpdateQuoteStatus(q.id, st, clear ? '' : undefined);
@@ -153,6 +159,11 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 );
               })}
             </div>
+            {cancelOpen && (
+              <CancelReason initial={q.status === 'iptal' ? q.lostReason : ''} neverOrdered={q.status === 'gonderildi'} editing={q.status === 'iptal'}
+                onCancel={() => setCancelOpen(false)}
+                onSave={reason => { onUpdateQuoteStatus(q.id, 'iptal', reason); setCancelOpen(false); }} />
+            )}
             {q.status === 'onaylandi' && (() => {
               const live = q; // q zaten güncel hâl (quotes içinden)
               return (
@@ -181,7 +192,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
               );
             })()}
             {processErr && q.status === 'onaylandi' && <div className="mt-1 text-xs text-rose-700">{processErr}</div>}
-            {q.status === 'gonderildi' && (() => {
+            {q.status === 'gonderildi' && !cancelOpen && (() => {
               const cur = splitReason(q.lostReason);
               const save = (reason: string, note: string) => {
                 const v = reason ? [reason, note.trim()].filter(Boolean).join(' · ') : '';
@@ -208,10 +219,17 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 </div>
               );
             })()}
-            {q.status === 'gonderildi' && !isPassive(q) && onPatchQuote && (
+            {q.status === 'gonderildi' && !cancelOpen && !isPassive(q) && onPatchQuote && (
               <div className="mt-2"><FollowUpBox quote={q} onChange={d => onPatchQuote(q.id, { followUpAt: d })} /></div>
             )}
           </div>
+
+          {q.status === 'iptal' && !cancelOpen && (
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-700 flex items-start gap-2">
+              <span className="flex-1 min-w-0 break-words"><b>İptal nedeni:</b> {q.lostReason || 'girilmemiş'}</span>
+              {!readOnly && <button type="button" onClick={() => setCancelOpen(true)} className="shrink-0 font-bold text-brand-700 hover:underline">{q.lostReason ? 'Düzelt' : 'Neden gir'}</button>}
+            </div>
+          )}
 
           {!readOnly && onPatchQuote && (
             <ValidityBox quote={q} priceChanged={changes?.length || 0}
@@ -321,6 +339,27 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
         </div>
 
+      </div>
+    </div>
+  );
+};
+
+/** İptal nedeni (zorunlu). İptal = siparişe alınıp sonra iptal olan iş; sipariş olmamış teklifte "Neden bekliyor?" hatırlatılır */
+const CancelReason: React.FC<{ initial?: string; neverOrdered: boolean; editing: boolean; onCancel: () => void; onSave: (reason: string) => void }> = ({ initial = '', neverOrdered, editing, onCancel, onSave }) => {
+  const [text, setText] = useState(initial);
+  const reason = text.trim();
+  return (
+    <div className="mt-2 rounded-xl border border-rose-200 bg-rose-50/50 p-2.5 space-y-2">
+      <div className="text-xs font-bold text-slate-700">İptal nedeni <span className="text-rose-600">(zorunlu)</span></div>
+      <p className="text-[11px] text-slate-600">
+        İptal, siparişe alınıp sonra iptal olan iş içindir.
+        {neverOrdered && <b className="text-rose-700"> Bu teklif onaylanmamış görünüyor; sipariş olmadıysa Vazgeç deyip "Neden bekliyor?"dan neden seçin.</b>}
+      </p>
+      <textarea value={text} onChange={e => setText(e.target.value)} rows={2} autoFocus aria-label="İptal nedeni" placeholder="Ör. Müşteri projeyi durdurdu, siparişten vazgeçti"
+        className="w-full px-2.5 py-2 rounded-lg border border-slate-200 text-sm bg-white resize-y" />
+      <div className="flex gap-2">
+        <button type="button" onClick={onCancel} className="px-3 h-9 rounded-xl border border-slate-200 bg-white text-xs font-bold text-slate-600">Vazgeç</button>
+        <button type="button" onClick={() => onSave(reason)} disabled={!reason} className="flex-1 h-9 rounded-xl bg-rose-600 text-white text-xs font-black disabled:opacity-40">{editing ? 'Nedeni kaydet' : 'Siparişi iptal et'}</button>
       </div>
     </div>
   );
