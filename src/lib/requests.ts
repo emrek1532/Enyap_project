@@ -147,6 +147,25 @@ export async function createRequest(input: { customerName: string; note?: string
   return fromRow(data);
 }
 
+/** Talebi düzenler (müşteri, yazı, not, atanan, dosya ekle/çıkar). Dosya listesi değişiyorsa güncel hali okunur
+ *  (o sırada başkasının eklediği dosya kaybolmasın); çıkarılan dosya yalnız listeden kalkar, kovada durur. */
+export async function editRequest(req: QuoteRequest, input: { customerName: string; note: string; rawText: string; assignedTo: string | null; addFiles: File[]; removePaths: string[] }): Promise<QuoteRequest> {
+  const row: Row = {};
+  if (input.customerName.trim() !== req.customerName) row.customer_name = input.customerName.trim();
+  if (input.note.trim() !== (req.note || '')) row.note = input.note.trim() || null;
+  if (input.rawText.trim() !== (req.rawText || '')) row.raw_text = input.rawText.trim() || null;
+  if (input.assignedTo !== (req.assignedTo || null)) row.assigned_to = input.assignedTo;
+  if (input.addFiles.length || input.removePaths.length) {
+    const added: ReqFile[] = [];
+    for (const f of input.addFiles) added.push(await uploadFile(req.id, f));
+    const now = (await fetchRequest(req.id))?.files || req.files;
+    row.files = [...now.filter(f => !input.removePaths.includes(f.path)), ...added];
+  }
+  if (!Object.keys(row).length) return req;
+  const data = must(await supabase.from('quote_requests').update(row).eq('id', req.id).select('*').single());
+  return fromRow(data);
+}
+
 /** Talebe dosya ekler (ör. müşteriye gönderilen Excel teklif); mevcut dosyalar korunur */
 export async function addRequestFile(req: QuoteRequest, f: File): Promise<QuoteRequest> {
   const file = await uploadFile(req.id, f);
