@@ -875,17 +875,19 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const handleUpdateQuoteStatus = (id: string, status: QuoteStatus, lostReason?: string) => {
     const target = data.quotes.find(q => q.id === id);
     if (!target) return;
-    // Bekleme nedeni: onaylanınca silinir, diğer durumlarda (ve iptalde) kalır
+    // İptal = siparişe alınıp sonra iptal; nedensiz iptal edilmez
+    if (status === 'iptal' && !lostReason?.trim()) return;
+    // lostReason bekleyende "neden bekliyor", iptalde "iptal nedeni": durum değişince eskisi taşınmaz (yoksa iptalden dönen teklif Pasif olurdu)
     const now = new Date().toISOString();
     // Onaylayan/zaman sunucuda yazılır; ekranda hemen görünsün diye burada da doldurulur
     const approval = status === 'onaylandi' && target.status !== 'onaylandi'
       ? { approvedAt: now, approvedBy: profile.fullName || session.user.email || null }
       : status === 'gonderildi' ? { approvedAt: null, approvedBy: null } : {};
     if (status === 'onaylandi' && target.status !== 'onaylandi' || status === 'gonderildi') Object.assign(approval, { processedAt: null, processedBy: null });
-    const updated: Quote = { ...target, ...approval, status, lostReason: lostReason !== undefined ? (lostReason || undefined) : status === 'onaylandi' ? undefined : target.lostReason, updatedAt: now };
+    const updated: Quote = { ...target, ...approval, status, lostReason: lostReason !== undefined ? (lostReason || undefined) : status === target.status ? target.lostReason : undefined, updatedAt: now };
     const activity = logActivity(
       'Teklif Durumu Değişti',
-      `${target.customerName} teklifi "${status}" durumuna alındı.`,
+      `${target.customerName} teklifi "${status}" durumuna alındı.${status === 'iptal' ? ` Neden: ${lostReason}` : ''}`,
       'indigo'
     );
     mutate(d => ({

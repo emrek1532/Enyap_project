@@ -193,7 +193,7 @@ export const CustomerAccount: React.FC<{
       out.push({ key: `q-${x.id}`, day: d, kind: 'quote', title: `Teklif ${quoteNo(x) || ''} verildi`, sub: [x.preparedBy, x.items?.length ? `${x.items.length} kalem` : '', x.notes].filter(Boolean).join(' · '), amount: tl(quoteTry(x, rates)), quote: x });
       const u = dayOf(x.updatedAt);
       if (x.status === 'onaylandi' || x.status === 'iptal') {
-        out.push({ key: `s-${x.id}`, day: u > d ? u : d, kind: x.status === 'onaylandi' ? 'won' : 'lost', title: `Teklif ${quoteNo(x) || ''} ${x.status === 'onaylandi' ? 'onaylandı' : 'iptal edildi'}`, amount: tl(quoteTry(x, rates)), quote: x });
+        out.push({ key: `s-${x.id}`, day: u > d ? u : d, kind: x.status === 'onaylandi' ? 'won' : 'lost', title: `Teklif ${quoteNo(x) || ''} ${x.status === 'onaylandi' ? 'onaylandı' : 'iptal edildi'}`, sub: x.status === 'iptal' && x.lostReason ? `Neden: ${x.lostReason}` : undefined, amount: tl(quoteTry(x, rates)), quote: x });
       }
       if (isPending(x) && x.followUpAt) {
         out.push({ key: `f-${x.id}`, day: x.followUpAt, kind: 'call', title: x.followUpAt > today ? 'Arama planlandı' : 'Arama günü', sub: `${x.quoteNumber || ''}${x.lostReason ? ` · ${x.lostReason}` : ''}`, quote: x });

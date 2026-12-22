@@ -66,7 +66,7 @@ export function nextQuoteNumber(quotes: { quoteNumber?: string }[], date = new D
   return `EK-${year}-${String(max + 1).padStart(4, '0')}`;
 }
 
-/** Bekleyen teklif neden bekliyor (iptal = sipariş olup sonradan iptal; ona neden sorulmaz) */
+/** Bekleyen teklif neden bekliyor (iptal = siparişe alınıp sonra iptal; nedeni aynı alana serbest yazılır) */
 export const PENDING_REASONS = ['Fiyat yüksek', 'Rakip daha ucuz', 'Müşteri düşünüyor', 'Proje ertelendi', 'Teslim süresi', 'Diğer'] as const;
 
 /** Neden ve not tek alanda tutulur: "Rakip daha ucuz · ABC Isı 45.000 TL" */

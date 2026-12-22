@@ -540,6 +540,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                   <StatusPill status={viewStatus(quote)} />
                   {fromRequest(quote) && reqBadge(quote)}
                   {priceBadge(quote.id)}
+                  {quote.status === 'iptal' && quote.lostReason && <span className="line-clamp-2 text-[11px] font-semibold text-slate-600 break-words" title={quote.lostReason}>Neden: {quote.lostReason}</span>}
                   {quote.status === 'gonderildi' && quote.lostReason && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
                   {extraBadges(quote)}
                 </div>
@@ -589,6 +590,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                     {fromRequest(quote) && <span className="mt-1 block w-fit">{reqBadge(quote)}</span>}
                     {approvedDay(quote) && <span className="mt-1 block text-[11px] font-semibold text-[#008F79] tabular-nums whitespace-nowrap" title={quote.approvedBy ? `Onaylayan: ${quote.approvedBy}` : undefined}>Onay: {approvedDay(quote)}</span>}
                     {priceChanges.has(quote.id) && <span className="mt-1 block w-fit">{priceBadge(quote.id)}</span>}
+                    {quote.status === 'iptal' && quote.lostReason && <span className="mt-1 line-clamp-2 max-w-[220px] text-[11px] font-semibold text-slate-600 break-words" title={quote.lostReason}>Neden: {quote.lostReason}</span>}
                     {quote.status === 'gonderildi' && quote.lostReason && <span className="mt-1 block w-fit text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
                     {isPendingQuote(quote) && <span className="mt-1 flex flex-wrap gap-1">{extraBadges(quote)}</span>}
                   </td>
