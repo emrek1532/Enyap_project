@@ -70,6 +70,12 @@ export async function fetchRequests(): Promise<QuoteRequest[]> {
   return (data || []).map(fromRow);
 }
 
+/** Verilen andan beri değişen talepler (silinenler dahil; `lib/liveList.ts`) */
+export async function fetchRequestsSince(iso: string): Promise<QuoteRequest[]> {
+  const data = must(await supabase.from('quote_requests').select('*').gte('updated_at', iso).order('updated_at').limit(200));
+  return (data || []).map(fromRow);
+}
+
 /** Talebe bağlı tekliflerin kimlikleri (Teklifler'de "Talepten / Direkt" ayrımı için).
  *  Bellekteki talepler son 60 günle sınırlı; eski teklifler için oturumda bir kez, yalnız quote_id çekilir. */
 let reqQuoteIds: Promise<Set<string>> | null = null;
