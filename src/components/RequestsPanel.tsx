@@ -32,7 +32,7 @@ export const WA_SENT = "WhatsApp'tan gönderildi";
 export const isWaSent = (r: Pick<QuoteRequest, 'status' | 'note' | 'quoteId'>) => r.status === 'yuklendi' && !r.quoteId && (r.note || '').includes(WA_SENT);
 
 const CHECK_PILL: Partial<Record<CheckState, { label: string; cls: string }>> = {
-  bekliyor: { label: 'Onay bekliyor', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
+  bekliyor: { label: 'Kontrol bekliyor', cls: 'bg-indigo-50 text-indigo-800 border-indigo-200' },
   revize: { label: 'Revize istendi', cls: 'bg-rose-50 text-rose-700 border-rose-200' },
 };
 export const RequestPill: React.FC<{ status: RequestStatus; wa?: boolean; check?: CheckState | null }> = ({ status, wa, check }) => {
@@ -146,7 +146,7 @@ export const RequestsPanel: React.FC<{
         <UnderlineTabs<Tab> value={tab} onChange={setTab} items={[
           { key: 'open', label: `Açık (${counts.open})` },
           { key: 'mine', label: `Bana atanan (${counts.mine})` },
-          ...(counts.check || tab === 'check' ? [{ key: 'check' as Tab, label: `Onay / revize (${counts.check})` }] : []),
+          ...(counts.check || tab === 'check' ? [{ key: 'check' as Tab, label: `Kontrol / revize (${counts.check})` }] : []),
           { key: 'done', label: `Teklifi yüklenen (${counts.done})` },
           { key: 'cancel', label: `İptal (${counts.cancel})` },
         ]} />
@@ -467,7 +467,7 @@ const RequestDetail: React.FC<{
       {held && (
         <CheckBox req={req} flow={flow} names={names} canApprove={canApprove} canFix={canEdit && (req.assignedTo === meId || isAdmin)} busy={busy}
           onOpen={() => onOpenQuote(req.quoteId!)} onFix={onEditQuote ? () => onEditQuote(req.quoteId!) : undefined}
-          onApprove={() => run(async () => { onSaved(await patchRequest(req.id, { status: 'yuklendi', checkState: 'onaylandi' })); onApproved?.(req.quoteId!); }, 'Onaylanıyor…')}
+          onApprove={() => run(async () => { onSaved(await patchRequest(req.id, { status: 'yuklendi', checkState: 'onaylandi' })); onApproved?.(req.quoteId!); }, 'Kaydediliyor…')}
           onRevise={note => run(async () => onSaved(await patchRequest(req.id, { checkState: 'revize', checkNote: note })), 'Gönderiliyor…')}
           onResubmit={() => patch({ checkState: 'bekliyor' }, 'Gönderiliyor…')} />
       )}
@@ -476,7 +476,7 @@ const RequestDetail: React.FC<{
       )}
       {req.checkState === 'onaylandi' && req.status === 'yuklendi' && (
         <div className="text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl px-3 py-2 inline-flex items-center gap-1.5">
-          <ShieldCheck className="w-4 h-4" /> Teklif onaylandı{req.checkedBy ? ` · ${names.get(req.checkedBy) || ''}` : ''}{req.checkedAt ? ` · ${new Date(req.checkedAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
+          <ShieldCheck className="w-4 h-4" /> Teklif kontrol edildi{req.checkedBy ? ` · ${names.get(req.checkedBy) || ''}` : ''}{req.checkedAt ? ` · ${new Date(req.checkedAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : ''}
         </div>
       )}
       {req.status === 'iptal' && (req.cancelReason || req.cancelledAt) && (
@@ -551,7 +551,7 @@ const RequestDetail: React.FC<{
             {!cancelOpen && <button onClick={() => setCancelOpen(true)} disabled={!!busy} className="px-3 py-1.5 rounded-lg border border-rose-200 text-rose-700 font-bold">Talebi iptal et</button>}
           </div>
           {cancelOpen && <CancelForm busy={busy} onCancel={() => setCancelOpen(false)} onSend={reason => run(async () => { onSaved(await patchRequest(req.id, { status: 'iptal', cancelReason: reason })); setCancelOpen(false); }, 'İptal ediliyor…')} />}
-          {!held && <p className="text-[11px] text-slate-500">Teklif gir: müşteri ve talep notu dolu teklif formu açılır. Formda "PDF'ten doldur" kullanılabilir. Kaydedince talep "Teklif yüklendi" olur. Teklifi müşteriye Excel olarak gönderdiyseniz "Excel teklif yükle" ile dosyayı yükleyin; teklif no'suz teklif açılır.{!isAdmin && ' Teklif kaydedilince önce onaya gider; onaylanınca Teklifler\'de görünür.'}</p>}
+          {!held && <p className="text-[11px] text-slate-500">Teklif gir: müşteri ve talep notu dolu teklif formu açılır. Formda "PDF'ten doldur" kullanılabilir. Kaydedince talep "Teklif yüklendi" olur. Teklifi müşteriye Excel olarak gönderdiyseniz "Excel teklif yükle" ile dosyayı yükleyin; teklif no'suz teklif açılır.{!isAdmin && ' Teklif kaydedilince önce kontrole gider; kontrol edilince Teklifler\'de görünür.'}</p>}
         </div>
       )}
       {(canEdit || canDelete) && (
@@ -568,7 +568,7 @@ const RequestDetail: React.FC<{
 
 const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İskonto', 'Vade / ödeme', 'Adet / birim'];
 
-/** Teklif onayı: onay bekliyor → Onayla / Revize iste; revize istendi → Teklifi düzelt / Tekrar onaya gönder */
+/** Teklif kontrolü (iç kontrol; müşteri onayı değil): kontrol bekliyor → Kontrol ettim / Revize iste; revize istendi → Teklifi düzelt / Tekrar kontrole gönder */
 const CheckBox: React.FC<{
   req: QuoteRequest; flow: ReqFlow; names: Map<string, string>; canApprove: boolean; canFix: boolean; busy: string;
   onOpen: () => void; onFix?: () => void; onApprove: () => void; onRevise: (note: string) => void; onResubmit: () => void;
@@ -582,10 +582,10 @@ const CheckBox: React.FC<{
       <div className="flex items-start gap-2">
         {waiting ? <ShieldCheck className="w-5 h-5 text-indigo-600 shrink-0" /> : <RotateCcw className="w-5 h-5 text-rose-600 shrink-0" />}
         <div className="flex-1 min-w-0">
-          <div className={`font-black ${waiting ? 'text-indigo-900' : 'text-rose-800'}`}>{waiting ? (req.checkNote ? 'Revize yüklendi · onay bekliyor' : 'Teklif onay bekliyor') : 'Revize istendi'}</div>
+          <div className={`font-black ${waiting ? 'text-indigo-900' : 'text-rose-800'}`}>{waiting ? (req.checkNote ? 'Revize yüklendi · kontrol bekliyor' : 'Teklif kontrol bekliyor') : 'Revize istendi'}</div>
           <div className="text-xs text-slate-600">
             {waiting
-              ? (canApprove ? "Teklifi inceleyin; doğruysa onaylayın, yanlış ya da eksikse revize isteyin. Onaylanınca Teklifler'de görünür." : "Onaylanınca Teklifler'de görünür; müşteriye göndermeden önce onayı bekleyin.")
+              ? (canApprove ? "Teklifi inceleyin; doğruysa \"Kontrol ettim\" deyin, yanlış ya da eksikse revize isteyin. Kontrol edilince Teklifler'de görünür." : "Kontrol edilince Teklifler'de görünür; müşteriye göndermeden önce kontrolü bekleyin.")
               : `${(req.checkedBy && names.get(req.checkedBy)) || 'Yönetici'}${when(req.checkedAt)}`}
           </div>
         </div>
@@ -601,7 +601,7 @@ const CheckBox: React.FC<{
       {canApprove && waiting && !rev && (
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => setRev(true)} disabled={!!busy} className="py-2.5 rounded-xl border border-rose-300 bg-white text-rose-700 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><RotateCcw className="w-4 h-4" /> Revize iste</button>
-          <button onClick={onApprove} disabled={!!busy} className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {busy || 'Onayla'}</button>
+          <button onClick={onApprove} disabled={!!busy} className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {busy || 'Kontrol ettim'}</button>
         </div>
       )}
       {canApprove && waiting && rev && <ReviseForm busy={busy} onCancel={() => setRev(false)} onSend={onRevise} />}
@@ -609,12 +609,12 @@ const CheckBox: React.FC<{
         <>
           <div className="grid grid-cols-2 gap-2">
             {onFix && <button onClick={onFix} disabled={!!busy} className="py-2.5 rounded-xl bg-brand-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><PencilLine className="w-4 h-4" /> Teklifi düzelt</button>}
-            <button onClick={onResubmit} disabled={!!busy} className={`py-2.5 rounded-xl border border-indigo-300 bg-white text-indigo-800 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 ${onFix ? '' : 'col-span-2'}`}><Send className="w-4 h-4" /> Tekrar onaya gönder</button>
+            <button onClick={onResubmit} disabled={!!busy} className={`py-2.5 rounded-xl border border-indigo-300 bg-white text-indigo-800 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40 ${onFix ? '' : 'col-span-2'}`}><Send className="w-4 h-4" /> Tekrar kontrole gönder</button>
           </div>
-          <p className="text-[11px] text-slate-500">Teklifi düzeltip kaydedince kendiliğinden yeniden onaya gider.</p>
+          <p className="text-[11px] text-slate-500">Teklifi düzeltip kaydedince kendiliğinden yeniden kontrole gider.</p>
         </>
       )}
-      {!waiting && canApprove && <button onClick={onApprove} disabled={!!busy} className="w-full py-2 rounded-xl border border-emerald-300 bg-white text-emerald-700 text-sm font-bold">Yine de onayla</button>}
+      {!waiting && canApprove && <button onClick={onApprove} disabled={!!busy} className="w-full py-2 rounded-xl border border-emerald-300 bg-white text-emerald-700 text-sm font-bold">Düzeltmeden kabul et</button>}
     </div>
   );
 };
@@ -658,13 +658,13 @@ const CancelForm: React.FC<{ busy: string; onCancel: () => void; onSend: (reason
   );
 };
 
-/** Yüklenmiş teklif için revize: talep yeniden hazırlanıyor + "Revize istendi" olur, teklif düzeltilip onaylanana dek Teklifler'de görünmez */
+/** Yüklenmiş teklif için revize: talep yeniden hazırlanıyor + "Revize istendi" olur, teklif düzeltilip kontrol edilene dek Teklifler'de görünmez */
 const ReviseDone: React.FC<{ busy: string; onSend: (note: string) => void }> = ({ busy, onSend }) => {
   const [open, setOpen] = useState(false);
   return open ? (
     <div className="space-y-1.5">
       <ReviseForm busy={busy} onCancel={() => setOpen(false)} onSend={onSend} />
-      <p className="text-[11px] text-slate-500">Hazırlayana bildirim gider; teklif düzeltilip onaylanana dek Teklifler'de görünmez.</p>
+      <p className="text-[11px] text-slate-500">Hazırlayana bildirim gider; teklif düzeltilip kontrol edilene dek Teklifler'de görünmez.</p>
     </div>
   ) : (
     <button onClick={() => setOpen(true)} disabled={!!busy} className="w-full py-2.5 rounded-xl border border-rose-300 bg-white text-rose-700 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><RotateCcw className="w-4 h-4" /> Revize iste</button>

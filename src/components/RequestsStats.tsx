@@ -121,7 +121,7 @@ export const RequestsStats: React.FC<{
                 {m === 'done' ? (doneRows.length ? `ort. ${dur(prep)}` : '—')
                   : m === 'in' ? (came ? `%${Math.round((cameDone / came) * 100)} teklife döndü` : '—')
                   : m === 'open' ? (oldOpen ? `${oldOpen} tanesi 1 günden eski` : 'şu an açık')
-                  : m === 'checking' ? 'içeride onaylanacak'
+                  : m === 'checking' ? 'içeride kontrol edilecek'
                   : m === 'revise' ? 'düzeltilecek'
                   : PERIODS.find(p => p.key === period)!.label.toLocaleLowerCase('tr')}
               </span>
@@ -167,7 +167,7 @@ export const RequestsStats: React.FC<{
 export const FlowBar: React.FC<{ r: QuoteRequest; f: ReqFlow }> = ({ r, f }) => {
   const steps: { label: string; on: boolean; cls: string }[] = [
     { label: 'Talep', on: true, cls: 'bg-sky-500' },
-    { label: f.done ? `Teklif · ${dur(f.done - f.created)}` : r.checkState === 'bekliyor' ? 'Onayda' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
+    { label: f.done ? `Teklif · ${dur(f.done - f.created)}` : r.checkState === 'bekliyor' ? 'Kontrolde' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
     { label: 'Onay', on: !!f.approved, cls: 'bg-indigo-500' },
     { label: 'Sipariş', on: !!f.ordered, cls: 'bg-violet-500' },
   ];
