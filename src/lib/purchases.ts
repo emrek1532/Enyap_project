@@ -92,6 +92,12 @@ export async function fetchPurchases(): Promise<PurchaseOrder[]> {
   return (data || []).map(fromRow);
 }
 
+/** Verilen andan beri değişen siparişler (silinenler dahil; `lib/liveList.ts`) */
+export async function fetchPurchasesSince(iso: string): Promise<PurchaseOrder[]> {
+  const data = must(await supabase.from('purchase_orders').select('*').gte('updated_at', iso).order('updated_at').limit(300));
+  return (data || []).map(fromRow);
+}
+
 export async function fetchPurchase(id: string): Promise<PurchaseOrder | null> {
   const data = must(await supabase.from('purchase_orders').select('*').eq('id', id).maybeSingle());
   return data ? fromRow(data) : null;

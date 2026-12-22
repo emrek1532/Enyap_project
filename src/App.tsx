@@ -48,9 +48,10 @@ import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
-import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
-import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
+import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
+import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useSetting } from './lib/settings';
+import { useLiveList } from './lib/liveList';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
@@ -678,14 +679,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [sharedReq, setSharedReq] = useState<SharedRequestInput | null>(null);
   const linkReqRef = useRef<string | null>(null);
   const upsertReq = useCallback((r: QuoteRequest) => setRequests(list => [...(r.deletedAt ? [] : [r]), ...list.filter(x => x.id !== r.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
+  const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq });
   useEffect(() => {
-    if (!canReq) return;
-    let off = false;
-    fetchRequests().then(r => { if (!off) setRequests(r); }).catch(() => undefined);
-    fetchAssignees().then(a => { if (!off) setAssignees(a); }).catch(() => undefined);
-    const unsub = subscribeRequests(id => { if (id) fetchRequest(id).then(r => { if (r && !off) upsertReq(r); }).catch(() => undefined); });
-    return () => { off = true; unsub(); };
-  }, [canReq, upsertReq]);
+    if (canReq) fetchAssignees().then(setAssignees).catch(() => undefined);
+  }, [canReq]);
   // Bildirimden açılan talep: Talepler sayfası (listede yoksa tek kayıt getirilir)
   useEffect(() => {
     if (!openRequestId || !canReq) return;
@@ -699,14 +696,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [poPeople, setPoPeople] = useState<PoPerson[]>([]);
   const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-purchase'));
   const upsertPo = useCallback((p: PurchaseOrder) => setPurchases(list => [...(p.deletedAt ? [] : [p]), ...list.filter(x => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
+  const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo });
   useEffect(() => {
-    if (!canPo) return;
-    let off = false;
-    fetchPurchases().then(r => { if (!off) setPurchases(r); }).catch(() => undefined);
-    fetchPurchaseAssignees().then(a => { if (!off) setPoPeople(a); }).catch(() => undefined);
-    const unsub = subscribePurchases(id => { if (id) fetchPurchase(id).then(r => { if (r && !off) upsertPo(r); }).catch(() => undefined); });
-    return () => { off = true; unsub(); };
-  }, [canPo, upsertPo]);
+    if (canPo) fetchPurchaseAssignees().then(setPoPeople).catch(() => undefined);
+  }, [canPo]);
   // Bildirimden açılan sipariş (listede yoksa tek kayıt getirilir)
   useEffect(() => {
     if (!openPurchaseId || !canPo) return;
@@ -1013,12 +1006,20 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     else if (r) {
       const x = requests.find(y => y.id === r);
       if (x) setOverReq(x);
-      else fetchRequest(r).then(y => { if (y) { upsertReq(y); setOverReq(y); } }).catch(() => undefined);
+      // Bellekteki talep eski olabilir (bildirim ondan yeni): her zaman güncel hali okunur; teklifi cihazda yoksa indirilir
+      fetchRequest(r).then(y => {
+        if (!y) return;
+        upsertReq(y);
+        if (!x) setOverReq(y);
+        if (y.quoteId && !data.quotes.some(z => z.id === y.quoteId)) performSync();
+      }).catch(() => undefined);
     } else if (po && canPo) {
       if (purchases.some(y => y.id === po)) setNotifPo(po);
       else fetchPurchase(po).then(y => { if (y) { upsertPo(y); setNotifPo(po); } }).catch(() => undefined);
     } else if (nt) setNotifNote(nt);
   };
+  // Kutu açılınca liste de bildirimlerle aynı ana getirilir
+  const openNotifs = () => { inbox.refresh(); refreshRequests(); refreshPurchases(); setNotifOpen(true); };
   const [notifPo, setNotifPo] = useState<string | null>(null);
   // Gün sonu raporundaki kayda dokununca: raporun üstünde açılır (sayfa değişmez)
   const openDayRecord = (e: 'quotes' | 'quote_requests' | 'purchase_orders', id: string) => {
@@ -1169,7 +1170,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSync={() => performSync(true)}
               onSignOut={handleSignOut}
               userEmail={userEmail}
-              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); },
+              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: openNotifs,
                 draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [], onDayReport: profile.isAdmin ? () => setDayReport(new Date().toLocaleDateString('sv-SE')) : undefined } }}
             />
           </KeepAlive>
@@ -1394,7 +1395,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         sections={navSections}
         primary={['quotes', 'customers', 'requests', 'notes'].filter(id => tabAllowed(id as ActiveTab))}
         notifCount={inbox.unread}
-        onNotifs={() => { inbox.refresh(); setNotifOpen(true); }}
+        onNotifs={openNotifs}
         active={activeTab}
         onOpen={id => setActiveTab(id as ActiveTab)}
         onHome={goHome}

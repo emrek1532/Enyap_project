@@ -8,6 +8,7 @@ Kullanıcı yazılım ve yapay zekâyı öğrenmek istiyor: her işte, yapılan 
 - React + Vite + Tailwind v4 (`src/`), Cloudflare Worker (`worker/index.ts`: /api/ai/voice, /api/ai/pdf, /api/ai/pricelist, /api/ai/match, /api/ai/ask, /api/ai/agent, /api/ai/request, /api/push/send, /share-target).
 - Supabase projesi `aaduhhdwemnyqhnttcat`. Şema değişiklikleri `supabase/migrations/` altında.
 - Veri eşitleme: `src/lib/db.ts`. Cihaz önbelleği IndexedDB'de (`lib/storage.ts`, `localDataReady`; eşitleme okunmasını bekler; localStorage'ın 5 MB sınırı iPad'de yetmiyordu, geri alma). Tam indirme günde bir; arada `synced_at` ile sadece değişenler (`fetchChanges`/`mergeChanges`). Kullanımı artıracak (sık/tam indirme yapan) değişiklik ekleme.
+- Talepler ve Satın Alma listeleri `lib/liveList.ts` (v1.53.6): açılışta tam liste + canlı bağlantı; uygulama öne gelince, internet dönünce, bildirim kutusu açılınca ve 5 dk'da bir yalnız `updated_at` ile değişenler (arka planda canlı bağlantı kopunca liste eski kalıyordu; bildirim gelip talepte teklif görünmüyordu).
 - Google Sheets eşitleme: tetikleyiciler + Apps Script (`integrations/google-sheets/Code.gs`; gizli anahtar repoda yer tutucu).
 
 ## Dosya haritası (iş → bakılacak yer)
