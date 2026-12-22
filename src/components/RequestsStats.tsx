@@ -35,11 +35,12 @@ export const buildFlow = (r: QuoteRequest, quotes: Map<string, Quote>, po: Map<s
   const created = Date.parse(r.createdAt);
   const quote = r.quoteId ? quotes.get(r.quoteId) : undefined;
   const t = (s?: string | null) => (s ? Math.max(created, Date.parse(s)) : undefined);
-  const done = r.status === 'yuklendi' ? t(quote?.createdAt) ?? t(r.updatedAt) : undefined;
+  // Teklifi yüklendikten sonra iptal olan talep de "yüklendi" sayılır (teklif iptali talebi de iptal eder)
+  const done = r.status === 'yuklendi' || (r.status === 'iptal' && quote && r.checkState !== 'bekliyor' && r.checkState !== 'revize') ? t(quote?.createdAt) ?? t(r.updatedAt) : undefined;
   const approved = quote?.status === 'onaylandi' || quote?.approvedAt ? t(quote?.approvedAt) ?? t(quote?.updatedAt) : undefined;
   const poTimes = (r.quoteId && po.get(r.quoteId)) || [];
   const ordered = t(quote?.processedAt) ?? (poTimes.length ? Math.max(created, Math.min(...poTimes)) : undefined);
-  const cancelled = r.status === 'iptal' ? t(r.updatedAt) : undefined;
+  const cancelled = r.status === 'iptal' ? t(r.cancelledAt || r.updatedAt) : undefined;
   return { created, done, approved, ordered, cancelled, quote, poCount: poTimes.length };
 };
 
@@ -196,7 +197,8 @@ export const FlowTimeline: React.FC<{ r: QuoteRequest; f: ReqFlow; names: Map<st
     { label: 'Müşteri onayladı', t: f.approved, sub: f.approved && f.done ? `tekliften ${dur(f.approved - f.done)} sonra${who(q?.approvedBy) ? ` · ${who(q?.approvedBy)}` : ''}` : undefined, dot: 'bg-indigo-500' },
     { label: 'Siparişe alındı', t: f.ordered, sub: [who(q?.processedBy), f.poCount ? `${f.poCount} satın alma siparişi` : ''].filter(Boolean).join(' · ') || undefined, dot: 'bg-violet-500' },
   ];
-  if (r.status === 'iptal') items.splice(1, 3, { label: 'İptal edildi', t: f.cancelled, dot: 'bg-slate-400' });
+  // İptalde yalnız gerçekten olan aşamalar + iptal
+  if (r.status === 'iptal') items.splice(1, 3, ...items.slice(1).filter(i => i.t), { label: 'İptal edildi', t: f.cancelled, dot: 'bg-slate-400' });
   return (
     <div className="rounded-2xl border border-slate-200 px-3 py-2.5">
       <div className="text-xs font-bold text-slate-700 uppercase tracking-wider mb-2">Süreç</div>
