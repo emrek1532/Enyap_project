@@ -1,16 +1,16 @@
 /**
- * Mesajlar: bütün işlerin soru-cevabı tek sayfada; konu seçilmeden yazılanlar tek "Sohbet" kartında. Her konu (talep, teklif, sipariş, müşteri) kendi başlığıyla aynı akışta durur;
- * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
+ * Mesajlar (WhatsApp düzeni): listede her konu (talep, teklif, sipariş, müşteri) ve düz "Sohbet" tek satır: başlık + son mesaj.
+ * Dokununca konuşma açılır (telefonda tam ekran, geniş ekranda listenin sağında). Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Trash2, Truck, X } from 'lucide-react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { Archive, ArrowLeft, Building2, Check, ExternalLink, FileText, Inbox, MessageCircle, MoreVertical, PencilLine, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
 import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobMessage, type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
-import { Bubble, Composer, RemoveAsk, at, pill } from './JobChat';
+import { Bubble, Composer, RemoveAsk, pill, useWide } from './JobChat';
 import { TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
@@ -44,8 +44,11 @@ export const MessagesPanel: React.FC<{
     return [...by.entries()].map(([k, l]): Talk => { const msgs = l.sort((x, y) => x.createdAt.localeCompare(y.createdAt)); return { key: k ? `sohbet-${k}` : TALK, msgs, last: msgs[msgs.length - 1] }; });
   }, [chat.threads]);
   const talk = talks.find(t => t.key === TALK);
+  const wide = useWide();
   const [tab, setTab] = useState<'acik' | 'cevap' | 'eski'>('acik');
+  // Açık konuşma: iş konusu (subject) ya da düz sohbet (talkKey)
   const [subject, setSubject] = useState<Subject | null>(null);
+  const [talkKey, setTalkKey] = useState<string | null>(null);
   const [pick, setPick] = useState<Kind | null>(null);
   const [itemPick, setItemPick] = useState(false);
   const [item, setItem] = useState('');
@@ -89,53 +92,36 @@ export const MessagesPanel: React.FC<{
   const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s)));
   const pendingKeys = threads.filter(pending).map(t => t.key).join('|');
   useEffect(() => { if (pendingKeys) setKept(s => { const add = pendingKeys.split('|').filter(k => !s.has(k)); return add.length ? new Set([...s, ...add]) : s; }); }, [pendingKeys]);
-  const open = rows.filter(isOpen).reverse(), old = rows.filter(x => !isOpen(x)), answer = open.filter(x => x.t.ask.length);
+  const open = rows.filter(isOpen), old = rows.filter(x => !isOpen(x)), answer = open.filter(x => x.t.ask.length);
   const ff = foldTr(find.trim());
   const shown = tab === 'acik' ? open : tab === 'cevap' ? answer : old.filter(({ t, s }) => !ff || foldTr(`${s.title} ${s.sub} ${t.msgs.map(m => m.body).join(' ')}`).includes(ff));
 
   const talkShown = tab === 'cevap' ? [] : talks.filter(t => (tab === 'acik') === (t.key === TALK) && (tab === 'acik' || !ff || foldTr(`sohbet ${t.msgs.map(m => m.body).join(' ')}`).includes(ff)));
-  // İş konuları ve sohbet aynı akışta: Açık'ta en yeni altta, Önceki'de en yeni üstte
-  const flow = [...shown.map(x => ({ x, talk: undefined, on: x.t.last.createdAt })), ...talkShown.map(t => ({ x: undefined, talk: t, on: t.last.createdAt }))];
-  if (talkShown.length) flow.sort((a, b) => (tab === 'eski' ? -1 : 1) * a.on.localeCompare(b.on));
+  // İş konuları ve sohbet aynı listede, en yeni üstte
+  const flow: { x?: { t: Thread; s: Subject }; talk?: Talk; on: string }[] = [...shown.map(x => ({ x, on: x.t.last.createdAt })), ...talkShown.map(t => ({ talk: t, on: t.last.createdAt }))].sort((a, b) => b.on.localeCompare(a.on));
 
   const sel = subject && rows.find(x => same(subject.job, x.s.job));
   const list = subject ? chat.of(subject.job) : [];
   const live = subject ? sel?.s || subjectOf(subject.job, subject.title) : null;
+  // Sohbette cevap verilen mesaj
   const [quote, setQuote] = useState<JobMessage | null>(null);
-  const onReply = useCallback((m: JobMessage) => { setSubject(null); setItem(''); setReply(''); setQuote(m); }, []);
-  const choose = (s: Subject | null, r = '') => {
-    setQuote(null);
-    setSubject(s); setItem(''); setReply(r); setErr(''); setPick(null); setItemPick(false);
-    if (!s) return;
-    const t = threads.find(x => same(s.job, x.last));
-    if (t) { keep(t.key); if (tab !== 'eski') setScrollTo(t.key); }
+  const onReply = useCallback((m: JobMessage) => setQuote(m), []);
+  const leave = () => { setQuote(null); setSubject(null); setTalkKey(null); setItem(''); setReply(''); setErr(''); setPick(null); setItemPick(false); };
+  const choose = (s: Subject) => {
+    leave(); setSubject(s);
     chat.load(s.job).catch(() => setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.'));
   };
+  const openTalk = (key: string) => { leave(); setTalkKey(key); };
 
-  // Akış: en yeni altta; yeni mesajda sona iner, bildirimden gelince o konuya gider
-  const box = useRef<HTMLDivElement>(null);
-  const atEnd = useRef(true);
-  const [scrollTo, setScrollTo] = useState<string | null>(null);
-  const total = (talk?.msgs.length || 0) + threads.reduce((n, t) => n + t.msgs.length, 0);
-  useEffect(() => { const b = box.current; if (b) b.scrollTop = tab === 'eski' ? 0 : b.scrollHeight; atEnd.current = true; }, [tab, total > 0]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Sohbete yeni mesaj: akışın sonundaysam sona iner; yukarıda okurken yerinde kalır
-  useEffect(() => { const b = box.current; if (b && tab === 'acik' && atEnd.current) b.scrollTop = b.scrollHeight; }, [talk?.last.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Kendi mesajım ya da istediğim revize (talep üzerinden kaydolur, canlı gelir) görünür olsun
-  const newest = chat.threads[0]?.last, firstNewest = useRef(newest?.id);
-  useEffect(() => { if (newest && newest.id !== firstNewest.current && newest.createdBy === meId) setScrollTo(isGenel(newest.quoteId) ? TALK : newest.thread); }, [newest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (!scrollTo) return;
-    const el = box.current?.querySelector(`[data-key="${CSS.escape(scrollTo)}"]`);
-    if (el) { el.scrollIntoView({ block: 'end' }); setScrollTo(null); }
-  }, [scrollTo, total, tab, kept]);
+  // Bildirimden gelince o konuşma açılır
   useEffect(() => {
     if (!focus) return;
-    if (isGenel(focus)) { if (chat.threads.length) { chat.clearFocus(); setTab('acik'); setSubject(null); setScrollTo(TALK); } return; }
+    if (isGenel(focus)) { if (chat.threads.length) { chat.clearFocus(); setTab('acik'); openTalk(TALK); } return; }
     const x = rows.find(({ t }) => t.key === focus || t.msgs.some(m => m.requestId === focus || m.purchaseId === focus));
     if (x) { chat.clearFocus(); setTab('acik'); choose(x.s); }
-  }, [focus, total]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [focus, chat.threads]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Sayfa kaydırılmaz: kutu başlıkla alt menü arasını doldurur, yazma kutusu hep görünür
+  // Sayfa kaydırılmaz: kutu başlıkla alt menü arasını doldurur, liste kendi içinde kayar
   const wrap = useRef<HTMLDivElement>(null);
   const [top, setTop] = useState(200);
   useEffect(() => {
@@ -144,7 +130,7 @@ export const MessagesPanel: React.FC<{
   }, []);
 
   const closeTopic = async (t: Thread) => {
-    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); setClosed(m => new Map(m).set(t.key, t.last.id)); if (sel?.t.key === t.key) choose(null); }
+    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); setClosed(m => new Map(m).set(t.key, t.last.id)); leave(); }
     catch { setErr('Kapatılamadı, tekrar deneyin.'); }
   };
   const openRecord = (s: Subject) => {
@@ -172,58 +158,82 @@ export const MessagesPanel: React.FC<{
             className="self-center h-10 px-4 rounded-full bg-white border border-slate-200 text-[13px] font-bold text-[#025295] shrink-0">{more === 'yukleniyor' ? 'Getiriliyor…' : 'Daha eskileri getir'}</button>
   );
 
-  return (
-    <div ref={wrap} className={`${listCard} max-w-5xl flex flex-col overflow-hidden [--alt:calc(98px+env(safe-area-inset-bottom,0px))] md:[--alt:24px]`} style={{ height: `max(400px, calc(100dvh - ${top}px - var(--alt)))` }}>
-      <div className="shrink-0 px-3 py-2.5 border-b border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Konuşmalar">
-        {tabBtn('acik', 'Açık', open.length + (talk ? 1 : 0))}
-        {tabBtn('cevap', 'Cevap ver', answer.length, true)}
-        {tabBtn('eski', 'Önceki konuşmalar')}
-      </div>
-      {tab === 'eski' && (
-        <div className="shrink-0 px-3 pt-2.5 bg-[#F1F6FC]"><div className="relative">
-          <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-          <input value={find} onChange={e => setFind(e.target.value)} aria-label="Önceki konuşmalarda ara" placeholder="Firma, teklif no ya da mesajda ara…" className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[16px] sm:text-sm focus:outline-none focus:border-[#006DBB]" />
-        </div></div>
+  // ---- Açık konuşma ----
+  const st = sel?.t, msgs = st?.msgs || list, room = !!live || !!talkKey;
+  const talkRoom = talkKey ? talks.find(t => t.key === talkKey) : undefined, oldTalk = !!talkKey && talkKey !== TALK;
+  const waitsMine = !!st && st.msgs.some(m => m.isQuestion && !m.doneAt && m.createdBy !== meId);
+  const isOld = !!sel && !isOpen(sel);
+  const canClose = !!sel && !isOld && !openRevise(sel.t.msgs) && !toCheck(sel.s) && !waitsMine;
+  const canFix = !!live?.quote && !!openRevise(msgs) && live.req?.checkState === 'revize' && canEdit && (live.req.assignedTo === meId || isAdmin);
+  const pane = live ? (
+    <Room key={`${subject!.job.requestId || ''}|${subject!.job.quoteId || ''}|${subject!.job.purchaseId || ''}`} wide={wide} onBack={leave} onError={setErr}
+      icon={<KindIcon kind={live.kind} />} title={live.title} sub={live.sub} status={st && statusPill(st, toCheck(live))} msgs={msgs}
+      onOpen={openRecord(live)} openLabel={`${KIND[live.kind].label} aç`} onAnswer={m => (st?.ask.includes(m) ? () => { setItem(''); setReply(m.id); } : undefined)}
+      onClose={canClose ? () => closeTopic(sel!.t) : undefined}
+      onRemove={st && chat.remove ? async () => { await chat.remove!({ thread: st.key }); leave(); } : undefined}>
+      {(canFix || toCheck(live)) && (
+        <div className="px-3 pt-2.5 flex gap-2 flex-wrap">
+          {canFix && <Act onClick={() => onFixQuote(live.quote!.id)} cls="bg-rose-600 text-white"><PencilLine className="w-3.5 h-3.5" />Teklifi düzelt</Act>}
+          {toCheck(live) && <Act onClick={() => onApprove(live.req!).catch(e => setErr((e as Error)?.message || 'Olmadı, tekrar deneyin.'))} cls="bg-emerald-600 text-white"><Check className="w-3.5 h-3.5" />Kontrol ettim</Act>}
+        </div>
       )}
-      <div ref={box} onScroll={e => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }} className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-2.5 sm:px-3 py-3 flex flex-col gap-3">
-        {!flow.length && (
-          <div className="m-auto text-center text-[13px] text-slate-500 px-6 max-w-sm">
-            <MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />
-            {tab === 'eski' ? (find ? 'Aramanıza uyan konuşma yok.' : 'Biten konuşmalar burada durur.') : tab === 'cevap' ? 'Sizden cevap bekleyen soru yok.' : 'Açık konu yok. Aşağıdan yazın ya da talep, teklif, müşteri, sipariş seçip sorun.'}
+      {live.items.length > 0 && !item && <div className="px-3 pt-2"><button type="button" onClick={() => setItemPick(true)} className="h-9 px-3 rounded-lg border border-[#cfe3f3] text-[12.5px] font-bold text-[#025295]">Kalem seç</button></div>}
+      <Composer job={live.job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} revise={revise}
+        onSent={m => { if (tab === 'eski') setTab('acik'); if (m) keep(m.thread); }} />
+    </Room>
+  ) : talkKey ? (
+    <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
+      onClose={!oldTalk && talkRoom && chat.closeTalk ? () => { chat.closeTalk!(talkRoom.last.createdAt).then(leave, () => setErr('Kapatılamadı, tekrar deneyin.')); } : undefined}
+      onRemove={talkRoom && chat.remove ? async () => { for (const m of talkRoom.msgs) await chat.remove!({ id: m.id }); leave(); } : undefined}>
+      {oldTalk ? <div className="px-3 py-3 text-center text-[13px] text-slate-500">{err ? <span className="text-rose-700">{err}</span> : 'Bu sohbet kapatıldı.'} <button type="button" onClick={() => { setTab('acik'); openTalk(TALK); }} className="font-bold text-[#025295] h-9 px-1">Yeni mesaj yaz</button></div>
+        : <Composer job={talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL} list={[]} item="" setItem={setItem} reply="" setReply={setReply} err={err} setErr={setErr} quick={false} quote={quote} onQuoteClear={() => setQuote(null)} placeholder="Mesaj yazın" />}
+    </Room>
+  ) : null;
+
+  return (
+    <>
+      <div ref={wrap} className={`${listCard} max-w-6xl flex overflow-hidden [--alt:calc(98px+env(safe-area-inset-bottom,0px))] md:[--alt:24px]`} style={{ height: `max(400px, calc(100dvh - ${top}px - var(--alt)))` }}>
+        <div className={`min-w-0 flex flex-col ${wide ? 'w-[380px] shrink-0 border-r border-slate-200' : 'flex-1'}`}>
+          <div className="shrink-0 px-3 py-2.5 border-b border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Konuşmalar">
+            {tabBtn('acik', 'Açık', open.length + (talk ? 1 : 0))}
+            {tabBtn('cevap', 'Cevap ver', answer.length, true)}
+            {tabBtn('eski', wide ? 'Önceki' : 'Önceki konuşmalar')}
           </div>
-        )}
-        {flow.map(({ x, talk: k }, i) => {
-          const first = i === 0 && tab !== 'eski';
-          if (k) return <TalkCard key={k.key} t={k} first={first} old={tab === 'eski'} onError={setErr} onReply={tab === 'acik' ? onReply : undefined} onWrite={subject && tab === 'acik' ? () => { choose(null); setScrollTo(TALK); } : undefined} />;
-          const { t, s } = x!;
-          return <Topic key={t.key} t={t} s={s} first={first} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
-            onSelect={r => choose(s, r)} onClose={tab === 'eski' || openRevise(t.msgs) || toCheck(s) || t.msgs.some(m => m.isQuestion && !m.doneAt && m.createdBy !== meId) ? undefined : () => closeTopic(t)}
-            onApprove={toCheck(s) ? () => onApprove(s.req!).catch(e => setErr((e as Error)?.message || 'Olmadı, tekrar deneyin.')) : undefined}
-            onFix={openRevise(t.msgs) && s.quote && s.req?.checkState === 'revize' && canEdit && (s.req.assignedTo === meId || isAdmin) ? () => onFixQuote(s.quote!.id) : undefined} />;
-        })}
-        {tab === 'eski' && more !== 'bitti' && olderBtn}
+          {tab === 'eski' && (
+            <div className="shrink-0 px-3 py-2.5 border-b border-slate-100"><div className="relative">
+              <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+              <input value={find} onChange={e => setFind(e.target.value)} aria-label="Önceki konuşmalarda ara" placeholder="Firma, teklif no ya da mesajda ara…" className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[16px] sm:text-sm focus:outline-none focus:border-[#006DBB]" />
+            </div></div>
+          )}
+          {err && !room && <div className="shrink-0 mx-3 mt-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col">
+            <div className="divide-y divide-slate-100">
+              {flow.map(({ x, talk: k }) => k
+                ? <Row key={k.key} icon={TALK_ICON} title="Sohbet" last={k.last} msgs={k.msgs} meId={meId} active={talkKey === k.key} onClick={() => openTalk(k.key)} />
+                : <Row key={x!.t.key} icon={<KindIcon kind={x!.s.kind} />} title={x!.s.title} sub={x!.s.sub} last={x!.t.last} msgs={x!.t.msgs} meId={meId} status={statusPill(x!.t, toCheck(x!.s), true)} active={st?.key === x!.t.key} onClick={() => choose(x!.s)} />)}
+              {tab === 'acik' && !talk && <Row icon={TALK_ICON} title="Sohbet" msgs={[]} meId={meId} active={talkKey === TALK} onClick={() => openTalk(TALK)} />}
+            </div>
+            {!flow.length && tab !== 'acik' && (
+              <div className="m-auto text-center text-[13px] text-slate-500 px-6 py-8 max-w-sm">
+                <MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />
+                {tab === 'eski' ? (find ? 'Aramanıza uyan konuşma yok.' : 'Biten konuşmalar burada durur.') : 'Sizden cevap bekleyen soru yok.'}
+              </div>
+            )}
+            {tab === 'eski' && more !== 'bitti' && <div className="py-3 flex justify-center">{olderBtn}</div>}
+          </div>
+          <div className="shrink-0 border-t border-slate-200 px-3 py-2.5">
+            <div className="text-[12px] font-bold text-slate-500 mb-1.5">Yeni konuşma: ne hakkında?</div>
+            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+              {(['talep', 'teklif', 'cari', 'siparis'] as const).filter(k => (k !== 'siparis' || purchases.length > 0) && (k !== 'talep' || requests.length > 0)).map(k => {
+                const I = KIND[k].icon;
+                return <button key={k} type="button" onClick={() => setPick(k)} className={`shrink-0 h-9 px-2.5 rounded-full text-[13px] font-bold inline-flex items-center gap-1 ${KIND[k].tone}`}><I className="w-3.5 h-3.5" />{KIND[k].label}</button>;
+              })}
+            </div>
+          </div>
+        </div>
+        {wide && (pane || <div className="flex-1 bg-[#F1F6FC] flex flex-col items-center justify-center text-[13px] text-slate-500"><MessageCircle className="w-10 h-10 mb-2 text-slate-300" />Okumak için soldan bir konuşma seçin.</div>)}
       </div>
-      <div className="shrink-0 bg-white border-t border-slate-200">
-        {live ? (
-          <div className="px-3 pt-2.5 flex items-center gap-2">
-            <KindIcon kind={live.kind} small />
-            <div className="flex-1 min-w-0 text-[13px] leading-snug"><b className="break-words">{live.title}</b><span className="text-slate-500"> · {live.sub}</span></div>
-            {live.items.length > 0 && !item && <button type="button" onClick={() => setItemPick(true)} className="shrink-0 h-9 px-2.5 rounded-lg border border-[#cfe3f3] text-[12.5px] font-bold text-[#025295]">Kalem seç</button>}
-            <button type="button" onClick={() => choose(null)} aria-label="Konuyu bırak" className="w-9 h-9 flex items-center justify-center rounded-lg text-slate-500 hover:bg-slate-100 shrink-0"><X className="w-4 h-4" /></button>
-          </div>
-        ) : (
-          <div className="px-3 pt-2.5 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-            <span className="text-[12.5px] font-bold text-slate-500 shrink-0 pr-0.5">Konu:</span>
-            {(['talep', 'teklif', 'cari', 'siparis'] as const).filter(k => (k !== 'siparis' || purchases.length > 0) && (k !== 'talep' || requests.length > 0)).map(k => {
-              const I = KIND[k].icon;
-              return <button key={k} type="button" onClick={() => setPick(k)} className={`shrink-0 h-9 px-3 rounded-full text-[13px] font-bold inline-flex items-center gap-1.5 ${KIND[k].tone}`}><I className="w-3.5 h-3.5" />{KIND[k].label}<Plus className="w-3 h-3" /></button>;
-            })}
-          </div>
-        )}
-        <Composer job={live?.job || (talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL)} list={live ? list : []} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quick={!!live} revise={revise} quote={live ? null : quote} onQuoteClear={() => setQuote(null)}
-          placeholder={live ? 'Sorunuzu yazın' : 'Mesaj yazın'}
-          onSent={m => { if (tab === 'eski' || (tab === 'cevap' && !m?.replyTo)) setTab('acik'); if (!live || !m) { setScrollTo(TALK); return; } keep(m.thread); setScrollTo(m.thread); if (m.replyTo) setSubject(null); }} />
-      </div>
+      {!wide && pane}
       {pick && <Picker kind={pick} setKind={setPick} data={{ requests, quotes, customers, purchases }} subjectOf={subjectOf} onPick={choose} onClose={() => setPick(null)} />}
       {itemPick && live && (
         <Sheet title="Hangi kalem?" onClose={() => setItemPick(false)}>
@@ -232,7 +242,7 @@ export const MessagesPanel: React.FC<{
           </div>
         </Sheet>
       )}
-    </div>
+    </>
   );
 };
 /** İlk sohbet mesajı: kimliği gönderirken verilir (jobChat.ts); sonrakiler açık sohbetin devamıdır, karşı tarafı sunucu oradan bulur */
@@ -244,118 +254,119 @@ const dayLabel = (iso: string) => {
 };
 const TALK = 'sohbet';
 interface Talk { key: string; msgs: JobMessage[]; last: JobMessage }
-/** İşe bağlı olmayan yazışma: akışta tek kart, içi WhatsApp gibi düz (konu, durum yok); yönetici kapatana dek açık kalır */
-const TalkCard: React.FC<{ t: Talk; first: boolean; old: boolean; onWrite?: () => void; onReply?: (m: JobMessage) => void; onError: (s: string) => void }> = ({ t, first, old, onWrite, onReply, onError }) => {
-  const { meId, markRead, remove, closeTalk, edit, retry } = useJobChat()!;
+const TALK_ICON = <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><MessageCircle className="w-4 h-4" /></span>;
+const hour = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+/** Listede tarih: bugün saat, dün "Dün", daha eskisi gün.ay */
+const when = (iso: string) => { const d = dayLabel(iso); return d === 'Bugün' ? hour(iso) : d === 'Dün' ? d : new Date(iso).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit' }); };
+
+/** Konunun durumu; listede (short) biten konuda rozet yok */
+const statusPill = (t: Thread, check: boolean, short = false) => t.ask.length ? <span className={`${pill} bg-rose-600 text-white`}>Cevap ver</span>
+  : openRevise(t.msgs) ? <span className={`${pill} bg-rose-100 text-rose-800`}>Revize bekliyor</span>
+  : check ? <span className={`${pill} bg-indigo-100 text-indigo-800`}>Kontrol bekliyor</span>
+  : t.got.length ? <span className={`${pill} bg-sky-100 text-sky-800`}>Cevap geldi</span>
+  : t.wait.length ? <span className={`${pill} bg-amber-100 text-amber-800`}>Cevap bekliyor</span>
+  : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
+  : short ? null : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
+
+/** Listedeki tek satır: başlık, iş bilgisi, son mesaj; sağda saat ve okunmamış sayısı */
+const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?: JobMessage; msgs: JobMessage[]; meId: string; status?: React.ReactNode; active: boolean; onClick: () => void }> = ({ icon, title, sub, last, msgs, meId, status, active, onClick }) => {
+  const unread = msgs.filter(m => m.toUser === meId && !m.readAt).length;
+  return (
+    <button type="button" onClick={onClick} className={`w-full text-left px-3 py-3 flex items-start gap-3 ${active ? 'bg-[#EAF5FC]' : 'hover:bg-slate-50'}`}>
+      {icon}
+      <span className="flex-1 min-w-0">
+        <span className="flex items-start gap-2">
+          <span className="flex-1 min-w-0 text-[14.5px] font-bold text-slate-900 leading-snug break-words">{title}</span>
+          {last && <span className={`shrink-0 text-[11.5px] mt-0.5 ${unread ? 'font-bold text-[#006DBB]' : 'text-slate-500'}`}>{when(last.createdAt)}</span>}
+        </span>
+        {sub && <span className="block truncate text-[12px] text-slate-500">{sub}</span>}
+        <span className="flex items-center gap-2 mt-0.5">
+          <span className={`flex-1 min-w-0 truncate text-[13.5px] ${unread ? 'font-bold text-slate-900' : 'text-slate-600'}`}>{last ? <>{last.createdBy === meId ? 'Siz' : last.authorName}: {last.body}</> : 'Mesaj yazmak için dokunun'}</span>
+          {status}
+          {unread > 0 && <span aria-label={`${unread} okunmamış`} className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-[#006DBB] text-white text-[11px] font-bold inline-flex items-center justify-center">{unread}</span>}
+        </span>
+      </span>
+    </button>
+  );
+};
+
+/** Açık konuşma: telefonda tam ekran (geri tuşu arka plana dokunmuş sayılır, listeye döner), geniş ekranda listenin sağında */
+const Room: React.FC<{
+  wide: boolean; plain?: boolean; icon: React.ReactNode; title: string; sub?: string; status?: React.ReactNode; msgs: JobMessage[]; children: React.ReactNode;
+  /** Düz sohbette kaydırarak cevap (kapatılmış sohbette yok) */
+  onReply?: (m: JobMessage) => void;
+  onBack: () => void; onOpen?: () => void; openLabel?: string; onAnswer?: (m: JobMessage) => (() => void) | undefined; onClose?: () => void; onRemove?: () => Promise<void>; onError: (s: string) => void;
+}> = ({ wide, plain, onReply, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
+  const { meId, markRead, edit, retry, remove } = useJobChat()!;
   const [n, setN] = useState(30);
-  const [exp, setExp] = useState(false);
+  const [menu, setMenu] = useState(false);
   const [del, setDel] = useState(false);
-  const el = useRef<HTMLElement>(null);
-  const unread = [...new Set(t.msgs.filter(m => m.toUser === meId && !m.readAt).map(m => m.thread))].join('|');
+  const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
+  const last = msgs[msgs.length - 1];
+  // En yeni altta: açılışta ve kendi mesajımda sona iner; yukarıda okurken gelen mesaj yerinden oynatmaz
+  useLayoutEffect(() => { const b = box.current; if (b && (atEnd.current || last?.createdBy === meId)) { b.scrollTop = b.scrollHeight; atEnd.current = true; } }, [last?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => { const b = box.current; if (b && atEnd.current) b.scrollTop = b.scrollHeight; }, [msgs.length]);
+  const unread = [...new Set(msgs.filter(m => m.toUser === meId && !m.readAt).map(m => m.thread))].join('|');
   useEffect(() => {
-    if (!unread || !el.current) return;
-    let seen = false;
-    const f = () => { if (seen && document.visibilityState === 'visible') unread.split('|').forEach(markRead); };
-    const io = new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; f(); }, { rootMargin: '0px 0px -60px 0px' });
-    io.observe(el.current); document.addEventListener('visibilitychange', f);
-    return () => { io.disconnect(); document.removeEventListener('visibilitychange', f); };
+    if (!unread) return;
+    const f = () => { if (document.visibilityState === 'visible') unread.split('|').forEach(markRead); };
+    f(); document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
   }, [unread, markRead]);
-  const folded = old && !exp, msgs = t.msgs.slice(-n), byId = useMemo(() => new Map(t.msgs.map(m => [m.id, m])), [t.msgs]);
-  const head = <><span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><MessageCircle className="w-4 h-4" /></span>
-    <span className="flex-1 min-w-0"><span className="block text-sm font-black text-slate-900">Sohbet</span>
-      {old && <span className="block text-[12px] text-slate-500">{at(t.last.createdAt)}</span>}
-      {folded && <span className="block text-[13px] text-slate-700 mt-0.5 break-words line-clamp-2">{t.last.createdBy === meId ? 'Siz' : t.last.authorName}: {t.last.body}</span>}</span></>;
-  return (
-    <section ref={el} data-key={t.key} aria-label="Sohbet" className={`rounded-2xl bg-white border border-slate-200/70 shrink-0 ${first ? 'mt-auto' : ''}`}>
-      {old ? <button type="button" aria-expanded={exp} onClick={() => setExp(!exp)} className="w-full text-left flex items-start gap-2.5 px-3 py-2.5">{head}<ChevronDown className={`w-4 h-4 mt-2.5 text-slate-400 shrink-0 ${exp ? 'rotate-180' : ''}`} /></button>
-        : <div className="flex items-center gap-2.5 px-3 pt-2.5 pb-1">{head}</div>}
-      {!folded && (
-        <div className="px-3 pb-3 flex flex-col gap-1.5">
-          {t.msgs.length > n && <button type="button" onClick={() => setN(n + 100)} className="self-center text-[12px] font-bold text-[#025295] py-1">Önceki {t.msgs.length - n} mesaj</button>}
-          {msgs.map((m, i) => {
-            const p = msgs[i - 1], day = dayLabel(m.createdAt), newDay = !p || dayLabel(p.createdAt) !== day;
-            return (
-              <React.Fragment key={m.id}>
-                {newDay && <div className="self-center my-0.5 rounded-full bg-slate-100 px-3 py-1 text-[11.5px] font-bold text-slate-500">{day}</div>}
-                <TalkBubble m={m} q={m.replyTo ? byId.get(m.replyTo) : undefined} meId={meId} name={newDay || p.createdBy !== m.createdBy} onReply={onReply} edit={old ? undefined : edit} retry={retry} remove={remove} onError={onError} />
-              </React.Fragment>
-            );
-          })}
-          <div className="flex gap-2 flex-wrap justify-end pt-0.5">
-            {onWrite && <Act onClick={onWrite} cls="bg-[#EAF5FC] text-[#025295]"><MessageCircle className="w-3.5 h-3.5" />Yaz</Act>}
-            {!old && closeTalk && <Act onClick={() => closeTalk(t.last.createdAt).catch(() => onError('Kapatılamadı, tekrar deneyin.'))} cls="bg-slate-100 text-slate-700"><Archive className="w-3.5 h-3.5" />Kapat</Act>}
-            {remove && !del && <Act onClick={() => setDel(true)} cls="bg-rose-50 text-rose-700"><Trash2 className="w-3.5 h-3.5" />Konuşmayı sil</Act>}
+  const byId = useMemo(() => new Map(msgs.map(m => [m.id, m])), [msgs]);
+  const shown = msgs.slice(-n), lastMine = [...msgs].reverse().find(m => m.createdBy === meId);
+  const icoBtn = 'w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 shrink-0';
+  const body = (
+    <section aria-label={title} className={`${wide ? 'flex-1 min-w-0' : 'w-full h-full'} flex flex-col bg-white`}>
+      <div className={`shrink-0 border-b border-slate-200 ${wide ? '' : 'pt-safe'}`}>
+        <div className="flex items-center gap-2 pl-1.5 pr-2 py-2">
+          {wide ? <span className="w-1" /> : <button type="button" onClick={onBack} aria-label="Konuşmalara dön" className={`${icoBtn} text-slate-700`}><ArrowLeft className="w-5 h-5" /></button>}
+          {icon}
+          <div className="flex-1 min-w-0">
+            <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap"><h3 className="text-[14.5px] font-black text-slate-900 leading-snug break-words">{title}</h3>{status}</div>
+            {sub && <div className="text-[12px] text-slate-500 truncate">{sub}</div>}
           </div>
-          {del && remove && <RemoveAsk text="Bu sohbetin bütün mesajları herkesten silinsin mi?" onYes={async () => { for (const m of t.msgs) await remove({ id: m.id }); }} onNo={() => setDel(false)} onError={onError} />}
+          {onOpen && <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel} className={`${icoBtn} text-[#025295]`}><ExternalLink className="w-[18px] h-[18px]" /></button>}
+          {(onClose || onRemove) && <button type="button" onClick={() => { setMenu(!menu); setDel(false); }} aria-expanded={menu} aria-label="Konuşma işlemleri" className={`${icoBtn} text-slate-600`}><MoreVertical className="w-5 h-5" /></button>}
         </div>
-      )}
-    </section>
-  );
-};
-
-const KindIcon: React.FC<{ kind: Kind; small?: boolean }> = ({ kind, small }) => {
-  const I = KIND[kind].icon;
-  return <span className={`${small ? 'w-8 h-8 rounded-lg' : 'w-9 h-9 rounded-xl'} ${KIND[kind].tone} flex items-center justify-center shrink-0`}><I className="w-4 h-4" /></span>;
-};
-
-const TAIL = 4;
-/** Akıştaki tek konu: başlık + mesajlar */
-const Topic: React.FC<{
-  t: Thread; s: Subject; first: boolean; old: boolean; selected: boolean; onOpen?: () => void; onError: (s: string) => void;
-  onSelect: (reply?: string) => void; onClose?: () => void; onApprove?: () => void; onFix?: () => void;
-}> = ({ t, s, first, old, selected, onOpen, onError, onSelect, onClose, onApprove, onFix }) => {
-  const { meId, markRead, load, remove } = useJobChat()!;
-  const [all, setAll] = useState(false);
-  const [exp, setExp] = useState(false);
-  const [del, setDel] = useState(false);
-  const el = useRef<HTMLElement>(null);
-  // Okundu: konu gerçekten ekranda göründüyse
-  useEffect(() => {
-    if (!t.unread || !el.current) return;
-    let seen = false;
-    const f = () => { if (seen && document.visibilityState === 'visible') markRead(t.key); };
-    const io = new IntersectionObserver(e => { seen = e[e.length - 1].isIntersecting; f(); }, { rootMargin: '0px 0px -60px 0px' });
-    io.observe(el.current); document.addEventListener('visibilitychange', f);
-    return () => { io.disconnect(); document.removeEventListener('visibilitychange', f); };
-  }, [t.unread, t.key, markRead]);
-  const rev = openRevise(t.msgs), folded = old && !exp;
-  const list = all || exp ? t.msgs : t.msgs.slice(-TAIL), lastMine = [...t.msgs].reverse().find(m => m.createdBy === meId);
-  const status = t.ask.length ? <span className={`${pill} bg-rose-600 text-white`}>Cevap ver</span>
-    : rev ? <span className={`${pill} bg-rose-100 text-rose-800`}>Revize bekliyor</span>
-    : onApprove ? <span className={`${pill} bg-indigo-100 text-indigo-800`}>Kontrol bekliyor</span>
-    : t.got.length ? <span className={`${pill} bg-sky-100 text-sky-800`}>Cevap geldi</span>
-    : t.wait.length ? <span className={`${pill} bg-amber-100 text-amber-800`}>Cevap bekliyor</span>
-    : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
-    : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
-  return (
-    <section ref={el} data-key={t.key} className={`rounded-2xl bg-white border shrink-0 ${first ? 'mt-auto' : ''} ${selected ? 'border-[#006DBB] ring-2 ring-[#006DBB]/20' : 'border-slate-200/70'}`}>
-      <div className="flex items-start gap-2.5 px-3 pt-2.5 pb-2">
-        <KindIcon kind={s.kind} />
-        <button type="button" onClick={() => { if (folded) { setExp(true); load(s.job).catch(() => undefined); } else if (old) setExp(false); else onSelect(); }} aria-expanded={old ? exp : undefined} className="flex-1 min-w-0 text-left">
-          <span className="flex items-center gap-x-2 gap-y-1 flex-wrap"><span className="text-sm font-black text-slate-900 leading-snug break-words">{s.title}</span>{status}</span>
-          <span className="block text-[12px] text-slate-500 break-words">{s.sub}{old ? `${s.sub ? ' · ' : ''}${at(t.last.createdAt)}` : ''}</span>
-          {folded && <span className="block text-[13px] text-slate-700 mt-0.5 break-words line-clamp-2">{t.last.createdBy === meId ? 'Siz' : t.last.authorName}: {t.last.body}</span>}
-        </button>
-        {onOpen && !folded && <button type="button" onClick={onOpen} aria-label={`${KIND[s.kind].label} aç`} title="Kaydı aç" className="w-9 h-9 flex items-center justify-center rounded-lg text-[#025295] hover:bg-slate-100 shrink-0"><ExternalLink className="w-4 h-4" /></button>}
-        {old && <ChevronDown className={`w-4 h-4 mt-2.5 text-slate-400 shrink-0 ${exp ? 'rotate-180' : ''}`} />}
+        {menu && (
+          <div className="px-3 pb-2.5">
+            <div className="flex gap-2 flex-wrap justify-end">
+              {onClose && <Act onClick={onClose} cls="bg-slate-100 text-slate-700"><Archive className="w-3.5 h-3.5" />Konuşmayı kapat</Act>}
+              {onRemove && !del && <Act onClick={() => setDel(true)} cls="bg-rose-50 text-rose-700"><Trash2 className="w-3.5 h-3.5" />Konuşmayı sil</Act>}
+            </div>
+            {del && onRemove && <RemoveAsk text="Bu konuşmanın bütün mesajları herkesten silinsin mi?" onYes={onRemove} onNo={() => setDel(false)} onError={onError} />}
+          </div>
+        )}
       </div>
-      {!folded && (
-        <div className="px-3 pb-3 flex flex-col gap-2">
-          {t.msgs.length > list.length && <button type="button" onClick={() => { setAll(true); load(s.job).catch(() => undefined); }} className="self-center text-[12px] font-bold text-[#025295] py-1">Önceki {t.msgs.length - list.length} mesaj</button>}
-          {list.map(m => <Bubble key={m.id} m={m} list={t.msgs} showSeen={m === lastMine} onError={onError} onAnswer={t.ask.includes(m) ? () => onSelect(m.id) : undefined} />)}
-          <div className="flex gap-2 flex-wrap justify-end">
-            {onFix && <Act onClick={onFix} cls="bg-rose-600 text-white"><PencilLine className="w-3.5 h-3.5" />Teklifi düzelt</Act>}
-            {onApprove && <Act onClick={onApprove} cls="bg-emerald-600 text-white"><Check className="w-3.5 h-3.5" />Kontrol ettim</Act>}
-            {!selected && <Act onClick={() => onSelect()} cls="bg-[#EAF5FC] text-[#025295]"><MessageCircle className="w-3.5 h-3.5" />Yaz</Act>}
-            {onClose && <Act onClick={onClose} cls="bg-slate-100 text-slate-700"><Archive className="w-3.5 h-3.5" />Kapat</Act>}
-            {remove && !del && <Act onClick={() => setDel(true)} cls="bg-rose-50 text-rose-700"><Trash2 className="w-3.5 h-3.5" />Konuşmayı sil</Act>}
-          </div>
-          {del && remove && <RemoveAsk text="Bu konuşmanın bütün mesajları herkesten silinsin mi?" onYes={() => remove({ thread: t.key })} onNo={() => setDel(false)} onError={onError} />}
-        </div>
-      )}
+      <div ref={box} role="log" aria-label="Mesajlar" onScroll={e => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-3 py-3 flex flex-col gap-2">
+        <div className="mt-auto" />
+        {msgs.length > n && <button type="button" onClick={() => setN(n + 100)} className="self-center text-[12px] font-bold text-[#025295] py-1">Önceki {msgs.length - n} mesaj</button>}
+        {!msgs.length && <div className="mb-auto text-center text-[13px] text-slate-500 px-6"><MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />Henüz mesaj yok. Aşağıdan yazın.</div>}
+        {shown.map((m, i) => {
+          const p = shown[i - 1], day = dayLabel(m.createdAt), newDay = !p || dayLabel(p.createdAt) !== day;
+          return (
+            <React.Fragment key={m.id}>
+              {newDay && <div className="self-center my-0.5 rounded-full bg-white px-3 py-1 text-[11.5px] font-bold text-slate-500">{day}</div>}
+              {plain ? <TalkBubble m={m} q={m.replyTo ? byId.get(m.replyTo) : undefined} meId={meId} name={newDay || p.createdBy !== m.createdBy} onReply={onReply} edit={onReply ? edit : undefined} retry={retry} remove={remove} onError={onError} />
+                : <Bubble m={m} list={msgs} showSeen={m === lastMine} onError={onError} onAnswer={onAnswer?.(m)} />}
+            </React.Fragment>
+          );
+        })}
+      </div>
+      <div className={`shrink-0 bg-white border-t border-slate-200 ${wide ? '' : 'pb-safe'}`}>{children}</div>
     </section>
   );
+  return wide ? body : <div className="fixed inset-0 z-[45] bg-slate-900/35" onClick={e => { if (e.target === e.currentTarget) onBack(); }}>{body}</div>;
 };
+
+const KindIcon: React.FC<{ kind: Kind }> = ({ kind }) => {
+  const I = KIND[kind].icon;
+  return <span className={`w-9 h-9 rounded-xl ${KIND[kind].tone} flex items-center justify-center shrink-0`}><I className="w-4 h-4" /></span>;
+};
+
 const Act: React.FC<{ onClick: () => void; cls: string; children: React.ReactNode }> = ({ onClick, cls, children }) => (
   <button type="button" onClick={onClick} className={`h-9 px-3 rounded-full text-[12.5px] font-bold inline-flex items-center gap-1.5 ${cls}`}>{children}</button>
 );
