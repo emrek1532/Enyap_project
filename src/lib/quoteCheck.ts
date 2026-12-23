@@ -27,6 +27,8 @@ export interface CheckRow {
   list?: { id: string; name: string; date: string; price: number; currency: string; discount: number };
   issues: CheckIssue[];
   level: CheckLevel;
+  /** Marka notunda anlatılan sorun bu kalemi de kapsıyor (yazısı notta, kalemde tekrarlanmaz); böyle kalem "uyumlu" sayılmaz */
+  noted?: { price?: 'info'; discount?: 'warn' | 'info' };
   /** Kurala göre beklenen iskonto (sarı uyarıda "düzelt" düğmesi bunu yazar) */
   expected?: number;
   /** Aynı ürünün en son verildiği teklif (önce aynı firma) */
@@ -47,7 +49,8 @@ interface ListHit { list_id: string; price: number; currency: string; our_code: 
 const fmt = (v: number, cur = '') => trNum(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur ? ` ${cur === 'TRY' ? 'TL' : cur}` : '');
 const pct = (v: number) => `%${trNum(v, { maximumFractionDigits: 2 })}`;
 const day = (iso: string) => (iso || '').slice(0, 10).split('-').reverse().join('.');
-const levelOf = (issues: CheckIssue[]): CheckLevel => (issues.some(x => x.level === 'warn') ? 'warn' : issues.length ? 'info' : 'ok');
+export const levelOf = (issues: CheckIssue[], noted?: CheckRow['noted']): CheckLevel =>
+  (noted?.discount === 'warn' || issues.some(x => x.level === 'warn') ? 'warn' : issues.length || noted?.price || noted?.discount ? 'info' : 'ok');
 const priceEq = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.011, b * 0.005);
 
 export async function checkQuote(pdf: Pick<PdfQuote, 'items'>, quotes: Pick<Quote, 'createdAt' | 'items'>[] = []): Promise<CheckRow[]> {
@@ -213,7 +216,7 @@ export async function applyBrandRules(rows: CheckRow[], customerName: string | n
       notes.push({ list: brand, level: 'info', text: ch < 0
         ? `${brand}: ${same.length} kalemde teklif fiyatı güncel listeden (${listDate}) ${pct(-ch)} düşük. Liste yenilenmiş, Mikro'daki fiyatlar eski olabilir.`
         : `${brand}: ${same.length} kalemde teklif fiyatı listeden (${listDate}) ${pct(ch)} yüksek. Mikro'da yeni fiyat var, sistemdeki liste eski olabilir: yeni listeyi yükleyin.` });
-      for (const r of same) r.issues = r.issues.filter(x => x.kind !== 'price');
+      for (const r of same) { r.issues = r.issues.filter(x => x.kind !== 'price'); r.noted = { ...r.noted, price: 'info' }; }
     }
 
     // 2) İskonto: markanın bu teklifteki iskontosu (en çok kullanılan) ve kalem farkları
@@ -228,6 +231,10 @@ export async function applyBrandRules(rows: CheckRow[], customerName: string | n
     }
     const ref = refs.get(id);
     const ld = group[0].list!.discount;
+    // Nottaki iskontodan farklı olan kalemler işaretlenir
+    const mark = (want: number, level: 'warn' | 'info') => {
+      for (const r of group) if (Math.abs((r.item.discount || 0) - want) >= 0.05) r.noted = { ...r.noted, discount: level };
+    };
     let expected: number | null = null, why = '';
     if (ref?.own) { expected = Number(ref.own.discount); why = `bu firmaya en son ${day(ref.own.date)} tarihli${tw} ${ref.own.quote} teklifinde ${pct(expected)} verilmiş`; }
     else if (ref?.range && ref.range.n >= 3) {
@@ -236,15 +243,19 @@ export async function applyBrandRules(rows: CheckRow[], customerName: string | n
       else notes.push({ list: brand, level: 'info', text: `${brand}: bu firmaya daha önce${tw} verilmemiş; son 6 ayda${tw} tekliflerde ${pct(Number(lo))}–${pct(Number(hi))} (genelde ${pct(Number(p25))}–${pct(Number(p75))}), bu teklifte ${pct(mode)}.` });
     } else if (ld > 0 && term === 'cash') {
       // Peşin geçmişi yok: liste iskontosu genelde vadeli içindir, peşinde fazlası olağan (yalnız bilgi)
-      if (Math.abs(mode - ld) >= 0.05) notes.push({ list: brand, level: 'info', text: `${brand}: peşin teklif geçmişi yok; liste iskontosu ${pct(ld)}, bu peşin teklifte ${pct(mode)}.` });
+      if (Math.abs(mode - ld) >= 0.05) {
+        notes.push({ list: brand, level: 'info', text: `${brand}: peşin teklif geçmişi yok; liste iskontosu ${pct(ld)}, bu peşin teklifte ${pct(mode)}.` });
+        mark(ld, 'info');
+      }
     } else if (ld > 0) { expected = ld; why = `liste iskontosu ${pct(ld)}`; }
     if (expected !== null && Math.abs(mode - expected) >= 0.05) {
       const more = mode > expected;
       notes.push({ list: brand, level: more ? 'warn' : 'info', text: `${brand}: ${why}, bu teklifte ${pct(mode)}${more ? ' (fazla)' : ''}.` });
+      mark(expected, more ? 'warn' : 'info');
       // Fazla verilmişse markanın tüm kalemleri beklenen iskontoya çekilebilir
       if (more) for (const r of group) r.expected = expected;
     }
-    for (const r of group) r.level = levelOf(r.issues);
+    for (const r of group) r.level = levelOf(r.issues, r.noted);
   }
   return { rows: out, notes };
 }
