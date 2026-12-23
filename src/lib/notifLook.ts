@@ -1,19 +1,13 @@
 /**
- * Bildirimin simgesi: başlığın başındaki işaret (🔎, ✏️ …) yazıdan çıkarılır, yerine satır başında zeminsiz renkli çizgi simge konur.
- * İşaretsiz gönderilen başlıklarda işaret yazıdan, o da yoksa bildirimin türünden seçilir.
+ * Bildirimin simgesi: başlığın başındaki işaret (🔎, ✏️ …) yazıdan çıkarılır, yerine satır başında üç boyutlu resim konur
+ * (Microsoft Fluent Emoji 3D, MIT; `src/assets/notif`). İşaretsiz başlıklarda işaret yazıdan, o da yoksa bildirimin türünden seçilir.
  */
-import type React from 'react';
-import {
-  Ban, BarChart3, Bell, CircleCheck, CircleHelp, ClipboardList, AlarmClock, Eye, FileText, Hourglass, Inbox, Lock, MessageCircle, NotebookPen,
-  Package, Pencil, Phone, Pin, Search, ShoppingCart, Trash2, TriangleAlert, Truck, Upload, Wallet, Wrench,
-} from 'lucide-react';
-
-const ICONS: Record<string, [React.ElementType, string]> = {
-  '🔎': [Search, '#7C3AED'], '✏': [Pencil, '#EA580C'], '✅': [CircleCheck, '#059669'], '📥': [Upload, '#0284C7'], '📨': [Inbox, '#0284C7'],
-  '🛠': [Wrench, '#B45309'], '🚫': [Ban, '#E11D48'], '⚠': [TriangleAlert, '#E11D48'], '🗑': [Trash2, '#E11D48'], '📦': [Package, '#0D9488'],
-  '🛒': [ShoppingCart, '#C026D3'], '🚚': [Truck, '#2563EB'], '📝': [NotebookPen, '#CA8A04'], '📌': [Pin, '#CA8A04'], '⏰': [AlarmClock, '#E11D48'],
-  '⏳': [Hourglass, '#EA580C'], '📞': [Phone, '#059669'], '💬': [MessageCircle, '#0891B2'], '❓': [CircleHelp, '#C026D3'], '📊': [BarChart3, '#4F46E5'],
-  '📋': [ClipboardList, '#EA580C'], '👀': [Eye, '#7C3AED'], '🔐': [Lock, '#475569'], '💰': [Wallet, '#059669'], '📄': [FileText, '#0284C7'], '🔔': [Bell, '#CA8A04'],
+// Ayrı dosya kalırlar (koda gömülmez): ana dosya büyümez, bir kez iner, sonraki sürümlerde önbellekten gelir
+const FILES = import.meta.glob<string>('../assets/notif/*.webp', { eager: true, query: '?no-inline', import: 'default' });
+const ICONS: Record<string, string> = {
+  '🔎': 'buyutec', '✏': 'kalem', '✅': 'onay', '📥': 'gelen', '📨': 'talep', '🛠': 'alet', '🚫': 'iptal', '⚠': 'uyari', '🗑': 'cop',
+  '📦': 'koli', '🛒': 'sepet', '🚚': 'kamyon', '📝': 'not', '📌': 'igne', '⏰': 'alarm', '⏳': 'kumsaati', '📞': 'telefon', '💬': 'mesaj',
+  '❓': 'soru', '📊': 'grafik', '📋': 'pano', '👀': 'goz', '🔐': 'kilit', '💰': 'para', '📄': 'belge', '🔔': 'zil',
 };
 const BY_TEXT: [RegExp, string][] = [
   [/^Kontrol bekleyen/i, '🔎'],
@@ -29,9 +23,8 @@ const BY_TEXT: [RegExp, string][] = [
 const BY_KIND: Record<string, string> = { quote: '📄', request: '📨', task: '📌', po: '🛒', money: '💰', other: '🔔' };
 const LEAD = /^(\p{Extended_Pictographic}[\uFE0F\u200D\p{Extended_Pictographic}]*)\s*/u;
 
-export function notifLook(title: string, kind: string): { Icon: React.ElementType; color: string; text: string } {
+export function notifLook(title: string, kind: string): { img: string; text: string } {
   const lead = title.match(LEAD);
   const mark = (lead?.[1] || BY_TEXT.find(([re]) => re.test(title))?.[1] || BY_KIND[kind] || '🔔').replace(/\uFE0F/g, '');
-  const [Icon, color] = ICONS[mark] || ICONS['🔔'];
-  return { Icon, color, text: (lead && title.slice(lead[0].length)) || title };
+  return { img: FILES[`../assets/notif/${ICONS[mark] || 'zil'}.webp`], text: (lead && title.slice(lead[0].length)) || title };
 }
