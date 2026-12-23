@@ -127,7 +127,7 @@ export const EditHomeModal: React.FC<{ widgets: WidgetDef[]; hiddenW: string[]; 
         ))}
       </Group>
       <Group title="Uygulamalar" foot="Kapatılan bölüm menüde durur, yalnız ana sayfada görünmez. Alt menüdekiler burada listelenmez; sıralamak ya da alt menüye taşımak için simgeye basılı tutup sürükleyin.">
-        {apps.filter(a => !base.dock.includes(a.id)).map(a => (
+        {apps.filter(a => !base.dock.includes(a.id) && a.id !== base.side).map(a => (
           <li key={a.id} className="flex items-center gap-3 px-2 py-2.5">
             <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${a.tone}`}><a.icon className="w-4.5 h-4.5" /></span>
             <span className="flex-1 min-w-0 text-[14px] font-bold text-[#17365D]">{a.title}</span>

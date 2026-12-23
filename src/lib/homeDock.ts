@@ -1,5 +1,6 @@
 // Telefonda alt menü (bant) + ana sayfadaki "Uygulamalar" düzeni ve basılı tutup sürükleme.
-// Bantta olan uygulama Uygulamalar'da görünmez. Düzen cihazda saklanır (home-dock, home-apps-order).
+// Bantta olan uygulama Uygulamalar'da görünmez. Düzen cihazda saklanır (home-dock, home-apps-order, home-side).
+// Bandın sağındaki yuvarlak düğme de tek kişilik bir yerdir (`side`, varsayılan Bildirimler): boşaltılabilir, başka uygulama konabilir.
 // Sürükleme: 400 ms basılı tut → simge parmağı izler; başka simgenin üstüne gelince yer değişir,
 // banttan Uygulamalar'a ya da tersine taşınır (bant doluysa yer değiştirir). Bırakınca kaydedilir.
 import { useSyncExternalStore } from 'react';
@@ -7,7 +8,10 @@ import type React from 'react';
 
 export const DEFAULT_DOCK = ['quotes', 'customers', 'requests', 'messages'];
 export const DOCK_MAX = 4;
-type Zone = 'dock' | 'apps';
+/** Bildirim kutusu da taşınabilen bir uygulamadır (sayfası yok, pencere açar) */
+export const NOTIFS = 'notifs';
+type Zone = 'dock' | 'apps' | 'side';
+type Layout = { dock: string[]; apps: string[]; side: string | null };
 export type DragState = { id: string; from: Zone; x: number; y: number; target: { zone: Zone; index: number } | null };
 
 const read = (k: string): string[] | null => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v : null; } catch { return null; } };
@@ -20,6 +24,8 @@ try {
   }
 } catch { /* yok */ }
 let orderIds: string[] = read('home-apps-order') || [];
+// null = hiç değiştirilmedi (Bildirimler), '' = boş
+let sideId: string | null = localStorage.getItem('home-side');
 let drag: DragState | null = null;
 let version = 0;
 const subs = new Set<() => void>();
@@ -27,27 +33,42 @@ const emit = () => { version++; subs.forEach(f => f()); };
 const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
 
 /** Bant ve uygulama sırası (yalnız izinli bölümler) */
-export const layoutOf = (all: string[], fallback = DEFAULT_DOCK) => {
+export const layoutOf = (all: string[], fallback = DEFAULT_DOCK): Layout => {
   const dock = (dockIds || fallback).filter(id => all.includes(id)).slice(0, DOCK_MAX);
-  const rest = all.filter(id => !dock.includes(id));
+  const s = sideId ?? NOTIFS;
+  const side = all.includes(s) && !dock.includes(s) ? s : null;
+  const rest = all.filter(id => !dock.includes(id) && id !== side);
   const apps = [...orderIds.filter(id => rest.includes(id)), ...rest.filter(id => !orderIds.includes(id))];
-  return { dock, apps };
+  return { dock, apps, side };
+};
+
+const save = (l: Layout) => {
+  dockIds = l.dock; orderIds = l.apps; sideId = l.side || '';
+  localStorage.setItem('home-dock', JSON.stringify(dockIds));
+  localStorage.setItem('home-apps-order', JSON.stringify(orderIds));
+  localStorage.setItem('home-side', sideId);
 };
 
 /** Sürüklenen simgeyi hedefe taşı (önizleme ve bırakma aynı hesabı kullanır) */
-export const moveIn = (l: { dock: string[]; apps: string[] }, d: Pick<DragState, 'id' | 'from' | 'target'>) => {
-  if (!d.target) return l;
+export const moveIn = (l: Layout, d: Pick<DragState, 'id' | 'from' | 'target'>): Layout => {
+  if (!d.target || (d.target.zone === 'side' && d.from === 'side')) return l;
   const dock = l.dock.filter(x => x !== d.id), apps = l.apps.filter(x => x !== d.id);
+  let side = d.from === 'side' ? null : l.side;
   const { zone, index } = d.target;
-  if (zone === 'dock') {
-    if (d.from === 'apps' && dock.length >= DOCK_MAX) {
-      // Bant dolu: üstüne gelinen simge Uygulamalar'da sürüklenenin yerine geçer
+  if (zone === 'side') {
+    // Yuvarlak düğmedeki uygulama, sürüklenenin geldiği yere geçer
+    if (side) { const from = d.from === 'dock' ? dock : apps; from.splice(Math.max(0, l[d.from as 'dock' | 'apps'].indexOf(d.id)), 0, side); }
+    side = d.id;
+  } else if (zone === 'dock') {
+    if (d.from !== 'dock' && dock.length >= DOCK_MAX) {
+      // Bant dolu: üstüne gelinen simge sürüklenenin geldiği yere geçer
       const i = Math.min(index, dock.length - 1), out = dock[i];
       dock[i] = d.id;
-      apps.splice(Math.max(0, l.apps.indexOf(d.id)), 0, out);
+      if (d.from === 'side') side = out;
+      else apps.splice(Math.max(0, l.apps.indexOf(d.id)), 0, out);
     } else dock.splice(Math.min(index, dock.length), 0, d.id);
   } else apps.splice(Math.min(index, apps.length), 0, d.id);
-  return { dock, apps };
+  return { dock, apps, side };
 };
 
 // Düzenleme modu (iPhone gibi): basılı tutunca açılır, simgeler titrer, köşede eksi çıkar.
@@ -72,13 +93,10 @@ export const useHomeLayout = (all: string[], fallback?: string[]) => {
   return { base, view: drag ? moveIn(base, drag) : base, drag, editing };
 };
 
-/** Banttan çıkar (eksi): Uygulamalar'a iner */
+/** Banttan ya da yuvarlak düğmeden çıkar (eksi): Uygulamalar'a iner */
 export const removeFromDock = (id: string, all: string[], fallback?: string[]) => {
   const l = layoutOf(all, fallback);
-  dockIds = l.dock.filter(x => x !== id);
-  orderIds = [...l.apps, id];
-  localStorage.setItem('home-dock', JSON.stringify(dockIds));
-  localStorage.setItem('home-apps-order', JSON.stringify(orderIds));
+  save({ dock: l.dock.filter(x => x !== id), apps: [...l.apps, id], side: l.side === id ? null : l.side });
   emit();
 };
 
@@ -95,7 +113,7 @@ const hit = (x: number, y: number): DragState['target'] | undefined => {
   const zoneEl = el?.closest<HTMLElement>('[data-zone]');
   if (zoneEl) {
     const zone = zoneEl.dataset.zone as Zone;
-    if (zoneEl.dataset.fixed) return undefined; // Ana Sayfa / bildirim: hedefi değiştirme
+    if (zoneEl.dataset.fixed) return undefined; // Ana Sayfa: hedefi değiştirme
     return { zone, index: 999 };
   }
   return null;
@@ -116,11 +134,7 @@ const move = (x: number, y: number) => {
 const up = () => {
   if (drag) {
     const next = moveIn(layoutOf(ctx.all, ctx.fallback), drag);
-    if (drag.target) {
-      dockIds = next.dock; orderIds = next.apps;
-      localStorage.setItem('home-dock', JSON.stringify(dockIds));
-      localStorage.setItem('home-apps-order', JSON.stringify(orderIds));
-    }
+    if (drag.target) save(next);
     justDragged = Date.now();
   }
   cancel();

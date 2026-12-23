@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { dragProps, removeFromDock, useHomeLayout } from '../lib/homeDock';
+import { NOTIFS, dragProps, removeFromDock, useHomeLayout } from '../lib/homeDock';
 import { MinusBadge } from './HomeLauncher';
 import { Home, LogOut, Bell, BellOff } from 'lucide-react';
 import { disablePush, enablePush, pushEnabled, pushSupported } from '../lib/push';
@@ -8,6 +8,8 @@ import { HelpGuide } from './HelpGuide';
 import { ShortcutKeys } from './ShortcutKeys';
 
 export type NavSection = { id: string; title: string; icon: React.ElementType; tone: string; badge?: number };
+/** Bildirimler: bantta/yuvarlak düğmede/Uygulamalar'da duran taşınabilir simge */
+export const notifApp = (badge: number): NavSection => ({ id: NOTIFS, title: 'Bildirimler', icon: Bell, tone: 'bg-[#F1F6FC] text-[#006DBB]', badge });
 
 /** Kırmızı sayı rozeti (bekleyen iş) */
 const Dot: React.FC<{ n?: number; className?: string }> = ({ n, className = '' }) => (n && n > 0
@@ -44,7 +46,7 @@ export const MobileTools: React.FC<{ onSignOut?: () => void; userEmail: string }
 };
 
 /**
- * Telefonda ekranın altındaki sabit menü: Ana Sayfa + seçili bölümler; sağda yuvarlak bildirim düğmesi.
+ * Telefonda ekranın altındaki sabit menü: Ana Sayfa + seçili bölümler; sağda yuvarlak düğme (varsayılan Bildirimler).
  * Diğer bölümler ana sayfanın altındaki "Uygulamalar"da. Bilgisayarda gizlidir (sol menü kullanılır).
  */
 export const BottomNav: React.FC<{
@@ -53,10 +55,7 @@ export const BottomNav: React.FC<{
   active: string;
   onOpen: (id: string) => void;
   onHome: () => void;
-  /** Bildirim kutusu (okunmamış sayısı) */
-  notifCount?: number;
-  onNotifs?: () => void;
-}> = ({ sections, primary, active, onOpen, onHome, notifCount = 0, onNotifs }) => {
+}> = ({ sections, primary, active, onOpen, onHome }) => {
   // Bant kullanıcıya göre (basılı tut + sürükle); varsayılan `primary`
   const all = sections.map(s => s.id);
   const { view, drag, editing } = useHomeLayout(all, primary);
@@ -64,6 +63,18 @@ export const BottomNav: React.FC<{
   const ghost = drag && sections.find(s => s.id === drag.id);
   // Banttan çıkan simgenin düğmesi sürükleme bitene dek gizli kalır (kaldırılırsa dokunuş olayları kesiliyor)
   const gone = drag?.from === 'dock' && !view.dock.includes(drag.id) ? ghost : undefined;
+  // Yuvarlak düğme: boşsa yalnız sürüklerken/düzenlerken kesik çizgili yer görünür
+  const side = view.side ? sections.find(s => s.id === view.side) : undefined;
+  const sideGone = drag?.from === 'side' && view.side !== drag.id ? ghost : undefined;
+  const round = (s: NavSection, hidden = false) => (
+    <button key={s.id} onClick={() => onOpen(s.id)} aria-label={s.title} aria-current={active === s.id ? 'page' : undefined} hidden={hidden}
+      {...dragProps(s.id, 'side', all, primary)} {...(hidden ? {} : { 'data-slot': 'side:0' })}
+      className={`pointer-events-auto border border-slate-900/[0.08] shadow-[0_12px_26px_-12px_rgba(15,23,42,0.45)] relative shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full flex items-center justify-center ${active === s.id ? 'bg-[linear-gradient(180deg,var(--color-brand-500)_0%,var(--color-brand-700)_55%,var(--color-brand-900)_100%)] text-white' : 'bg-white text-[#0F172A]'} ${drag?.id === s.id ? 'opacity-30' : drag || editing ? 'jiggle' : ''}`}>
+      <s.icon className="w-[22px] h-[22px]" strokeWidth={2.3} />
+      <Dot n={s.badge} className="-top-1 -right-1" />
+      {editing && !drag && <MinusBadge label={s.title} onClick={() => removeFromDock(s.id, all, primary)} className="-top-1.5 -left-1 scale-90" />}
+    </button>
+  );
   const item = (key: string, label: string, Icon: React.ElementType, on: boolean, onClick: () => void, badge = 0, slot?: number) => (
     <button key={key} onClick={onClick} aria-current={on ? 'page' : undefined} hidden={slot === -1}
       {...(slot !== undefined ? { ...dragProps(key, 'dock', all, primary), 'data-slot': `dock:${slot}` } : { 'data-zone': 'dock', 'data-fixed': '1' })}
@@ -88,12 +99,9 @@ export const BottomNav: React.FC<{
         {main.map((s, i) => item(s.id, s.title, s.icon, active === s.id, () => onOpen(s.id), s.badge, i))}
         {gone && item(gone.id, gone.title, gone.icon, false, () => {}, 0, -1)}
       </div>
-      {onNotifs && (
-        <button onClick={onNotifs} aria-label="Bildirimler" data-zone="dock" data-fixed="1" className={`${bar} relative shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full flex items-center justify-center text-[#0F172A]`}>
-          <Bell className="w-[22px] h-[22px]" strokeWidth={2.3} />
-          <Dot n={notifCount} className="-top-1 -right-1" />
-        </button>
-      )}
+      {side && round(side)}
+      {!side && (drag || editing) && <span key="side-empty" data-slot="side:0" className="pointer-events-auto shrink-0 w-[54px] h-[54px] mb-[2px] rounded-full border-2 border-dashed border-brand-300 bg-white/80" />}
+      {sideGone && round(sideGone, true)}
       {ghost && drag && createPortal(
         // Sürüklenen simge parmağı izler
         <div className="fixed z-[80] pointer-events-none -translate-x-1/2 -translate-y-1/2 w-[76px] rounded-2xl bg-white/95 shadow-[0_18px_34px_-10px_rgba(15,40,80,0.55)] px-1 py-2 flex flex-col items-center gap-1 scale-110"

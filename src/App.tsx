@@ -53,7 +53,8 @@ import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuo
 import { useLiveList } from './lib/liveList';
 import { ChatProvider, type ChatCounts } from './components/ChatProvider';
 import { MessagesPanel } from './components/MessagesPanel';
-import { BottomNav } from './components/BottomNav';
+import { BottomNav, notifApp } from './components/BottomNav';
+import { NOTIFS } from './lib/homeDock';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
 import { markRequestSeen, useRequestNews } from './lib/requestNews';
@@ -1056,6 +1057,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
   // Kutu açılınca liste de bildirimlerle aynı ana getirilir
   const openNotifs = () => { inbox.refresh(); refreshRequests(); refreshPurchases(); setNotifOpen(true); };
+  // Telefondaki simgeler: bölümler + Bildirimler (sayfa değil, pencere açar)
+  const phoneApps = [...navSections, notifApp(inbox.unread)];
+  const openApp = (id: string) => (id === NOTIFS ? openNotifs() : setActiveTab(id as ActiveTab));
   const [notifPo, setNotifPo] = useState<string | null>(null);
   // Gün sonu raporundaki kayda dokununca: raporun üstünde açılır (sayfa değişmez)
   const openDayRecord = (e: 'quotes' | 'quote_requests' | 'purchase_orders', id: string) => {
@@ -1214,7 +1218,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSync={() => performSync(true)}
               onSignOut={handleSignOut}
               userEmail={userEmail}
-              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: openNotifs,
+              launcher={{ apps: phoneApps, onOpenApp: openApp, notifs: inbox.items, onOpenNotifs: openNotifs,
                 draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [], onDayReport: profile.isAdmin ? () => setDayReport(new Date().toLocaleDateString('sv-SE')) : undefined } }}
             />
           </KeepAlive>
@@ -1442,12 +1446,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       </main>
 
       <BottomNav
-        sections={navSections}
+        sections={phoneApps}
         primary={['quotes', 'customers', 'requests', 'messages'].filter(id => tabAllowed(id as ActiveTab))}
-        notifCount={inbox.unread}
-        onNotifs={openNotifs}
         active={activeTab}
-        onOpen={id => setActiveTab(id as ActiveTab)}
+        onOpen={openApp}
         onHome={goHome}
       />
 
