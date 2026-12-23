@@ -5,7 +5,7 @@ import { SearchBox, UnderlineTabs, Pager, FilterBar, WideOnly, NarrowOnly, NewBu
 import { MikroUpload } from './MikroUpload';
 import { estimatedBalance } from '../lib/mikroBalance';
 import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
-import { CUSTOMER_STATUS, evaluate, statusOf } from '../lib/customerInsights';
+import { CUSTOMER_STATUS, statusOf } from '../lib/customerInsights';
 import { CustomerAccount } from './CustomerAccount';
 import { CityInput } from './TextSuggest';
 import { isPendingQuote } from '../lib/quoteRules';
@@ -120,16 +120,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
   }, [quotes]);
   const quotesOf = (c: Customer) => quotesByCustomer.get(fold(c.name.trim())) || [];
 
-  // Müşteri değerlendirmesi (puan, segment) — en yüksek onaylı ciroya göre ölçeklenir
-  const evals = useMemo(() => {
-    const colMap = new Map<string, Collection[]>();
-    collections.forEach(x => { const k = fold(x.customerName.trim()); if (!colMap.has(k)) colMap.set(k, []); colMap.get(k)!.push(x); });
-    const wonOf = (list: Quote[]) => list.filter(isApproved).reduce((t, q) => t + quoteTry(q, rates), 0);
-    const max = Math.max(0, ...customers.map(c => wonOf(quotesByCustomer.get(fold(c.name.trim())) || [])));
-    const map = new Map<string, ReturnType<typeof evaluate>>();
-    customers.forEach(c => { const k = fold(c.name.trim()); map.set(c.id, evaluate(quotesByCustomer.get(k) || [], colMap.get(k) || [], rates, max)); });
-    return { map, max };
-  }, [customers, quotesByCustomer, collections, rates]);
+  // Müşteri değerlendirmesi (puan, segment)
 
   // Firma başına son tahsilat (Cari Bakiyeler; cihazdaki veriden, bir kez)
   const lastCol = useMemo(() => {
@@ -225,12 +216,6 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
     setIsFormOpen(true);
   };
 
-  const openEdit = (c: Customer) => {
-    setEditing(c);
-    setForm({ name: c.name, city: c.city || '', contactPerson: c.contactPerson || '', phone: c.phone || '', email: c.email || '', notes: c.notes || '' });
-    setError(null);
-    setIsFormOpen(true);
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -437,7 +422,6 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
           allCollectionRecords={collections}
           customers={customers}
           currentRole={currentRole}
-          maxWon={evals.max}
           onSetStatus={(st, note) => setStatus(viewing, st, note)}
           onSaveCustomer={canEdit ? (next) => {
             const dup = customers.find(c => normalize(c.name) === normalize(next.name) && c.id !== next.id);

@@ -3,7 +3,7 @@ import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, Clock, FileText, Building2, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, CheckCircle2, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
+import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, FileText, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
 import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -105,7 +105,7 @@ export const SimpleHome: React.FC<{
   launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void;
     /** Yeni kartlar (v1.47.0; Düzenle'den kapatılabilir) */
     draft?: Omit<DraftData, 'target'> };
-}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, onOpenQuoteOver, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, tools, onOpenTool, syncStatus, onSync, onSignOut, userEmail }) => {
+}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, onOpenQuoteOver, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, onOpenTool, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
   const now = new Date();
@@ -191,11 +191,9 @@ export const SimpleHome: React.FC<{
 
   const monthFrom = s.from, monthTo = s.to;
   const title = isYear ? `${period.y}` : `${AY_UZUN[period.m]} ${period.y}`;
-  const vsName = isYear ? 'Geçen Yıla Göre' : 'Geçen Aya Göre';
   const firstName = userName.split(/\s+/)[0] || userName;
 
   // Son teklifler (en yeni 5) ve yaklaşan ödemeler
-  const recent = useMemo(() => [...quotes].sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')).slice(0, 7), [quotes]);
   // Para özeti: en çok alacağımız firmalar (Mikro bakiyesi − sonraki tahsilat), en büyük bekleyen teklifler, dönemin en çok satılan ürünleri
   const money3 = useMemo(() => {
     const debtors = showBalances
@@ -230,8 +228,7 @@ export const SimpleHome: React.FC<{
     return { debtors, paid, products };
   }, [customers, collections, quotes, rates, showBalances, canMoney, s.from, s.to]);
   // Telefonda grafik / hedef / firmalar kapalı başlar (seçim cihazda hatırlanır)
-  const [more, setMore] = useState(() => { try { return localStorage.getItem('home-more') === '1'; } catch { return false; } });
-  const toggleMore = () => setMore(v => { try { localStorage.setItem('home-more', v ? '0' : '1'); } catch { /* yok */ } return !v; });
+  const [more] = useState(() => { try { return localStorage.getItem('home-more') === '1'; } catch { return false; } });
   const wide = useWide('lg');
   /** Telefonda grafik ve firmalar kapalıyken hiç çizilmez (daha hızlı açılış) */
   const showMore = wide || more;
@@ -277,12 +274,6 @@ export const SimpleHome: React.FC<{
       .map(x => x.q);
   }, [quotes, t]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const kpis = [
-    canQuotes && { label: 'Verilen teklif', tone: 0, icon: FileText, spark: s.spark.map(x => x.teklif), value: s.cur.teklif, sub: `${s.cur.adet} teklif`, prev: s.prevSame.teklif, on: () => openQuotes({ status: 'all', from: s.from, to: s.to }) },
-    canQuotes && { label: 'Satış (onaylanan)', tone: 1, icon: CheckCircle2, spark: s.spark.map(x => x.onay), value: s.cur.onay, sub: `${s.cur.onayAdet} teklif`, prev: s.prevSame.onay, on: () => openQuotes({ status: 'onaylandi', from: s.from, to: s.to }) },
-    canMoney && { label: 'Tahsilat', tone: 2, icon: Wallet, spark: s.spark.map(x => x.tahsilat), value: s.cur.tahsilat, prev: s.prevSame.tahsilat, on: () => onOpen('collections') },
-    canExp && { label: 'Harcama', tone: 3, icon: Receipt, spark: s.spark.map(x => x.harcama), value: s.cur.harcama, prev: s.prevSame.harcama, on: () => onOpen('expenses'), lowerIsBetter: true },
-  ].filter(Boolean) as { label: string; tone: number; icon: React.ElementType; spark: number[]; value: number; sub?: string; prev: number; on: () => void; lowerIsBetter?: boolean }[];
 
   const now2 = now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
   const hello = now.getHours() < 12 ? 'Günaydın' : now.getHours() < 18 ? 'İyi günler' : 'İyi akşamlar';
@@ -341,7 +332,6 @@ export const SimpleHome: React.FC<{
     ] : []),
     { id: 'feed', title: 'Son İşlemler', sub: 'Son teklif, tahsilat ve harcamalar', icon: History },
   ].filter(Boolean)) as WidgetDef[];
-  const glass = 'bg-white/10 hover:bg-white/15 border border-white/15 text-white';
 
   return (
     <div className="relative pb-6 space-y-4 sm:space-y-5">
@@ -669,7 +659,7 @@ const PeriodCard: React.FC<{
   canQuotes: boolean; canMoney: boolean; canExp: boolean; forecast?: { total: number };
   activity?: { today: Activity; week: Activity }; onOpenRange: (from: string, to: string) => void; onOpenApproved?: (label: string, from: string, to: string) => void; today: string;
   onOpenSales: () => void; onOpenQuotes: () => void; onOpenCollections: () => void; onOpenExpenses: () => void;
-}> = ({ className = '', title, isYear, cur, prev, conv, canQuotes, canMoney, canExp, forecast, activity, onOpenRange, onOpenApproved, today, onOpenSales, onOpenQuotes, onOpenCollections, onOpenExpenses }) => {
+}> = ({ className = '', isYear, cur, prev, conv, canQuotes, canMoney, canExp, forecast, activity, onOpenRange, onOpenApproved, today, onOpenSales, onOpenQuotes, onOpenCollections, onOpenExpenses }) => {
   const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
   const vs = isYear ? 'geçen yıla göre' : 'geçen aya göre';
   const big = canQuotes
@@ -1167,33 +1157,6 @@ const STATUS_BADGE: Record<string, [string, string, React.ElementType]> = {
   iptal: ['İptal', 'bg-slate-100 text-slate-600', X],
 };
 
-/** Son teklifler: firma, teklif no · tarih, tutar, durum (pasif ayrı) */
-const RecentQuotes: React.FC<{ quotes: Quote[]; rates: ReturnType<typeof useRates>; onOpen: (q: Quote) => void }> = ({ quotes, rates, onOpen }) => {
-  if (!quotes.length) return <p className="px-5 pb-5 text-sm text-[#5E7491]">Henüz teklif yok.</p>;
-  return (
-    <ul className="px-2 sm:px-3 pb-3 divide-y divide-[#E2EAF3]">
-      {quotes.map((q, i) => {
-        const [label, cls, Icon] = STATUS_BADGE[viewStatus(q)] || [q.status, 'bg-slate-50 text-slate-600', Clock];
-        const d = dayOf(q.createdAt);
-        return (
-          <li key={q.id} className={i >= 5 ? 'hidden lg:block' : ''}>
-            <button onClick={() => onOpen(q)} className="w-full flex items-center gap-3 px-2 py-2.5 text-left hover:bg-[#F1F6FC] rounded-xl">
-              <span className="w-9 h-9 rounded-xl bg-slate-100 text-[#173F73] text-xs font-black flex items-center justify-center shrink-0">{(q.customerName || '?').trim().charAt(0).toLocaleUpperCase('tr')}</span>
-              <span className="flex-1 min-w-0">
-                <span className="block text-[13px] font-semibold text-[#17365D] break-words leading-snug">{q.customerName}</span>
-                <span className="block text-[11px] text-[#5E7491] tabular-nums truncate">{quoteNo(q)}{d ? ` · ${d.slice(8, 10)}.${d.slice(5, 7)}.${d.slice(0, 4)}` : ''}</span>
-              </span>
-              <span className="flex flex-col 2xl:flex-row-reverse items-end 2xl:items-center gap-1 2xl:gap-3 shrink-0">
-                <span className="text-[13px] font-black text-[#17365D] tabular-nums whitespace-nowrap">{lira(quoteTry(q, rates))}</span>
-                <span className={`inline-flex items-center 2xl:justify-center gap-1 2xl:w-24 text-[11px] sm:text-[11px] font-semibold px-2 py-0.5 rounded-full ${cls}`}><Icon className="w-3 h-3" />{label}</span>
-              </span>
-            </button>
-          </li>
-        );
-      })}
-    </ul>
-  );
-};
 
 /** Halka grafik */
 const Donut: React.FC<{ pct: number; size: number; stroke: number; children?: React.ReactNode }> = ({ pct, size, stroke, children }) => {

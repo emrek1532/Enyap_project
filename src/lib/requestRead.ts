@@ -15,7 +15,6 @@ export interface PrefRule { when: string; prefix: string }
 export const PREF_KEY = 'preferred-products';
 
 const GREETING = /^(merhaba|selam|selamlar|iyi (gunler|calismalar|aksamlar)|kolay gelsin|tesekkur\w*|sagol\w*|rica|fiyat\w*|teklif\w*|acil\w*|lutfen|hayirli|gunaydin)\b/;
-const UNIT_RE = /^(adet|ad\.?|tane|pcs|ad)$/;
 const METRE_RE = /^(mt|metre|m)$/;
 const DITTO = /^(["“”″〃'']{1,2}|aynı|aynen)$/i;
 

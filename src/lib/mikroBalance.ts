@@ -4,7 +4,7 @@
  */
 import { Customer } from '../types';
 import { readXlsxRows } from './xlsxRead';
-import { matchCustomer } from './pdfQuote';
+import { matchCustomer, openPdf } from './pdfQuote';
 import { foldName } from './customerInsights';
 
 export interface MikroRow { code: string; title: string; balance: number }
@@ -14,14 +14,7 @@ const CODE = /^\d{3,10}$/;
 const trNum = (s: string) => Number(String(s).replace(/\./g, '').replace(',', '.'));
 
 export async function readMikroPdf(data: ArrayBuffer): Promise<MikroRow[]> {
-  const pdfjs = await import('pdfjs-dist');
-  if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
-    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  }
-  const doc = await pdfjs.getDocument({
-    data: new Uint8Array(data), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/',
-  }).promise;
+  const doc = await openPdf(data);
   const rows: MikroRow[] = [];
   try {
     for (let p = 1; p <= doc.numPages; p++) {
@@ -33,7 +26,7 @@ export async function readMikroPdf(data: ArrayBuffer): Promise<MikroRow[]> {
       page.cleanup();
     }
   } finally {
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
   return rows;
 }

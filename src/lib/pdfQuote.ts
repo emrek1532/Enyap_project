@@ -11,11 +11,12 @@ import { revBase, revOf } from './quoteRules';
 export type { PdfQuote } from './pdfParse';
 export { parseQuoteLines, titleTr, trNum } from './pdfParse';
 
-/** PDF belgesini açar (işi bitince destroy edilmeli) */
+/** PDF belgesini açar (işi bitince `loadingTask.destroy()` ile kapatılmalı) */
 export async function openPdf(data: ArrayBuffer) {
-  const pdfjs = await import('pdfjs-dist');
+  // legacy: eski iPad / telefon tarayıcılarında da çalışan derleme
+  const pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
-    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')).default;
   }
   return pdfjs.getDocument({
     data: new Uint8Array(data),
@@ -45,7 +46,7 @@ export async function pdfPagesWithItems(data: ArrayBuffer): Promise<{ lines: str
       page.cleanup();
     }
   } finally {
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
   return pages;
 }
@@ -62,7 +63,7 @@ export async function pdfLines(data: ArrayBuffer): Promise<string[]> {
 export async function readQuotePdf(file: File, opts: { ai?: boolean } = {}): Promise<PdfQuote> {
   // Sistemin kendi çıktısı da Mikro PDF'iyle aynı kuralla satırlardan okunur (eski resim çıktıda satır yoktur)
   const doc = await openPdf(await file.arrayBuffer());
-  const info = await doc.getMetadata().then(m => m.info, () => null).finally(() => doc.destroy());
+  const info = await doc.getMetadata().then(m => m.info, () => null).finally(() => doc.loadingTask.destroy());
   const own = readOwnPdf(info, file.name);
   const lines = await pdfLines(await file.arrayBuffer());
   const q = readPdfLines(lines, own, file.name);

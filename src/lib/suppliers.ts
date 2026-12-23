@@ -2,6 +2,7 @@
  * Firma (tedarikçi) fiyat listeleri — bizim malzeme kataloğundan ayrı tablolarda durur.
  */
 import { supabase } from './supabase';
+import { openPdf } from './pdfQuote';
 import { ListItem, PriceDiff, autoMatchList, cleanAiItems, configure, importListFromText, markAmbiguous, saveSupplierList } from './pricelistCore';
 
 export type { PriceDiff };
@@ -29,8 +30,7 @@ configure({ sb: supabase, ai: aiPriceListPage });
  * haritada yer almaz ve eski yöntemle (konumlu yazı / cihazda yazı tanıma) okunur.
  */
 async function visionPdfPages(data: ArrayBuffer, pagesNo: number[], texts: string[][], onInfo?: (info: string) => void, keepEmpty = false) {
-  const pdfjs = await import('pdfjs-dist');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  const doc = await openPdf(data);
   const { data: s } = await supabase.auth.getSession();
   const token = s.session?.access_token;
   const out = new Map<number, ReturnType<typeof cleanAiItems>>();
@@ -69,7 +69,7 @@ async function visionPdfPages(data: ArrayBuffer, pagesNo: number[], texts: strin
       }
     }));
   } finally {
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
   return out;
 }
@@ -467,9 +467,8 @@ export const supplierColor = (name: string) => {
 /** Firma fiyat listesi PDF'inin yazısını sayfa sayfa sisteme kaydeder (kalemlere ayrıştırma sonra yapılır) */
 /** Taranmış (resim) PDF sayfalarını cihazda yazı tanıma (OCR) ile okur; `only` verilirse yalnızca o sayfalar (1'den başlar) */
 async function ocrPdfPages(data: ArrayBuffer, onInfo?: (info: string) => void, only?: number[]): Promise<Map<number, string[]>> {
-  const pdfjs = await import('pdfjs-dist');
   const { createWorker } = await import('tesseract.js');
-  const doc = await pdfjs.getDocument({ data: new Uint8Array(data) }).promise;
+  const doc = await openPdf(data);
   onInfo?.('yazı tanıma hazırlanıyor…');
   const worker = await createWorker('tur');
   const pages = new Map<number, string[]>();
@@ -489,7 +488,7 @@ async function ocrPdfPages(data: ArrayBuffer, onInfo?: (info: string) => void, o
     }
   } finally {
     await worker.terminate();
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
   return pages;
 }

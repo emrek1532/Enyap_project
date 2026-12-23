@@ -1,6 +1,6 @@
 import { trMoney } from '../lib/num';
 import { fitText } from '../lib/fitText';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Send, X } from 'lucide-react';
 

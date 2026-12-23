@@ -19,7 +19,6 @@ export interface PoItem {
 }
 /** Maliyet kalemi (ürün bedeli, nakliye, gümrük …); her kalemin kendi para birimi */
 export interface PoCost { id: string; label: string; amount: number; currency: PoCurrency }
-export const COST_LABELS = ['Ürün bedeli'];
 /** Takip notu: "Aradım, cuma çıkacak dedi" */
 export interface FollowNote { at: string; by?: string; text: string }
 /** Teslim alma bilgisi */

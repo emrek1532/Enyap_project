@@ -942,7 +942,7 @@ const LedgerForm: React.FC<{
   /** Tahsilat makbuzunu aç (kayıtlı tahsilatta) */
   onReceipt?: () => void;
   receiptNo?: string;
-}> = ({ kind, record, title, partyLabel, methods, categories, regions, customers, branches, onCancel, onSave, onReceipt, receiptNo }) => {
+}> = ({ kind, record, title, partyLabel, methods, categories, customers, branches, onCancel, onSave, onReceipt, receiptNo }) => {
   const [form, setForm] = useState<LedgerRecord>(record);
   const isCollection = kind === 'collections';
   const col = form as Collection;
@@ -1329,11 +1329,10 @@ const MultiExpenseForm: React.FC<{
   regions: string[];
   onCancel: () => void;
   onSave: (r: Expense) => void;
-}> = ({ record, methods, categories, regions, onCancel, onSave }) => {
+}> = ({ record, methods, categories, onCancel, onSave }) => {
   const [rows, setRows] = useState<ExpRow[]>([{ key: newKey(), date: record.date, category: record.category || '', region: record.region || '', method: record.method, amount: record.amount || 0, currency: record.currency, description: record.description || '' }]);
   const [err, setErr] = useState('');
   const [personal, setPersonal] = useState(!!record.personal);
-  const submitting = React.useRef(false);
   const focusRow = React.useRef<number | null>(null);
   const tableRef = React.useRef<HTMLDivElement>(null);
   const setRow = (i: number, patch: Partial<ExpRow>) => setRows(rs => rs.map((r, j) => (j === i ? { ...r, ...patch } : r)));

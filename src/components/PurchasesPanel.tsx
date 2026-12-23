@@ -16,10 +16,10 @@ import type { Material } from '../lib/materials';
 import { ChoiceInput } from './ChoiceInput';
 import { DateInput } from './DateInput';
 import { DecimalInput } from './DecimalInput';
-import { listCard, rowCls, theadCls, useWide } from './ListUI';
+import { rowCls, theadCls, useWide } from './ListUI';
 import { addressLine, taxLine } from '../lib/cariInfo';
 import {
-  COST_LABELS, DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoStatus, PoSupplier, PurchaseOrder,
+  DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoSupplier, PurchaseOrder,
   ReceiptIssue, STAGES, Stage, costTl, costTotals, createPurchase, daysLeft, ensurePoSupplier, fetchPoSuppliers, fetchPurchaseAssignees, isOpenPo, laneOf,
   patchPurchase, poFileUrl, progressOf, removePurchase, saleOf, savePoSupplier, stageOf, supplierKey, todayIso, uploadPoFile,
   convertCur, fetchMaterialPrices,
@@ -55,15 +55,6 @@ const deliveredLate = (p: PurchaseOrder): number | null => {
   return daysLeft(p.dueDate, todayIso(new Date(p.deliveredAt))) ?? null;
 };
 
-const STATUS_LABEL: Record<PoStatus, string> = { acik: 'Bekleniyor', kismi: 'Kısmen geldi', geldi: 'Teslim alındı', iptal: 'İptal' };
-/** Direkt sevkte "geldi" = müşteriye teslim edildi */
-const statusText = (o: PurchaseOrder) => (o.shipDirect && o.status === 'geldi' ? 'Müşteriye teslim edildi' : o.shipDirect && o.status === 'kismi' ? 'Kısmen teslim edildi' : STATUS_LABEL[o.status]);
-/** Maliyet yazısı: "148.500,00 TL + 300,00 USD" */
-const costText = (o: PurchaseOrder) => {
-  const t = costTotals(o);
-  const parts = (Object.keys(t) as PoCurrency[]).filter(c => t[c]).map(c => `${trMoney(t[c]!)} ${CUR[c]}`);
-  return parts.length ? parts.join(' + ') : '—';
-};
 /** Sevk şekli rozeti */
 const ShipTag: React.FC<{ o: Pick<PurchaseOrder, 'shipDirect'> }> = ({ o }) => (o.shipDirect
   ? <span title="Fabrikadan müşteriye direkt sevk" className="inline-flex items-center gap-1 text-[11px] px-1.5 py-0.5 rounded-md font-semibold whitespace-nowrap bg-violet-50 text-violet-600"><Factory className="w-3 h-3" />Direkt</span>
@@ -101,7 +92,6 @@ export const PurchasesPanel: React.FC<{
   // Tedarikçi kartları: sayfa açılınca bir kez (küçük liste)
   const [suppliers, setSuppliers] = useState<PoSupplier[]>([]);
   useEffect(() => { fetchPoSuppliers().then(setSuppliers, () => undefined); }, []);
-  const upsertSupplier = (s: PoSupplier) => setSuppliers(l => [s, ...l.filter(x => x.id !== s.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')));
   const rates = useRates(quotes);
 
   useEffect(() => { if (newRequest) setFormOpen(true); }, [newRequest]);
@@ -226,7 +216,7 @@ export const PurchasesPanel: React.FC<{
       )}
       {detail && (
         <OrderDetail wide nav={nav} o={detail} orders={orders} onOpenOrder={setDetailId} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
-          suppliers={suppliers} onSupplierSaved={upsertSupplier} rates={rates}
+          suppliers={suppliers} rates={rates}
           onSaved={onSaved} onOpenQuote={onOpenQuote} onClose={() => setDetailId(null)} />
       )}
     </div>
@@ -528,40 +518,6 @@ const ShipPick: React.FC<{ value: boolean; onChange: (v: boolean) => void }> = (
   </div>
 );
 
-/** Maliyet: Ürün bedeli + Nakliye (her biri tutar ve para birimi); eski kayıtlardaki başka kalemler altta durur */
-const CostsEditor: React.FC<{ costs: PoCost[]; onChange: (c: PoCost[]) => void; readOnly?: boolean }> = ({ costs, onChange, readOnly }) => {
-  const [text, setText] = useState<Record<string, string>>({});
-  const defCur = costs[0]?.currency || 'TRY';
-  const rows: PoCost[] = [
-    ...COST_LABELS.map(l => costs.find(c => c.label === l) || { id: `v-${l}`, label: l, amount: 0, currency: defCur }),
-    ...costs.filter(c => !COST_LABELS.includes(c.label)),
-  ].filter(c => !readOnly || c.amount > 0);
-  const set = (row: PoCost, p: Partial<PoCost>) => onChange(costs.some(c => c.id === row.id)
-    ? costs.map(c => (c.id === row.id ? { ...c, ...p } : c))
-    : [...costs, { ...row, id: uid(), ...p }]);
-  const total = costTotals({ costs: costs.filter(c => c.amount > 0), amount: null, currency: 'TRY' });
-  const totalText = (Object.keys(total) as PoCurrency[]).map(c => `${trMoney(total[c]!)} ${CUR[c]}`).join(' + ');
-  return (
-    <div className="rounded-2xl border border-[#E2EAF3] overflow-hidden">
-      {rows.length === 0 && <p className="px-3 py-3 text-xs text-slate-500">Tutar girilmedi.</p>}
-      {rows.map(c => (
-        <div key={c.id} className="grid grid-cols-[1fr_120px_70px] sm:grid-cols-[1fr_150px_76px] gap-1.5 px-2.5 py-1.5 border-b border-[#F1F4F8] last:border-0 items-center">
-          <span className="text-[13px] text-slate-800 truncate">{c.label === 'Ürün bedeli' ? 'Sipariş tutarı' : c.label}</span>
-          {readOnly ? <span className="text-right tabular-nums text-[13px] font-semibold">{trMoney(c.amount)}</span>
-            : <input inputMode="decimal" value={text[c.id] ?? (c.amount ? trMoney(c.amount) : '')} placeholder="0,00"
-                onChange={e => { setText(t => ({ ...t, [c.id]: e.target.value })); set(c, { amount: parseNum(e.target.value) }); }}
-                onBlur={() => setText(t => { const n = { ...t }; delete n[c.id]; return n; })}
-                className="h-8 px-2 rounded-lg border border-slate-200 text-[13px] text-right tabular-nums min-w-0" />}
-          {readOnly ? <span className="text-[12px] text-slate-600">{CUR[c.currency]}</span>
-            : <select value={c.currency} onChange={e => set(c, { currency: e.target.value as PoCurrency })} className="h-8 px-1 rounded-lg border border-slate-200 text-[12px] bg-white min-w-0">
-                {(['TRY', 'USD', 'EUR'] as const).map(x => <option key={x} value={x}>{CUR[x]}</option>)}
-              </select>}
-        </div>
-      ))}
-      {totalText && <div className="px-3 py-2 bg-[#F8FAFC] flex justify-between text-[13px]"><span className="font-semibold text-slate-600">Toplam (KDV hariç)</span><b className="tabular-nums text-slate-800">{totalText}</b></div>}
-    </div>
-  );
-};
 
 /* ---------- yeni sipariş ---------- */
 
@@ -1217,9 +1173,9 @@ const VatLine: React.FC<{ t: Partial<Record<PoCurrency, number>> }> = ({ t }) =>
 
 const OrderDetail: React.FC<{
   o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
-  suppliers: PoSupplier[]; onSupplierSaved: (s: PoSupplier) => void; rates: { USD: number; EUR: number };
+  suppliers: PoSupplier[]; rates: { USD: number; EUR: number };
   onSaved: (o: PurchaseOrder) => void; onOpenQuote?: (id: string) => void; onClose: () => void; wide?: boolean; nav?: DetailNav;
-}> = ({ o, orders, onOpenOrder, quotes, people, names, meId, canEdit, canDelete, suppliers, onSupplierSaved, rates, onSaved, onOpenQuote, onClose, wide, nav }) => {
+}> = ({ o, orders, onOpenOrder, quotes, people, names, meId, canEdit, canDelete, suppliers, rates, onSaved, onOpenQuote, onClose, wide, nav }) => {
   const [items, setItems] = useState<PoItem[]>(o.items);
   // Eski kayıtta yalnız "Tutar" varsa ürün bedeli olarak gösterilir
   const initCosts = (): PoCost[] => (o.costs.length ? o.costs : o.amount ? [{ id: 'amount', label: 'Ürün bedeli', amount: o.amount, currency: o.currency }] : []);
@@ -1233,7 +1189,6 @@ const OrderDetail: React.FC<{
   const [issue, setIssue] = useState<ReceiptIssue>(o.receipt?.issue || 'yok');
   const [issueNote, setIssueNote] = useState(o.receipt?.issueNote || '');
   const [follow, setFollow] = useState('');
-  const [editNote, setEditNote] = useState<string | null>(null);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const [more, setMore] = useState(false);
@@ -1241,7 +1196,7 @@ const OrderDetail: React.FC<{
   const [editing, setEditing] = useState(false);
   const [rmReason, setRmReason] = useState('');
   // Başka siparişe geçince açık paneller kapanır (yan panelde bileşen aynı kalır)
-  useEffect(() => { setPanel(null); setEditNote(null); setFollow(''); setErr(''); setRecBy(meId); setWaybill(o.receipt?.waybillNo || ''); setIssue(o.receipt?.issue || 'yok'); setIssueNote(o.receipt?.issueNote || ''); }, [o.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setPanel(null); setFollow(''); setErr(''); setRecBy(meId); setWaybill(o.receipt?.waybillNo || ''); setIssue(o.receipt?.issue || 'yok'); setIssueNote(o.receipt?.issueNote || ''); }, [o.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const today = todayIso();
   const d = daysLeft(o.dueDate, today);
   const open = isOpenPo(o);
@@ -1251,7 +1206,6 @@ const OrderDetail: React.FC<{
   const card = suppliers.find(s => supplierKey(s.name) === supplierKey(o.supplierName));
   // Aynı teklifin başka tedarikçilere verilen siparişleri
   const siblings = o.quoteId ? orders.filter(x => x.quoteId === o.quoteId && x.id !== o.id) : [];
-  const costsChanged = JSON.stringify(costs.filter(c => c.amount > 0)) !== JSON.stringify(initCosts().filter(c => c.amount > 0));
   const me = names.get(meId) || undefined;
 
   const run = async (msg: string, p: Parameters<typeof patchPurchase>[1]) => {
@@ -1600,41 +1554,6 @@ const OrderEdit: React.FC<{ o: PurchaseOrder; quote?: Quote; suppliers: PoSuppli
   );
 };
 
-/** Tedarikçi kartı: telefon, yetkili; ara / WhatsApp / düzenle */
-const SupplierCard: React.FC<{ name: string; card?: PoSupplier; canEdit: boolean; onSaved: (s: PoSupplier) => void }> = ({ name, card, canEdit, onSaved }) => {
-  const [edit, setEdit] = useState<PoSupplier | null>(null);
-  const [busy, setBusy] = useState(false);
-  const ph = waPhone(card?.phone);
-  if (edit) {
-    return (
-      <div className="rounded-2xl border border-[#E2EAF3] p-3 space-y-2">
-        <div className={lbl + ' mb-0'}>Tedarikçi kartı</div>
-        <div className="grid sm:grid-cols-2 gap-2">
-          <input value={edit.name} onChange={e => setEdit({ ...edit, name: e.target.value })} placeholder="Firma adı" className={inp} />
-          <input value={edit.contact || ''} onChange={e => setEdit({ ...edit, contact: e.target.value })} placeholder="Yetkili (ör. Ahmet Bey)" className={inp} />
-          <input value={edit.phone || ''} onChange={e => setEdit({ ...edit, phone: e.target.value })} inputMode="tel" placeholder="Telefon" className={inp} />
-          <input value={edit.email || ''} onChange={e => setEdit({ ...edit, email: e.target.value })} inputMode="email" placeholder="E-posta" className={inp} />
-        </div>
-        <div className="flex gap-2">
-          <button type="button" disabled={busy || !edit.name.trim()} onClick={() => { setBusy(true); savePoSupplier(edit).then(s => { onSaved(s); setEdit(null); }, e => alert((e as Error)?.message || 'Kaydedilemedi')).finally(() => setBusy(false)); }}
-            className="flex-1 h-10 rounded-xl bg-[#3B82C4] text-white text-sm font-semibold disabled:opacity-50">Kaydet</button>
-          <button type="button" onClick={() => setEdit(null)} className="h-10 px-4 rounded-xl border border-slate-200 text-sm font-semibold text-slate-600">Vazgeç</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <div className="rounded-2xl border border-[#E2EAF3] px-3 py-2 flex flex-wrap items-center gap-2">
-      {/* Ad başlıkta yazılı; burada yalnız yetkili ve telefon */}
-      <span className="flex-1 min-w-[140px] text-[13px] text-slate-600 break-words">
-        <span className="text-slate-400">Tedarikçi · </span>{[card?.contact, card?.phone].filter(Boolean).join(' · ') || 'Telefon girilmedi'}
-      </span>
-      {ph && <a href={`tel:+${ph}`} className="h-8 w-8 rounded-lg border border-slate-200 flex items-center justify-center text-sky-700" aria-label="Ara"><Phone className="w-4 h-4" /></a>}
-      {ph && <a href={`https://wa.me/${ph}`} target="_blank" rel="noreferrer" className="h-8 w-8 rounded-lg border border-slate-200 flex items-center justify-center text-[#1eb658]" aria-label="WhatsApp"><MessageCircle className="w-4 h-4" /></a>}
-      {canEdit && <button type="button" onClick={() => setEdit(card || { id: '', name })} className="h-8 w-8 rounded-lg border border-slate-200 flex items-center justify-center text-slate-500" aria-label="Tedarikçi kartını düzenle"><Pencil className="w-4 h-4" /></button>}
-    </div>
-  );
-};
 
 /** Belgeler: sipariş formu, proforma, irsaliye, fatura (gizli kovada; dokununca 1 saatlik bağlantı) */
 const Docs: React.FC<{ o: PurchaseOrder; canEdit: boolean; onSaved: (o: PurchaseOrder) => void; onError: (e: string) => void }> = ({ o, canEdit, onSaved, onError }) => {
@@ -1822,7 +1741,7 @@ export const PoSuppliersPanel: React.FC<{
       {/* Sipariş, kartın üstünde açılır; kapatınca kart yerinde kalır */}
       {order && inPlace && (
         <OrderDetail o={order} orders={orders} onOpenOrder={setOrderId} quotes={quotes!} people={people} names={names} meId={meId!} canEdit={canEdit} canDelete={!!canDelete}
-          suppliers={cards || []} onSupplierSaved={s => setCards(l => [s, ...(l || []).filter(x => x.id !== s.id)].sort((a, b) => a.name.localeCompare(b.name, 'tr')))} rates={rates}
+          suppliers={cards || []} rates={rates}
           onSaved={onSaved!} onOpenQuote={onOpenQuote} onClose={() => setOrderId(null)} />
       )}
     </div>
@@ -2134,7 +2053,7 @@ export const PurchaseOverlay: React.FC<{
   const cur = id === o.id ? o : orders.find(x => x.id === id) || o;
   return (
     <OrderDetail wide o={cur} orders={orders} onOpenOrder={setId} quotes={quotes} people={people} names={names} meId={meId} canEdit={canEdit} canDelete={canDelete}
-      suppliers={suppliers} onSupplierSaved={s => setSuppliers(l => [s, ...l.filter(x => x.id !== s.id)])} rates={rates}
+      suppliers={suppliers} rates={rates}
       onSaved={onSaved} onOpenQuote={onOpenQuote} onClose={onClose} />
   );
 };
