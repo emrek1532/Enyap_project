@@ -13,6 +13,7 @@ import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
 import { QuoteFiles } from './QuoteFiles';
 import { AskItem, ChatSplit, chatBox } from './JobChat';
 import { useJobChat } from '../lib/jobChat';
+import { markQuoteSeen } from '../lib/quoteNews';
 import type { QuoteRequest } from '../lib/requests';
 import { formatQuoteAmount, itemCurrency, CURRENCY_LABEL } from '../lib/money';
 import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
@@ -50,6 +51,8 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 }) => {
   // Açık teklifin güncel hâli (durum/takip değişince pencere de güncellenir)
   const q = quotes.find(x => x.id === quote.id) ?? quote;
+  // Teklif açıldı (ya da açıkken revize edildi): kırmızı işaret söner
+  useEffect(() => { markQuoteSeen(q); }, [q.id, q.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const ownRates = useRates(quotes);
   const rates = ratesIn ?? ownRates;
   const single = useMemo(() => [q], [q.id]); // eslint-disable-line react-hooks/exhaustive-deps

@@ -58,6 +58,7 @@ import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
 import { markRequestSeen, useRequestNews } from './lib/requestNews';
+import { markQuoteSeen, useQuoteNews } from './lib/quoteNews';
 import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, cachedProfile, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
@@ -1006,11 +1007,18 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Bekleyen işler: bana atanan açık talepler, (yöneticiyse) kontrol bekleyen teklifler → menüde ve uygulama simgesinde sayı
   // Talepler rozeti: bana atanan açık talepler + bakılmamış yeni talep / gelen teklif / istenen revize (her talep bir kez)
   const reqNews = useRequestNews(requests, profile.id, profile.isAdmin);
-  const myOpenRequests = requests.filter(r => reqNews.has(r.id) || (r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))).length;
+  // Bakılmamış revize: talebe bağlıysa Talepler'de, değilse Teklifler'de sayılır
+  const quoteNews = useQuoteNews(data.quotes, profile.id, profile.isAdmin);
+  const myOpenRequests = requests.filter(r => reqNews.has(r.id) || (r.status !== 'iptal' && !!r.quoteId && quoteNews.has(r.quoteId)) || (r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))).length;
   // Talebin teklifi teklif penceresinden açıldıysa (ör. bildirimden) talebe de bakılmış sayılır
   const seenByQuote = detailQuote ? requests.find(r => r.quoteId === detailQuote.id) : undefined;
   useEffect(() => { if (seenByQuote) markRequestSeen(seenByQuote, profile.id, profile.isAdmin); }, [seenByQuote, profile.id, profile.isAdmin]);
-  const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending).length : 0;
+  // Düzenleme ya da resmi teklif penceresinden bakıldıysa da söner (detay penceresi kendisi söndürür)
+  const viewedId = editingQuote?.id || printableQuote?.id;
+  const viewed = viewedId ? data.quotes.find(q => q.id === viewedId) : undefined;
+  useEffect(() => { markQuoteSeen(viewed); }, [viewed?.id, viewed?.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const linkedIds = new Set(requests.map(r => r.quoteId));
+  const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending || (quoteNews.has(q.id) && !linkedIds.has(q.id))).length : 0;
   const myOpenTasks = data.notes.filter(n => !n.done && n.assignedTo === profile.id).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
   const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).length : 0;
@@ -1290,6 +1298,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {activeTab === 'quotes' && (
           <QuoteManager
             quotes={liveQuotes}
+            revised={quoteNews}
             requests={requests}
             onOpenRequestOf={canReq ? openRequestOf : undefined}
             currentRole={currentRole}

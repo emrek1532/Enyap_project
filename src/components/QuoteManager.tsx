@@ -52,6 +52,8 @@ const STATUS_RANK: Record<string, number> = { gonderildi: 0, onaylandi: 1, iptal
 
 interface QuoteManagerProps {
   quotes: Quote[];
+  /** Bakılmamış revizesi olan teklifler: kırmızı nokta + üstte "Revize geldi" şeridi */
+  revised?: Set<string>;
   /** Bellekteki talepler: teklife bağlı talebin dosyaları "Ekler"de görünür */
   requests?: QuoteRequest[];
   /** "Talep" rozetine dokununca: teklife bağlı talebi pencerede aç */
@@ -89,6 +91,7 @@ interface QuoteManagerProps {
 
 export const QuoteManager: React.FC<QuoteManagerProps> = ({
   quotes,
+  revised,
   requests,
   onOpenRequestOf,
   currentRole,
@@ -327,6 +330,10 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
       <Inbox className="w-3 h-3" />Talep
     </button>
   );
+  /** Bakılmamış revize: teklif no'nun yanında kırmızı nokta + yazı */
+  const revDot = (q: Quote) => revised?.has(q.id)
+    ? <span className="ml-1.5 align-middle inline-block text-[11px] leading-none px-2 py-1 rounded-full font-bold whitespace-nowrap bg-rose-500 text-white">Revize geldi</span> : null;
+  const revisedList = revised?.size ? quotes.filter(q => revised.has(q.id)).sort((a, b) => (b.revisedAt || '').localeCompare(a.revisedAt || '')) : [];
   const extraBadges = (q: Quote) => {
     const chat = <ChatTag job={{ quoteId: q.id, src: 'teklif' }} />;
     if (!isPendingQuote(q)) return chat;
@@ -384,6 +391,21 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   return (
     <div className="space-y-4">
       {/* Sipariş bekleyen: onaylanmış, henüz siparişe alınmamış teklifler */}
+      {/* Bakılmamış revizeler: eski teklif listede aşağıda kalsa da buradan açılır */}
+      {revisedList.length > 0 && (
+        <div className="mb-3 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3">
+          <div className="flex items-center gap-2 text-sm font-black text-rose-900"><span className="w-2.5 h-2.5 rounded-full bg-rose-500" />Revize geldi · {revisedList.length} teklif</div>
+          <div className="mt-1 max-h-56 overflow-y-auto">
+            {revisedList.map(q => (
+              <button key={q.id} type="button" onClick={() => setSelectedQuote(q)} className="w-full py-1.5 flex items-baseline gap-2 text-left text-sm">
+                <b className="text-[#173F73] tabular-nums whitespace-nowrap">{quoteNo(q)}</b>
+                <span className="flex-1 min-w-0 break-words text-slate-800">{q.customerName}</span>
+                <span className="text-[11px] text-slate-500 whitespace-nowrap">{new Date(q.revisedAt!).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
       {orderCount > 0 && (
         <button type="button" onClick={() => { setStatusFilter(statusFilter === 'siparis' ? 'all' : 'siparis'); setPage(0); }}
           className={`w-full mb-3 flex items-center gap-3 px-4 py-3 rounded-2xl border text-left transition ${statusFilter === 'siparis' ? 'bg-emerald-600 border-emerald-600 text-white' : 'bg-emerald-50 border-emerald-200 text-emerald-900 hover:bg-emerald-100'}`}>
@@ -528,7 +550,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               {/* Sol: no, ad (tek satır, sığmazsa "…"), şehir·tarih; sağ: tutar */}
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}</button>
+                  <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}{revDot(quote)}</button>
                   <button onClick={() => setCustomerView(quote.customerName)} title={quote.customerName} className="block w-full truncate font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5">{quote.customerName}</button>
                   <div className="text-[11px] text-slate-500 truncate">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}{approvedDay(quote) && <span className="text-[#008F79] font-semibold"> · Onay {approvedDay(quote)}</span>}</div>
                 </div>
@@ -581,7 +603,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 <tr key={quote.id} className={`transition-colors duration-150 hover:bg-[#EAF5FC]/70 ${selected.has(quote.id) ? 'bg-[#EAF5FC]' : 'bg-white'}`}>
                   <td className="hidden xl:table-cell py-3 pl-5 pr-1"><input type="checkbox" checked={selected.has(quote.id)} onChange={() => toggleSel(quote.id)} aria-label="Seç" className="w-4 h-4 rounded border-slate-300 accent-brand-500" /></td>
                   <td className="py-3 px-3 max-xl:pl-4 align-middle">
-                    <button onClick={() => setSelectedQuote(quote)} title="Teklifi aç" className="font-black text-[15px] text-[#173F73] hover:text-[#006DBB] whitespace-nowrap tabular-nums leading-tight transition-colors">{quoteNo(quote)}</button>
+                    <button onClick={() => setSelectedQuote(quote)} title="Teklifi aç" className="font-black text-[15px] text-[#173F73] hover:text-[#006DBB] whitespace-nowrap tabular-nums leading-tight transition-colors">{quoteNo(quote)}{revDot(quote)}</button>
                     <div className="xl:hidden text-[11px] text-slate-500 tabular-nums">{new Date(quote.createdAt).toLocaleDateString('tr-TR')}</div>
                   </td>
                   <td className="py-3 px-3">
