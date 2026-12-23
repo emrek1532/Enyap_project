@@ -359,7 +359,7 @@ export const SimpleHome: React.FC<{
       {(canQuotes || canMoney) && (
         <div className="flex flex-col md:flex-row md:items-center gap-2.5 sm:gap-3">
           <button onClick={() => onOpenTool('search')} className="hidden md:flex md:flex-1 w-full min-w-0 items-center gap-3 h-12 px-4 rounded-2xl bg-white border border-white text-left text-slate-500 shadow-[0_12px_28px_-20px_rgba(15,60,120,0.7)] hover:border-sky-200">
-            <Search className="w-5 h-5 text-brand-600 shrink-0" /><span className="truncate text-[15px]">Ara, tekliflere sor, teklif hazırla ya da sesle kaydet…</span>
+            <Search className="w-5 h-5 text-brand-600 shrink-0" /><span className="truncate text-[15px]">Ara ya da tekliflere sor…</span>
           </button>
           <div className="flex items-center gap-2 md:shrink-0">
             <div className="flex flex-1 md:flex-none items-center h-12 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-20px_rgba(15,60,120,0.7)]">
