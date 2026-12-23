@@ -5,13 +5,13 @@ create or replace function private.job_messages_wipe(p_ids uuid[]) returns integ
 language plpgsql security definer set search_path to '' as $$
 declare ths text[]; paths jsonb; n int;
 begin
-  select array_agg(distinct thread), coalesce(jsonb_agg(file->>'path') filter (where file->>'path' like 'chat/%'), '[]')
+  select array_agg(thread) || array_agg(request_id::text) || array_agg(purchase_id::text), coalesce(jsonb_agg(file->>'path') filter (where file->>'path' like 'chat/%'), '[]')
     into ths, paths from public.job_messages where id = any(p_ids);
   if ths is null then return 0; end if;
-  -- Bildirim kutusu: mesajın kendi bildirimi ya da metnini taşıyan hatırlatma
+  -- Bildirim kutusu: mesajın kendi bildirimi ya da metnini taşıyan hatırlatma (talep sonradan teklife bağlandıysa bildirimde eski anahtar durur)
   update public.notification_log l set title = 'Mesaj silindi', body = '', read_at = coalesce(l.read_at, now())
     from public.job_messages m
-   where m.id = any(p_ids) and l.tag = 'chat-' || m.thread
+   where m.id = any(p_ids) and l.tag in ('chat-' || m.thread, 'chat-' || m.request_id, 'chat-' || m.purchase_id)
      and (l.url like '%&m=' || m.id or (m.deleted_at is null and (l.url not like '%&m=%' or l.title like '⏳%') and position(left(m.body, 80) in l.body) > 0));
   update public.job_messages set body = '-', file = null, item = null, due = null, title = '', author_name = null, to_name = null, reply_to = null,
     deleted_at = coalesce(deleted_at, now()), deleted_by = coalesce(deleted_by, auth.uid()), read_at = coalesce(read_at, now()),
@@ -20,7 +20,7 @@ begin
   get diagnostics n = row_count;
   -- Konuşmada hiç mesaj kalmadıysa bütün bildirimleri
   update public.notification_log l set title = 'Mesaj silindi', body = '', read_at = coalesce(l.read_at, now())
-   where l.tag in (select 'chat-' || t from unnest(ths) t where not exists (select 1 from public.job_messages m where m.thread = t and m.deleted_at is null));
+   where l.tag in (select 'chat-' || t from unnest(ths) t where t is not null and not exists (select 1 from public.job_messages m where t in (m.thread, m.request_id::text, m.purchase_id::text) and m.deleted_at is null));
   -- Dosya ve yedek temizliği arkadan sürer, silmeyi bekletmez (gitmezse haftalık yedek tamamlar)
   begin
     perform net.http_post(
