@@ -52,8 +52,8 @@ import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurc
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useSetting } from './lib/settings';
 import { useLiveList } from './lib/liveList';
-import { JobChatContext, fetchThreadRef, useJobChatStore } from './lib/jobChat';
-import { MessagesPanel } from './components/JobChat';
+import { JobChatContext, useJobChatStore } from './lib/jobChat';
+import { MessagesPanel } from './components/MessagesPanel';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
@@ -719,30 +719,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const overReqLive = overReq ? requests.find(x => x.id === overReq.id) || overReq : null;
   // ---- İş üzerinden soru-cevap: talep, teklif ve sipariş pencerelerindeki konuşma + Mesajlar sayfası ----
   const chat = useJobChatStore(profile.id, tabAllowed('messages'));
-  /** Konuşmayı kendi iş penceresinde açar (talep, yoksa teklif, yoksa sipariş) */
-  const openChat = (j: { thread: string; requestId?: string | null; quoteId?: string | null; purchaseId?: string | null }) => {
-    chat.setFocus(j.thread);
-    const fail = () => { chat.setFocus(null); setShareError('Bu konuşmanın kaydı açılamadı (silinmiş ya da görme izniniz yok).'); };
-    if (j.requestId && canReq) {
-      const r = requests.find(x => x.id === j.requestId);
-      if (r) setOverReq(r);
-      else fetchRequest(j.requestId).then(x => { if (x && !x.deletedAt) { upsertReq(x); setOverReq(x); } else fail(); }).catch(fail);
-    } else if (j.purchaseId && canPo) {
-      if (purchases.some(y => y.id === j.purchaseId)) setNotifPo(j.purchaseId);
-      else fetchPurchase(j.purchaseId).then(y => { if (y && !y.deletedAt) { upsertPo(y); setNotifPo(y.id); } else fail(); }).catch(fail);
-    } else if (j.quoteId) {
-      // Teklif cihazda yoksa eşitlenip gelince açılır
-      if (!data.quotes.some(x => x.id === j.quoteId)) performSync();
-      setOpenQuoteId(j.quoteId);
-    }
-    else fail();
-  };
-  // Bildirimden (/?open-chat=konuşma): mesajları okunup ilgili iş penceresi açılır
+  // Bildirimden (/?open-chat=konuşma): Mesajlar sayfası o konuşma öne gelmiş açılır
   const [openChatId, setOpenChatId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-chat'));
   useEffect(() => {
     if (!openChatId) return;
     if (new URLSearchParams(window.location.search).has('open-chat')) window.history.replaceState(window.history.state, '', '/');
-    fetchThreadRef(openChatId).then(j => { if (j) openChat(j); else setActiveTab('messages'); }, () => setActiveTab('messages'));
+    chat.setFocus(openChatId);
+    chat.load({ quoteId: openChatId, requestId: openChatId, purchaseId: openChatId, src: 'talep' }).catch(() => undefined);
+    setActiveTab('messages');
     setOpenChatId(null);
   }, [openChatId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openDraftFromRequest = (draft: Partial<Quote>, req: QuoteRequest) => {
@@ -1020,7 +1004,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).length : 0;
   // Satın alma: takibi bende olan, termini bugün ya da geçmiş açık siparişler
   const myUrgentPo = purchases.filter(p => isUrgentFor(p, profile.id)).length;
-  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo, messages: chat.waiting };
+  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo, messages: chat.threads.filter(t => t.ask.length || t.unread).length };
   const navSections = MENU_ORDER.filter(tabAllowed).map(id => ({ id, ...SECTION_META[id], title: MENU_TITLE[id] || SECTION_META[id].title, badge: navBadge[id] || 0 }));
   // Bildirim kutusu: gönderilen bildirimlerin kaydı; dokununca bildirimdeki adres uygulama içinde açılır
   const inbox = useInbox(profile.id);
@@ -1028,7 +1012,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const openNotif = (n: HomeNotif) => {
     const p = new URLSearchParams((n.url || '').split('?')[1] || '');
     const ch = p.get('open-chat');
-    if (ch) { setOpenChatId(ch); return; }
+    if (ch) { setNotifOpen(false); setOpenChatId(ch); return; }
     const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note'), po = p.get('open-purchase');
     // Gün sonu raporu (eski bildirimlerde adres yok: başlıktan ve bildirim gününden)
     const dr = p.get('day-report') || (/Bugün ekip/.test(n.title) ? new Date(n.at).toLocaleDateString('sv-SE') : null);
@@ -1343,7 +1327,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           />
         )}
 
-        {activeTab === 'messages' && <MessagesPanel onOpen={t => openChat(t.last)} quoteNoOf={id => { const q = data.quotes.find(x => x.id === id); return q && quoteNo(q); }} />}
+        {activeTab === 'messages' && (
+          <MessagesPanel requests={requests} quotes={data.quotes} customers={data.customers || []} purchases={purchases}
+            meId={profile.id} isAdmin={profile.isAdmin} canEdit={can(profile, 'quotes', 'edit')}
+            onOpenRequest={r => setOverReq(r)} onOpenQuote={showQuote} onOpenPurchase={setNotifPo}
+            onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
+            onRevise={async (r, note) => upsertReq(await patchRequest(r.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note }))}
+            onApprove={async r => { upsertReq(await patchRequest(r.id, { status: 'yuklendi', checkState: 'onaylandi' })); const q = data.quotes.find(x => x.id === r.quoteId); if (q) markReviewed(q); }}
+            onFixQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }} />
+        )}
 
         {/* Tab 4: Notlar */}
         {activeTab === 'notes' && (

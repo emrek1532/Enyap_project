@@ -19,6 +19,10 @@ export interface JobMessage {
   toUser?: string | null; toName?: string | null; createdBy: string; authorName: string;
   createdAt: string; updatedAt: string; readAt?: string | null; doneAt?: string | null;
 }
+/** Müşteri konusu quoteId 'cari:<müşteri id>', işe bağlı olmayan konu 'genel:<uuid>' olarak saklanır */
+export const cariId = (quoteId?: string | null) => (quoteId?.startsWith('cari:') ? quoteId.slice(5) : null);
+export const isGenel = (quoteId?: string | null) => !!quoteId?.startsWith('genel:');
+export const srcLabel = (m: Pick<JobMessage, 'src' | 'quoteId'>) => (cariId(m.quoteId) ? 'Müşteri' : isGenel(m.quoteId) ? 'Genel' : SRC_LABEL[m.src]);
 /** Konuşmanın bağlı olduğu iş: bilinen kimlikler verilir, biri yeter */
 export interface JobRef { requestId?: string | null; quoteId?: string | null; purchaseId?: string | null; src: JobSrc }
 
@@ -39,14 +43,13 @@ const fetchSince = async (iso: string) => (must(await table().select('*').gt('up
 const fetchOne = async (id: string) => { const d = must(await table().select('*').eq('id', id).maybeSingle()); return d ? fromRow(d) : null; };
 /** Bir işin tüm mesajları (kimlikler uuid / teklif id; süzgece yazılmadan önce denetlenir) */
 const fetchJob = async (j: JobRef) => {
-  const safe = (v?: string | null) => (v && /^[\w.-]+$/.test(v) ? v : null);
+  const safe = (v?: string | null) => (v && /^[\w.:-]+$/.test(v) ? v : null);
   const uuid = (v?: string | null) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
   const or = [safe(j.quoteId) && `quote_id.eq.${j.quoteId}`, uuid(j.requestId) && `request_id.eq.${j.requestId}`, uuid(j.purchaseId) && `purchase_id.eq.${j.purchaseId}`].filter(Boolean).join(',');
   return or ? (must(await table().select('*').or(or).order('created_at', { ascending: false }).limit(300)) || []).map(fromRow) : [];
 };
-/** Bildirimdeki konuşma anahtarından bağlı kayıtlar (konuşma sonradan teklife bağlanmış olabilir: eski anahtar da bulunur) */
-export const fetchThreadRef = async (thread: string): Promise<JobMessage | null> =>
-  (await fetchJob({ quoteId: thread, requestId: thread, purchaseId: thread, src: 'talep' }))[0] || null;
+/** Önceki konuşmalar: verilen tarihten eskiler (100'er) */
+const fetchOlder = async (before: string) => (must(await table().select('*').lt('created_at', before).order('created_at', { ascending: false }).limit(100)) || []).map(fromRow);
 const subscribe = (onChange: (id: string) => void) => {
   const ch = supabase.channel('enyap-job-messages')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => onChange(p.new?.id || p.old?.id)).subscribe();
@@ -63,11 +66,13 @@ export interface JobChatValue {
   /** Cevabını benim vermem gereken soru sayısı */
   waiting: number;
   load: (j: JobRef) => Promise<void>;
-  send: (j: JobRef, m: NewMessage) => Promise<void>;
+  /** Daha eski mesajları getirir; kalmadıysa false */
+  loadOlder: () => Promise<boolean>;
+  send: (j: JobRef, m: NewMessage) => Promise<JobMessage>;
   markRead: (thread: string) => void;
   close: (id: string) => Promise<void>;
   refresh: () => void;
-  /** Bildirimden / Mesajlar'dan açılan iş: penceresi "Konuşma" ile açılsın (bir kez kullanılır) */
+  /** Bildirimden gelinen konuşma: Mesajlar'da öne getirilir (bir kez kullanılır) */
   focus: string | null;
   clearFocus: () => void;
 }
@@ -76,9 +81,12 @@ export const useJobChat = () => useContext(JobChatContext);
 
 export interface Thread { key: string; title: string; msgs: JobMessage[]; last: JobMessage; ask: JobMessage[]; wait: JobMessage[]; unread: number }
 
+/** Revize kaydı (veritabanı yazar): cevapla değil, teklif düzeltilince kapanır; soru sayılarına girmez */
+export const isRevise = (m: JobMessage) => m.qkind === 'revize';
+export const openRevise = (l: JobMessage[]) => l.find(m => isRevise(m) && m.isQuestion && !m.doneAt);
 /** Bana sorulan açık sorular (ask) ve benim cevap beklediklerim (wait) */
-export const openAsk = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && m.createdBy !== me && (!m.toUser || m.toUser === me));
-export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && m.createdBy === me);
+export const openAsk = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy !== me && (!m.toUser || m.toUser === me));
+export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy === me);
 /** İşin son termini: kalemsiz "Termin ne?" sorusunun en yeni cevabı */
 export const lastTermin = (l: JobMessage[]) => {
   const q = new Set(l.filter(m => m.qkind === 'termin' && !m.item).map(m => m.id));
@@ -122,12 +130,21 @@ export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & 
   const send = useCallback(async (j: JobRef, m: NewMessage) => {
     const file = m.file ? await uploadFile('chat', m.file) : null;
     const row = must(await table().insert({
-      request_id: j.requestId || null, quote_id: j.quoteId || null, purchase_id: j.purchaseId || null, src: j.src, body: m.body, file,
+      request_id: j.requestId || null, quote_id: (j.quoteId === 'genel:yeni' ? `genel:${crypto.randomUUID()}` : j.quoteId) || null, purchase_id: j.purchaseId || null, src: j.src, body: m.body, file,
       item: m.item || null, is_question: !!m.isQuestion, qkind: m.qkind || null, reply_to: m.replyTo || null, due: m.due || null,
     }).select('*').single());
-    put([fromRow(row)]);
+    const sent = fromRow(row);
+    put([sent]);
     // Cevaplanan soru sunucuda kapanır; canlı bağlantıyı beklemeden ekranda da kapansın
     if (m.replyTo) setMap(old => { const q = old.get(m.replyTo!); return q && !q.doneAt ? new Map(old).set(q.id, { ...q, doneAt: new Date().toISOString() }) : old; });
+    return sent;
+  }, [put]);
+  const oldest = useRef<string | null>(null);
+  const loadOlder = useCallback(async () => {
+    // İlk sayfa 14 günden başlar: açık eski soru tek başına bellekte olabilir, arası atlanmasın
+    const rows = await fetchOlder(oldest.current || new Date(Date.now() - 14 * 86400000).toISOString());
+    if (rows.length) { oldest.current = rows[rows.length - 1].createdAt; put(rows); }
+    return rows.length === 100;
   }, [put]);
   const markRead = useCallback((thread: string) => {
     const at = new Date().toISOString();
@@ -140,5 +157,5 @@ export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & 
   }, []);
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, send, markRead, close, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, send, markRead, close, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, markRead, close, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, markRead, close, refresh, focus, clearFocus]);
 }
