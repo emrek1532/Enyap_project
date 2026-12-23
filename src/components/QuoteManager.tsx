@@ -4,7 +4,7 @@ import { dayOf } from '../lib/dates';
 import { Share2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, Phone, BellRing, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
 import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
-import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays } from '../lib/quoteRules';
+import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays, isReviseAsked } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
 import { SwipeRow } from './SwipeRow';
 import { quoteNo, isPassive, viewStatus } from '../lib/quoteRules';
@@ -77,6 +77,8 @@ interface QuoteManagerProps {
   onEditQuote: (quote: Quote) => void;
   /** Yönetici: "Kontrol bekliyor" teklifini kontrol edildi say */
   onMarkReviewed?: (quote: Quote) => void;
+  onRevise?: (quote: Quote, note: string) => Promise<void>;
+  onResubmit?: (quote: Quote) => Promise<void>;
   /** Sadece görüntüleme yetkisi: onay/düzenle/sil düğmeleri gizlenir */
   readOnly?: boolean;
   /** "Siparişe aldım" (sunucuya yazar; başarıysa true) */
@@ -108,6 +110,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   onPrintQuote,
   onEditQuote,
   onMarkReviewed,
+  onRevise,
+  onResubmit,
   onMarkProcessed,
   readOnly = false,
   statusFilter,
@@ -354,6 +358,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
     const exp = daysToExpiry(q, today);
     return (<>
       {q.reviewPending && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title="Ekip yükledi; kontrol edip müşteriye gönderin">Kontrol bekliyor</span>}
+      {isReviseAsked(q) && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-rose-50 text-rose-700 border-rose-200" title={q.reviseNote || ''}>Revize istendi</span>}
       {q.followUpAt && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 ${q.followUpAt <= today ? 'bg-red-50 text-red-700 border-red-200' : 'bg-[#E6F7F4] text-[#008F79] border-[#00B49A]/30'}`}><BellRing className="w-3 h-3" />{followLabel(q.followUpAt, today)}</span>}
       {exp !== null && isExpiring(q, today) && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap ${exp < 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-[#EEF2F7] text-[#173F73] border-[#173F73]/15'}`}>{expiryLabel(exp)}</span>}
     </>);
@@ -683,6 +688,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           onPrintQuote={onPrintQuote}
           onEditQuote={onEditQuote}
           onMarkReviewed={onMarkReviewed}
+          onRevise={onRevise}
+          onResubmit={onResubmit}
           onMarkProcessed={onMarkProcessed}
           onOpenCustomer={name => { setCustomerView(name); setSelectedQuote(null); }}
         />

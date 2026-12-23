@@ -61,6 +61,7 @@ export const FIELD: Record<string, string> = {
   status: 'Durum', items: 'Kalemler', total_amount: 'Tutar', currency: 'Para birimi', valid_until: 'Geçerlilik', notes: 'Not',
   prepared_by: 'Hazırlayan', amount_usd: 'USD tutar', amount_eur: 'EUR tutar', amount_try: 'TL tutar', payment_term: 'Ödeme',
   lost_reason: 'Neden (bekleme / iptal)', owner_id: 'Sahibi', shared_with: 'Paylaşılan', follow_up_at: 'Arama günü', review_pending: 'Kontrol bekliyor',
+  review_by: 'Kontrole gönderen', revise_note: 'İstenen düzeltme', revise_by: 'Revize isteyen', revise_at: 'Revize isteme zamanı',
   approved_at: 'Onay zamanı', approved_by: 'Onaylayan', processed_at: 'Siparişe alınma', processed_by: 'Siparişe alan',
   discount_note: 'Fazla iskonto sebebi', discount_note_by: 'Fazla iskontoyu kaydeden', discount_note_at: 'Fazla iskonto zamanı',
   created_by: 'Ekleyen', assigned_to: 'Atanan', project_location: 'Proje yeri', request_channel: 'Kanal', tags: 'Etiket',

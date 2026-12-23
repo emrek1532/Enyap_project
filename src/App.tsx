@@ -40,6 +40,8 @@ import {
   subscribeToChanges,
   PendingOp,
   setQuoteReviewed,
+  requestQuoteRevise,
+  resubmitQuote,
 } from './lib/db';
 import { findCustomer } from './lib/customers';
 import { AuthScreen } from './components/AuthScreen';
@@ -47,7 +49,7 @@ import { Header, BandTools } from './components/Header';
 import type { ActiveTab } from './components/Sections';
 import { HERO_IMG, PageHeader, SECTION_META, SECTION_SUB } from './components/Sections';
 import { Sidebar } from './components/Sidebar';
-import { isOrderWaiting, nextRev, quoteNo, supersededMap } from './lib/quoteRules';
+import { isOrderWaiting, nextRev, quoteNo, supersededMap, isReviseAsked } from './lib/quoteRules';
 import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
@@ -901,7 +903,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     const merged = latest && editingQuote && edited.status === editingQuote.status && latest.status !== editingQuote.status
       ? { ...edited, status: latest.status, lostReason: latest.lostReason }
       : edited;
-    const updated = latest ? { ...merged, rev: nextRev(latest, merged) } : merged;
+    const updated: Quote = latest ? { ...merged, rev: nextRev(latest, merged) } : merged;
+    // İstenen revize düzeltildi: yeniden kontrole düşer (sunucu da aynısını yazar)
+    if (latest && !profile.isAdmin && isReviseAsked(latest) && JSON.stringify([latest.items, latest.totalAmount, latest.paymentTerm, latest.customerName, latest.quoteNumber, latest.city, latest.notes || '']) !== JSON.stringify([updated.items, updated.totalAmount, updated.paymentTerm, updated.customerName, updated.quoteNumber, updated.city, updated.notes || ''])) updated.reviewPending = true;
     const activity = logActivity(
       'Teklif Revize Edildi',
       `${updated.customerName} için ${updated.quoteNumber} nolu teklif güncellendi.`,
@@ -969,10 +973,26 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     ]);
   };
 
+  const patchReview = (id: string, p: Partial<Quote>) => mutate(d => ({ ...d, quotes: d.quotes.map(x => (x.id === id ? { ...x, ...p } : x)) }));
+  // Yönetici "Revize iste": talebe bağlı teklif talepten, doğrudan yüklenen teklif kaydedene geri döner
+  const reviseQuote = async (q: Quote, note: string) => {
+    const req = requests.find(r => r.quoteId === q.id && r.status !== 'iptal' && !r.deletedAt) ?? await fetchRequestByQuote(q.id);
+    if (req && req.status !== 'iptal' && !req.deletedAt) {
+      upsertReq(await patchRequest(req.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note }));
+      return;
+    }
+    await requestQuoteRevise(q.id, note);
+    patchReview(q.id, { reviewPending: false, reviewBy: q.reviewBy || q.ownerId || null, reviseNote: note, reviseBy: profile.fullName || session.user.email || null, reviseAt: new Date().toISOString() });
+  };
+  const resubmit = async (q: Quote) => {
+    await resubmitQuote(q.id);
+    patchReview(q.id, { reviewPending: true, reviewBy: profile.id });
+  };
+
   // Yönetici, ekibin yüklediği teklifi kontrol etti (Kontrol ettim / PDF gönderdi / revize etti): "Kontrol bekliyor" kalkar
   const markReviewed = (q: Quote) => {
-    if (!profile.isAdmin || !q.reviewPending) return;
-    mutate(d => ({ ...d, quotes: d.quotes.map(x => (x.id === q.id ? { ...x, reviewPending: false } : x)) }));
+    if (!profile.isAdmin || !(q.reviewPending || q.reviseNote)) return;
+    patchReview(q.id, { reviewPending: false, reviseNote: null, reviseBy: null, reviseAt: null });
     setQuoteReviewed(q.id).catch(err => console.warn('Kontrol işareti kaldırılamadı', err));
   };
 
@@ -1072,7 +1092,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const viewed = viewedId ? data.quotes.find(q => q.id === viewedId) : undefined;
   useEffect(() => { markQuoteSeen(viewed); }, [viewed?.id, viewed?.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const linkedIds = new Set(requests.map(r => r.quoteId));
-  const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending || (quoteNews.has(q.id) && !linkedIds.has(q.id))).length : 0;
+  const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending || (quoteNews.has(q.id) && !linkedIds.has(q.id))).length : liveQuotes.filter(q => q.reviewBy === profile.id && isReviseAsked(q)).length;
   const myOpenTasks = data.notes.filter(n => !n.done && n.assignedTo === profile.id).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
   const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).length : 0;
@@ -1259,7 +1279,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               userName={userName}
               tools={tools}
               onOpenTool={openTool}
-              reviewQuotes={profile.isAdmin ? liveQuotes.filter(q => q.reviewPending) : []}
+              reviewQuotes={liveQuotes.filter(q => (profile.isAdmin ? q.reviewPending : q.reviewBy === profile.id && isReviseAsked(q)))}
               myRequests={requests.filter(r => r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))}
               onOpenRequest={id => setOpenRequestId(id)}
               purchases={canPo ? purchases : undefined}
@@ -1372,6 +1392,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             olderVersions={olderVersions}
             onEditQuote={setEditingQuote}
             onMarkReviewed={markReviewed}
+            onRevise={reviseQuote}
+            onResubmit={resubmit}
             onMarkProcessed={markProcessed}
             readOnly={!can(profile, 'quotes', 'edit')}
             statusFilter={quoteFilter}
@@ -1647,6 +1669,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           onPrintQuote={printQuote}
           onEditQuote={q => { setQuoteRaised(true); setEditingQuote(q); }}
           onMarkReviewed={markReviewed}
+          onRevise={reviseQuote}
+          onResubmit={resubmit}
           onMarkProcessed={markProcessed}
           onOpenCustomer={name => { setDetailQuote(null); setFocusCustomer(name); setActiveTab('customers'); }}
         />
