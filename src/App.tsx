@@ -63,6 +63,7 @@ import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
 import { markRequestSeen, useRequestNews } from './lib/requestNews';
 import { markQuoteSeen, useQuoteNews } from './lib/quoteNews';
+import { useSeenSync } from './lib/seenMarks';
 import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, cachedProfile, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
@@ -1059,6 +1060,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   // Bekleyen işler: bana atanan açık talepler, (yöneticiyse) kontrol bekleyen teklifler → menüde ve uygulama simgesinde sayı
   // Talepler rozeti: bana atanan açık talepler + bakılmamış yeni talep / gelen teklif / istenen revize (her talep bir kez)
+  useSeenSync(profile.id);
   const reqNews = useRequestNews(requests, profile.id, profile.isAdmin);
   // Bakılmamış revize: talebe bağlıysa Talepler'de, değilse Teklifler'de sayılır
   const quoteNews = useQuoteNews(data.quotes, profile.id, profile.isAdmin);

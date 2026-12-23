@@ -4,7 +4,8 @@ import type { HomeNotif } from '../components/HomeLauncher';
 
 /**
  * Uygulama içi bildirim kutusu: gönderilen bildirimlerin kaydı (notification_log, kişi yalnız kendininkini okur).
- * Az istek: açılışta ve uygulama öne gelince en fazla 5 dakikada bir son 30 kayıt; zile dokununca yenilenir.
+ * Az istek: açılışta ve uygulama öne gelince (en fazla dakikada bir) son 30 kayıt; açıkken yeni bildirim ve başka
+ * cihazda okunan canlı bağlantıdan ek sorgusuz gelir; zile dokununca yenilenir.
  */
 const kindOf = (tag: string | null): HomeNotif['kind'] => {
   const t = (tag || '').split('-')[0];
@@ -16,11 +17,13 @@ const kindOf = (tag: string | null): HomeNotif['kind'] => {
   return 'other';
 };
 
+const fromRow = (r: any): HomeNotif => ({ id: String(r.id), at: r.at, title: r.title || 'Bildirim', body: r.body || undefined, url: r.url, read: !!r.read_at, kind: kindOf(r.tag) });
+
 export async function fetchInbox(userId: string): Promise<HomeNotif[]> {
   const { data, error } = await supabase.from('notification_log').select('id, at, title, body, url, tag, read_at')
     .eq('user_id', userId).order('id', { ascending: false }).limit(30);
   if (error) throw error;
-  return (data || []).map(r => ({ id: String(r.id), at: r.at, title: r.title || 'Bildirim', body: r.body || undefined, url: r.url, read: !!r.read_at, kind: kindOf(r.tag) }));
+  return (data || []).map(fromRow);
 }
 
 export async function markInboxRead(ids?: string[]) {
@@ -31,7 +34,7 @@ export function useInbox(userId: string | undefined) {
   const [items, setItems] = useState<HomeNotif[]>([]);
   const last = useRef(0);
   const load = useCallback((force = false) => {
-    if (!userId || (!force && Date.now() - last.current < 5 * 60 * 1000)) return;
+    if (!userId || (!force && Date.now() - last.current < 60 * 1000)) return;
     last.current = Date.now();
     fetchInbox(userId).then(setItems).catch(() => undefined);
   }, [userId]);
@@ -39,8 +42,20 @@ export function useInbox(userId: string | undefined) {
     load(true);
     const vis = () => { if (document.visibilityState === 'visible') load(); };
     document.addEventListener('visibilitychange', vis);
-    return () => document.removeEventListener('visibilitychange', vis);
-  }, [load]);
+    if (!userId) return () => document.removeEventListener('visibilitychange', vis);
+    const ch = supabase.channel('enyap-inbox')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'notification_log', filter: `user_id=eq.${userId}` }, (p: any) => {
+        if (!p.new?.id) return;
+        const n = fromRow(p.new);
+        setItems(l => {
+          const old = l.find(x => x.id === n.id);
+          // Listede olmayan eski kaydın güncellemesi (okundu yazılması) listeye girmez
+          if (!old) return p.eventType === 'INSERT' ? [n, ...l].sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 30) : l;
+          return l.map(x => (x === old ? { ...n, read: n.read || old.read } : x));
+        });
+      }).subscribe();
+    return () => { document.removeEventListener('visibilitychange', vis); supabase.removeChannel(ch); };
+  }, [load, userId]);
   const read = useCallback((id?: string) => {
     setItems(l => {
       const ids = id ? [id] : l.filter(n => !n.read).map(n => n.id);
