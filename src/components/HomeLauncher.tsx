@@ -2,6 +2,8 @@
 // SimpleHome `launcher` verilirse kullanılır; şimdilik yalnız deneme sayfası (/preview3/app.html?launch=1) verir.
 import React, { useState } from 'react';
 import { notifLook } from '../lib/notifLook';
+import { splitPending, type PendingCtx } from '../lib/notifPending';
+import { useJobChat } from '../lib/jobChat';
 import { dragProps, setEditing, useHomeLayout } from '../lib/homeDock';
 import { Minus, ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, Settings2 } from 'lucide-react';
 
@@ -146,30 +148,36 @@ export const notifAgo = (iso: string) => {
   const d = new Date(iso);
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : 'Dün';
 };
-const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void }> = ({ n, onClick }) => {
-  const { icon, text } = notifLook(n.title, n.kind);
+const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void; todo?: boolean }> = ({ n, onClick, todo }) => {
+  const { Icon, color, text } = notifLook(n.title, n.kind);
   return (
     <li>
       <button onClick={onClick} className="w-full flex items-start gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
-        <span className="relative w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-[#F3F6FA]"><span aria-hidden className="text-[22px] leading-none">{icon}</span>{!n.read && <span className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-[#009FE3] ring-2 ring-white" />}</span>
+        <span className="w-8 h-10 flex items-center justify-center shrink-0"><Icon className="w-[25px] h-[25px]" color={color} strokeWidth={2.1} /></span>
         <span className="flex-1 min-w-0">
           <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{text}</span>
           {n.body && <span className="block text-[12px] text-[#5E7491] truncate">{n.body}</span>}
           {n.from && <span className="block text-[11px] text-slate-500">{n.from}</span>}
         </span>
-        <span className="shrink-0 text-[12px] text-[#5E7491] tabular-nums">{notifAgo(n.at)}</span>
+        <span className="shrink-0 flex flex-col items-end gap-1">
+          <span className="flex items-center gap-1.5 text-[12px] text-[#5E7491] tabular-nums">{notifAgo(n.at)}{!n.read && <span aria-label="Okunmamış" className="w-2.5 h-2.5 rounded-full bg-[#009FE3]" />}</span>
+          {todo && <span className="flex items-center text-[13px] font-bold text-[#006DBB]">Aç<ChevronRight className="w-4 h-4" /></span>}
+        </span>
       </button>
     </li>
   );
 };
 
-/** Bildirim kutusu: gönderilen bildirimlerin uygulama içi kopyası (Tümü / Okunmamış, Bugün / Önceki) */
-export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, onRead, onClose, onOpen }) => {
+/** Bildirim kutusu: gönderilen bildirimlerin uygulama içi kopyası (Tümü / Okunmamış). Üstte işi bitmemiş olanlar ("Senden bekleyen"), altta "Bilgi" */
+export const NotificationsModal: React.FC<{ items: HomeNotif[]; ctx?: PendingCtx; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, ctx, onRead, onClose, onOpen }) => {
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const unread = items.filter(n => !n.read).length;
   const list = tab === 'all' ? items : items.filter(n => !n.read);
+  const threads = useJobChat()?.threads;
+  const { todo, info } = splitPending(list, ctx && { ...ctx, threads });
   const today = new Date().toDateString();
-  const groups: [string, HomeNotif[]][] = [['Bugün', list.filter(n => new Date(n.at).toDateString() === today)], ['Önceki', list.filter(n => new Date(n.at).toDateString() !== today)]];
+  const isToday = (n: HomeNotif) => new Date(n.at).toDateString() === today;
+  const groups: [string, HomeNotif[]][] = [[`Senden bekleyen (${todo.length})`, todo], ['Bilgi', info.filter(isToday)], ['Bilgi · Önceki', info.filter(n => !isToday(n))]];
   return (
     <Modal title="Bildirimler" sub={unread ? `${unread} okunmamış` : 'Hepsi okundu'} onClose={onClose}
       right={unread ? <button onClick={() => onRead()} className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[13px] font-bold">Tümünü oku</button> : null}>
@@ -182,7 +190,7 @@ export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: st
       {groups.filter(([, l]) => l.length).map(([g, l]) => (
         <section key={g}>
           <h4 className="px-1 mb-1.5 text-[13px] font-black text-[#173F73]">{g}</h4>
-          <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>{l.map(n => <NotifRow key={n.id} n={n} onClick={() => { if (!n.read) onRead(n.id); onOpen?.(n); }} />)}</ul>
+          <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>{l.map(n => <NotifRow key={n.id} n={n} todo={l === todo} onClick={() => { if (!n.read) onRead(n.id); onOpen?.(n); }} />)}</ul>
         </section>
       ))}
       {!list.length && <p className="py-10 text-center text-sm text-[#5E7491]">{tab === 'unread' ? 'Okunmamış bildirim yok.' : 'Henüz bildirim yok.'}</p>}

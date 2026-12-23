@@ -128,7 +128,11 @@ const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'pos
 // Taslak ana sayfa (&launch=1): Uygulamalar, kart seçimi, bildirim kutusu
 const agoH = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
 const demoNotifs: any[] = [
-  { id: '1', kind: 'request', title: 'Sıla sana talep atadı: Afyon Mekanik', body: '10 adet 2" küresel vana, 2 ad 500 lt genleşme tankı', from: 'Sıla Nur Alçı', at: agoH(0.3), read: false },
+  { id: 'n1', kind: 'request', title: '🔎 Teklif kontrol bekliyor · Sıla', url: '/?open-request=r10', body: 'Gemfa Kazan talebinin teklifi kontrolünüzü bekliyor', at: agoH(0.2), read: true },
+  { id: 'n2', kind: 'request', title: '✏️ Revize yüklendi · Sıla', url: '/?open-request=r10', body: 'Aynı talep: yalnız yenisi üstte', at: agoH(0.25), read: true },
+  { id: 'n3', kind: 'request', title: '🔎 Teklif kontrol bekliyor · Sıla', url: '/?open-request=r9', body: 'Konaklı Es Yapı (bitmiş iş: Bilgi)', at: agoH(0.28), read: false },
+  { id: 'n4', kind: 'task', title: 'Yeni görev · Emre', url: '/?open-note=dn1', body: 'Enorpa çek takibi', at: agoH(1), read: false },
+  { id: '1', kind: 'request', url: '/?open-request=r1', title: 'Yeni müşteri talebi', body: '10 adet 2" küresel vana, 2 ad 500 lt genleşme tankı', from: 'Sıla Nur Alçı', at: agoH(0.3), read: false },
   { id: '2', kind: 'quote', title: 'Teklif onaylandı · işleme al: 69715 Gemfa Kazan', body: '1.842.600,00 TL · onaylayan Emre', from: 'Emre Karakaya', at: agoH(2), read: false },
   { id: '3', kind: 'po', title: 'Malzeme geldi: Hacı Ayvaz → Afyon Mekanik', body: '2/6 kombi teslim alındı', from: 'Satın Alma', at: agoH(4), read: true },
   { id: '4', kind: 'task', title: 'Ali sana görev yazdı: numune gönder', body: 'Kozanlar Jeotermal için vana numunesi', from: 'Ali Yılmaz', at: agoH(5.5), read: true },
@@ -202,7 +206,7 @@ const App = () => {
         { id: 'y', email: 'ali@enyap.com', fullName: 'Ali Yılmaz', isAdmin: false, status: 'active', perms: { quotes: 'edit', materials: 'view', notes: 'edit' }, lastSeen: '2026-11-06T15:20:00Z', createdAt: '2026-03-01T09:00:00Z' },
         { id: 'z', email: 'ayse@enyap.com', fullName: 'Ayşe Demir', isAdmin: false, status: 'pending', perms: {}, lastSeen: null, createdAt: '2026-11-06T10:00:00Z' },
       ] } as any)),
-    nfOpen && h(NotificationsModal, { items: nf, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
+    nfOpen && h(NotificationsModal, { items: nf, ctx: { meId: ME, isAdmin: true, requests: reqs, quotes: liveQ, purchases: pos, notes: demoNotes }, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
     h(BottomNav, { sections: [...secs, notifApp(nf.filter(n => !n.read).length)] as any, primary: ['quotes', 'customers', 'requests', 'messages'], active: p, onOpen: openApp, onHome: () => setP('home') }),
     rd && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: () => setRd(null), customers, quotes, draft: rd }),
     q.get('modal') === 'new' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes }),
