@@ -172,15 +172,15 @@ const SupplierUploader: React.FC<{ onImported?: () => void }> = ({ onImported })
   );
 };
 
-/** Firma logosu; yoksa (ya da yüklenemezse) renkli baş harf */
+/** Firma logosu (çoğu yatay olduğu için geniş kutuda); yoksa (ya da yüklenemezse) renkli baş harf */
 const SupplierLogo: React.FC<{ list: SupplierList; size?: 'md' | 'lg' }> = ({ list, size = 'lg' }) => {
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [list.logo]);
   const box = size === 'lg' ? 'w-12 h-12 rounded-2xl text-lg' : 'w-9 h-9 rounded-xl text-sm';
   if (list.logo && !broken) {
     return (
-      <span className={`${box} bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0`}>
-        <img src={list.logo} alt={list.name} onError={() => setBroken(true)} className="max-w-full max-h-full object-contain p-1" />
+      <span className={`${size === 'lg' ? 'h-12 w-32 rounded-2xl px-2.5 py-1.5' : 'h-9 w-24 rounded-xl px-2 py-1'} max-w-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0`}>
+        <img src={list.logo} alt={list.name} loading="lazy" onError={() => setBroken(true)} className="max-w-full max-h-full object-contain" />
       </span>
     );
   }
