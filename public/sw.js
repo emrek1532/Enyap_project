@@ -171,6 +171,18 @@ self.addEventListener('fetch', (event) => {
   })());
 });
 
+// Önde açık olan sayfaya sorar: bu konuşma şu an ekranda mı? (cevap gelmezse hayır)
+const chatOnScreen = async (thread) => {
+  const wins = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter((w) => w.focused);
+  const ask = (w) => new Promise((ok) => {
+    const ch = new MessageChannel();
+    ch.port1.onmessage = (e) => ok(e.data === true);
+    setTimeout(() => ok(false), 400);
+    w.postMessage({ type: 'chat-open?', thread }, [ch.port2]);
+  });
+  return (await Promise.all(wins.map(ask))).some(Boolean);
+};
+
 // Bildirim (teklif hatırlatma): sunucudan gelir, uygulama kapalıyken de gösterilir
 self.addEventListener('push', (event) => {
   let d = {};
@@ -182,10 +194,18 @@ self.addEventListener('push', (event) => {
   // Sohbette çift tik: mesaj bu telefona ulaştı
   const msg = /[?&]m=([0-9a-f-]{36})/.exec(d.url || '');
   const ack = msg ? fetch('/api/chat/delivered', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: msg[1] }) }).catch(() => undefined) : undefined;
-  event.waitUntil(Promise.all([setBadge, ack, self.registration.showNotification(d.title || 'Enyap', {
-    body: d.body || '', tag: d.tag, data: { url: d.url || '/' },
-    icon: '/icon-192.png', badge: '/icon-192.png', vibrate: [120, 60, 120],
-  })]));
+  // Aynı tag'li ikinci bildirim, renotify olmadan öncekinin yerine sessizce yazılır (ses ve pencere çıkmaz).
+  // Konuşma zaten ekrandaysa sessiz kalır. renotify tag'siz, silent titreşimle birlikte hata verir.
+  const show = (async () => {
+    const thread = new URL(d.url || '/', self.location.origin).searchParams.get('open-chat');
+    const quiet = !!thread && await chatOnScreen(thread).catch(() => false);
+    await self.registration.showNotification(d.title || 'Enyap', {
+      body: d.body || '', tag: d.tag, data: { url: d.url || '/' },
+      icon: '/icon-192.png', badge: '/icon-192.png',
+      ...(quiet ? { silent: true } : { renotify: !!d.tag, vibrate: [120, 60, 120] }),
+    });
+  })();
+  event.waitUntil(Promise.all([setBadge, ack, show]));
 });
 
 self.addEventListener('notificationclick', (event) => {

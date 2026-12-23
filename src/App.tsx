@@ -65,7 +65,7 @@ import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
 import { companyExpenses } from './lib/constants';
 import { UpdateBanner } from './components/UpdateBanner';
-import { releasePushOwner, syncPushOwner } from './lib/push';
+import { answerChatOpen, releasePushOwner, syncPushOwner } from './lib/push';
 
 // Ekranlar ihtiyaç anında yüklenir (ilk açılış hızlı); açıldıktan sonra boşta hepsi önceden indirilir
 const loaders = {
@@ -1075,6 +1075,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting, myUrgentPo, chat.waiting]);
   const userEmail = session.user.email || '';
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
+  useEffect(answerChatOpen, []);
   useEffect(() => { syncPushOwner(userEmail).catch(() => {}); }, [userEmail]);
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
   const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';

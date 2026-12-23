@@ -6,6 +6,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase';
+import { closeChatNotification } from './push';
 import { useLiveList } from './liveList';
 import { uploadFile, type ReqFile } from './requests';
 
@@ -232,6 +233,7 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const markRead = useCallback((thread: string) => {
     const at = new Date().toISOString();
     setMap(old => { const n = new Map(old); old.forEach(m => { if (m.thread === thread && m.toUser === meId && !m.readAt) n.set(m.id, { ...m, readAt: at }); }); return n; });
+    closeChatNotification(thread).catch(() => undefined);
     supabase.rpc('job_thread_read', { p_thread: thread }).then(() => undefined, () => undefined);
   }, [meId]);
   const close = useCallback(async (id: string) => {

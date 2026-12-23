@@ -67,6 +67,26 @@ export async function releasePushOwner(): Promise<void> {
   rememberOwner('', '');
 }
 
+/** Service worker sorar: gelen mesajın konuşması ekranda mı? Ekrandaysa bildirim sessiz kalır.
+ *  Konuşma pencereleri `data-chat` ile işaretli (konu anahtarları; Sohbet kartında "genel:"). */
+export function answerChatOpen(): void {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data?.type !== 'chat-open?') return;
+    const thread = String(e.data.thread);
+    e.ports[0]?.postMessage([...document.querySelectorAll<HTMLElement>('[data-chat]')]
+      .some(el => el.getClientRects().length > 0 && el.dataset.chat!.split('|').some(k => k && thread.startsWith(k))));
+  });
+  navigator.serviceWorker.startMessages();
+}
+
+/** Okunan konuşmanın bildirimi ekrandan kalkar */
+export async function closeChatNotification(thread: string): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  (await reg?.getNotifications({ tag: `chat-${thread}` }))?.forEach(n => n.close());
+}
+
 /** Bu cihazda bildirimi kapat */
 export async function disablePush(): Promise<void> {
   if (!pushSupported()) return;
