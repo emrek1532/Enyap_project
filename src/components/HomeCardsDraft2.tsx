@@ -44,8 +44,6 @@ export const SmartTodoCard: React.FC<Common> = ({ quotes, collections, rates, d,
     }
     for (const c of collections) if (/çek|senet/i.test(c.method || '') && c.dueDate && c.dueDate >= today && c.dueDate <= addDays(2))
       out.push({ w: 70, title: `Çek vadesi: ${c.drawer || c.customerName}`, sub: `${lira(c.amount || 0)} · ${c.bankName || c.method}`, chip: [c.dueDate === today ? 'Bugün' : trDate(c.dueDate), 'teal'], to: 'collections' });
-    for (const q of quotes) if (isPendingQuote(q) && q.followUpAt && q.followUpAt <= today)
-      out.push({ w: 60 + quoteTry(q, rates) / 1e6, title: `Ara: ${q.customerName}`, sub: `${quoteNo(q)} · ${lira(quoteTry(q, rates))} · takip günü`, chip: ['Takip', 'blue'], to: 'quotes' });
     for (const n of d.notes) if (!n.done && n.assignedTo === d.meId && n.remindAt && n.remindAt.slice(0, 10) <= today)
       out.push({ w: 65, title: n.content, sub: 'Görev', chip: ['Görev', n.remindAt.slice(0, 10) < today ? 'red' : 'gray'], to: 'notes' });
     return out.sort((a, b) => b.w - a.w);
@@ -59,11 +57,10 @@ export const SmartTodoCard: React.FC<Common> = ({ quotes, collections, rates, d,
   );
 };
 
-/** B. Bu hafta: 7 günlük şerit; her günde arama, çek vadesi, sipariş termini, görev sayısı */
-export const WeekStripCard: React.FC<Common> = ({ quotes, collections, d }) => {
+/** B. Bu hafta: 7 günlük şerit; her günde çek vadesi, sipariş termini, görev sayısı */
+export const WeekStripCard: React.FC<Common> = ({ collections, d }) => {
   const days = Array.from({ length: 7 }, (_, i) => addDays(i));
   const by = (day: string) => ({
-    ara: quotes.filter(q => isPendingQuote(q) && q.followUpAt === day).length,
     cek: collections.filter(c => /çek|senet/i.test(c.method || '') && c.dueDate === day).reduce((a, c) => a + (c.amount || 0), 0),
     po: d.purchases.filter(p => isOpenPo(p) && p.dueDate === day).length,
     is: d.notes.filter(n => !n.done && n.assignedTo === d.meId && n.remindAt?.slice(0, 10) === day).length,
@@ -80,7 +77,6 @@ export const WeekStripCard: React.FC<Common> = ({ quotes, collections, d }) => {
               <span className={`text-[11px] font-bold ${i === 0 ? 'text-white/80' : 'text-[#5E7491]'}`}>{GN[new Date(day).getDay()]}</span>
               <span className="text-[16px] font-black leading-none">{day.slice(8, 10)}</span>
               <span className="flex flex-col items-center gap-0.5 text-[11px] font-black leading-tight">
-                {x.ara > 0 && <span title="Aranacak teklif">☎ {x.ara}</span>}
                 {x.po > 0 && <span title="Sipariş termini">🚚 {x.po}</span>}
                 {x.is > 0 && <span title="Görev">✓ {x.is}</span>}
                 {x.cek > 0 && <span title="Çek vadesi" className={i === 0 ? '' : 'text-[#008F79]'}>{x.cek >= 1e6 ? `${trNum(x.cek / 1e6, { maximumFractionDigits: 1 })}M` : `${Math.round(x.cek / 1e3)}B`}</span>}
@@ -89,7 +85,7 @@ export const WeekStripCard: React.FC<Common> = ({ quotes, collections, d }) => {
           );
         })}
       </div>
-      <p className="px-5 pb-3 text-[11px] text-[#5E7491]">☎ aranacak teklif · 🚚 sipariş termini · ✓ görev · yeşil: çek/senet vadesi (TL)</p>
+      <p className="px-5 pb-3 text-[11px] text-[#5E7491]">🚚 sipariş termini · ✓ görev · yeşil: çek/senet vadesi (TL)</p>
     </section>
   );
 };
