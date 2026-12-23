@@ -296,7 +296,7 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
   const target = item || quote || reply === 'yeni' ? null : asks.find(m => m.id === reply) || asks[0];
   return (
     <>
-      <div ref={box} role="log" aria-label="Konuşma" className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-3 py-3 flex flex-col gap-2">
+      <div ref={box} role="log" aria-label="Konuşma" data-chat={thread} className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-3 py-3 flex flex-col gap-2">
         {!list.length && (
           <div className="m-auto text-center text-[13px] text-slate-500 px-6">
             <MessageCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />

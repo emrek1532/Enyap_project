@@ -319,7 +319,7 @@ const Room: React.FC<{
   const shown = msgs.slice(-n);
   const icoBtn = 'w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 shrink-0';
   const body = (
-    <section aria-label={title} className={`${wide ? 'flex-1 min-w-0' : 'w-full h-full'} flex flex-col bg-white`}>
+    <section aria-label={title} data-chat={plain ? 'genel:' : [...new Set(msgs.map(m => m.thread))].join('|')} className={`${wide ? 'flex-1 min-w-0' : 'w-full h-full'} flex flex-col bg-white`}>
       <div className={`shrink-0 border-b border-slate-200 ${wide ? '' : 'pt-safe'}`}>
         <div className="flex items-center gap-2 pl-1.5 pr-2 py-2">
           {wide ? <span className="w-1" /> : <button type="button" onClick={onBack} aria-label="Konuşmalara dön" className={`${icoBtn} text-slate-700`}><ArrowLeft className="w-5 h-5" /></button>}

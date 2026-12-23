@@ -601,7 +601,9 @@ async function handlePushSend(req: Request): Promise<Response> {
       method: 'POST',
       headers: {
         authorization: await vapidAuth(sub.endpoint, vapid),
-        'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: 'normal',
+        'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400',
+        // 'normal' ekranı kapalı Android'de (Doze) telefon uyanana dek bekletiliyordu
+        urgency: 'high',
       },
       body,
     });
