@@ -250,11 +250,11 @@ html, body {
   }
 }
 
-/* iPhone/iPad (Safari): açılış animasyonu bitince pencerenin ekran kartı katmanı kaldırılıyor, zemini ve
-   karartma bir kare boş çiziliyordu (yazılar kalıp arkadaki liste görünüyor, "titreme"). Katman pencere
-   açık kaldıkça tutulur. transform değil opacity: transform içteki sabit pencerelerin konumunu bozar.
-   Yalnız iOS (-webkit-touch-callout): bilgisayarda yazı keskinliği değişmesin. */
-@supports (-webkit-touch-callout: none) {
+/* Dokunmatik cihazlar (Xiaomi Pad'de görüldü): açılış animasyonu bitince tarayıcı pencerenin ekran kartı
+   katmanını kaldırıyor, zemin ve karartma bir kare boş çiziliyordu (yazılar kalıp arkadaki liste görünüyor,
+   "titreme"). Katman pencere açık kaldıkça tutulur. transform değil opacity: transform içteki sabit
+   pencerelerin konumunu bozar. Cihaz adına değil dokunmaya bakılır: tablette Chrome kendini masaüstü gösterebilir. */
+@media (any-pointer: coarse) {
   .fixed.inset-0, .fixed.inset-0:not(.flex-col) > * { will-change: opacity; }
 }
 
