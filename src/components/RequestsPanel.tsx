@@ -486,7 +486,7 @@ const RequestDetail: React.FC<{
         )}
       </div>
       {held && (
-        <CheckBox req={req} flow={flow} names={names} canApprove={canApprove} canFix={canEdit && (req.assignedTo === meId || isAdmin)} busy={busy}
+        <CheckBox isAdmin={isAdmin} req={req} flow={flow} names={names} canApprove={canApprove} canFix={canEdit && (req.assignedTo === meId || isAdmin)} busy={busy}
           onOpen={() => onOpenQuote(req.quoteId!)} onFix={onEditQuote ? () => onEditQuote(req.quoteId!) : undefined}
           onApprove={() => run(async () => { onSaved(await patchRequest(req.id, { status: 'yuklendi', checkState: 'onaylandi' })); onApproved?.(req.quoteId!); }, 'Kaydediliyor…')}
           onRevise={note => run(async () => onSaved(await patchRequest(req.id, { checkState: 'revize', checkNote: note })), 'Gönderiliyor…')}
@@ -591,12 +591,14 @@ const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İsk
 
 /** Teklif kontrolü (iç kontrol; müşteri onayı değil): kontrol bekliyor → Kontrol ettim / Revize iste; revize istendi → Teklifi düzelt / Tekrar kontrole gönder */
 const CheckBox: React.FC<{
-  req: QuoteRequest; flow: ReqFlow; names: Map<string, string>; canApprove: boolean; canFix: boolean; busy: string;
+  req: QuoteRequest; flow: ReqFlow; names: Map<string, string>; canApprove: boolean; canFix: boolean; isAdmin: boolean; busy: string;
   onOpen: () => void; onFix?: () => void; onApprove: () => void; onRevise: (note: string) => void; onResubmit: () => void;
-}> = ({ req, flow, names, canApprove, canFix, busy, onOpen, onFix, onApprove, onRevise, onResubmit }) => {
+}> = ({ req, flow, names, canApprove, canFix, isAdmin, busy, onOpen, onFix, onApprove, onRevise, onResubmit }) => {
   const [rev, setRev] = useState(false);
   const q = flow.quote;
   const waiting = req.checkState === 'bekliyor';
+  // Fazla iskontolu teklifi yalnız yönetici kabul eder (sunucu da denetler); talebi giren revize isteyebilir
+  const canAccept = canApprove && (isAdmin || !q?.discountNote);
   const when = (s?: string | null) => (s ? ` · ${new Date(s).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}` : '');
   return (
     <div className={`rounded-2xl border p-3 space-y-2.5 ${waiting ? 'border-indigo-200 bg-indigo-50/60' : 'border-rose-200 bg-rose-50/60'}`}>
@@ -618,11 +620,12 @@ const CheckBox: React.FC<{
         )}
       </div>
       {req.checkNote && <div className={`rounded-xl bg-white border px-3 py-2 text-sm whitespace-pre-wrap ${waiting ? 'border-indigo-200 text-slate-700' : 'border-rose-200 text-rose-900'}`}><b>{waiting ? 'İstenen düzeltme:' : 'Düzeltilecek:'}</b> {req.checkNote}</div>}
+      {q?.discountNote && <div className="rounded-xl border border-rose-200 bg-white px-3 py-2 text-sm text-rose-900 break-words"><b>Fazla iskonto sebebi:</b> {q.discountNote}{q.discountNoteBy ? ` · ${q.discountNoteBy}` : ''}{!canAccept && canApprove && <div className="text-[11px] text-rose-700">Yalnız yönetici kabul edebilir.</div>}</div>}
       <button onClick={onOpen} className="w-full py-2 rounded-xl border border-slate-200 bg-white text-sm font-bold text-slate-700 flex items-center justify-center gap-1.5"><ExternalLink className="w-4 h-4" /> Teklifi incele</button>
       {canApprove && waiting && !rev && (
         <div className="grid grid-cols-2 gap-2">
           <button onClick={() => setRev(true)} disabled={!!busy} className="py-2.5 rounded-xl border border-rose-300 bg-white text-rose-700 font-bold flex items-center justify-center gap-1.5 disabled:opacity-40"><RotateCcw className="w-4 h-4" /> Revize iste</button>
-          <button onClick={onApprove} disabled={!!busy} className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {busy || 'Kontrol ettim'}</button>
+          <button onClick={onApprove} disabled={!!busy || !canAccept} className="py-2.5 rounded-xl bg-emerald-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />} {busy || 'Kontrol ettim'}</button>
         </div>
       )}
       {canApprove && waiting && rev && <ReviseForm busy={busy} onCancel={() => setRev(false)} onSend={onRevise} />}
@@ -635,7 +638,7 @@ const CheckBox: React.FC<{
           <p className="text-[11px] text-slate-500">Teklifi düzeltip kaydedince kendiliğinden yeniden kontrole gider.</p>
         </>
       )}
-      {!waiting && canApprove && <button onClick={onApprove} disabled={!!busy} className="w-full py-2 rounded-xl border border-emerald-300 bg-white text-emerald-700 text-sm font-bold">Düzeltmeden kabul et</button>}
+      {!waiting && canAccept && <button onClick={onApprove} disabled={!!busy} className="w-full py-2 rounded-xl border border-emerald-300 bg-white text-emerald-700 text-sm font-bold">Düzeltmeden kabul et</button>}
     </div>
   );
 };

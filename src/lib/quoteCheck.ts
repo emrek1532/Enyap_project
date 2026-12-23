@@ -1,7 +1,7 @@
 /**
  * Mikro teklif kontrolü: PDF'teki kalemleri fiyat listeleri ve geçmiş tekliflerle karşılaştırır.
  *
- * Seviyeler: "red" kritik (iskonto bu firmaya en son verilenden fazla ya da firmanın o markada geçmişi yokken aynı teklifte markanın
+ * Seviyeler: "red" kritik (iskonto bu firmaya en son verilenden, ilk kez veriliyorsa listeden fazla; ya da geçmiş yokken aynı teklifte markanın
  * çoğundan farklı; kaydederken onay ve sebep istenir), "warn" sarı (diğer fiyat/iskonto uyuşmazlıkları), "info" gri (bilgi: listeye bağlı değil, ilk kez veriliyor).
  *
  * Kurallar (697 teklifin analizinden):
@@ -252,7 +252,7 @@ export function applyBrandRules(rows: CheckRow[], brandRefs: BrandRef[], term: T
         // Liste iskontosu genelde vadeli içindir; peşinde fazlası olağan (yalnız bilgi)
         const text = `${brand}: bu firmaya ilk kez${tw} veriliyor; liste iskontosu ${pct(ld)}, bu teklifte ${pct(now)}${now > ld ? ' (fazla)' : ''}.`;
         if (term === 'cash') add('info', text);
-        else { add('warn', text); if (now > ld) r.expected = ld; }
+        else { add(now > ld ? 'red' : 'warn', text); if (now > ld) r.expected = ld; }
       }
       // Kalem başına tek iskonto uyarısı: "çoğundan farklı" yalnız firmanın bu markada geçmişi yokken bakılır ve liste uyarısının yerine geçer.
       // Liste iskontosunda olan kalem doğrudur, işaretlenmez.
