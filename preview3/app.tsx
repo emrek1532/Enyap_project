@@ -205,6 +205,12 @@ const App = () => {
         { ...admin, createdAt: '2026-01-02T09:00:00Z', lastSeen: '2026-11-07T07:00:00Z' },
         { id: 'y', email: 'ali@enyap.com', fullName: 'Ali Yılmaz', isAdmin: false, status: 'active', perms: { quotes: 'edit', materials: 'view', notes: 'edit' }, lastSeen: '2026-11-06T15:20:00Z', createdAt: '2026-03-01T09:00:00Z' },
         { id: 'z', email: 'ayse@enyap.com', fullName: 'Ayşe Demir', isAdmin: false, status: 'pending', perms: {}, lastSeen: null, createdAt: '2026-11-06T10:00:00Z' },
+      ], initialTab: q.get('admin') || undefined, demoDevices: [
+        { id: 'd1', userId: 'x', label: 'iPhone · Safari', userAgent: '', ip: '31.142.2.32', status: 'pending', createdAt: '2026-12-15T20:02:41Z', lastSeen: '2026-12-15T20:03:43Z', decidedAt: null, loginName: 'Mehmet Kaya' },
+        { id: 'd2', userId: 'y', label: 'Windows · Chrome', userAgent: '', ip: '88.247.102.153', status: 'pending', createdAt: '2026-12-16T06:40:00Z', lastSeen: '2026-12-16T06:40:00Z', decidedAt: null, loginName: 'Ali Yılmaz' },
+        { id: 'd3', userId: 'x', label: 'Emre Android', userAgent: '', ip: '37.155.0.53', status: 'approved', createdAt: '2026-12-15T19:50:18Z', lastSeen: '2026-12-15T20:02:48Z', decidedAt: '2026-12-15T19:50:18Z', loginName: 'Emre Karakaya' },
+        { id: 'd4', userId: 'x', label: 'iPad · Chrome', userAgent: '', ip: '188.119.27.128', status: 'approved', createdAt: '2026-12-12T15:35:09Z', lastSeen: '2026-12-15T12:00:00Z', decidedAt: '2026-12-15T20:10:00Z', loginName: 'Emre Karakaya' },
+        { id: 'd5', userId: 'x', label: 'Linux · Chrome', userAgent: '', ip: '37.155.40.215', status: 'blocked', createdAt: '2026-12-08T14:44:59Z', lastSeen: '2026-12-12T10:18:44Z', decidedAt: '2026-12-15T20:12:00Z', loginName: null },
       ] } as any)),
     nfOpen && h(NotificationsModal, { items: nf, ctx: { meId: ME, isAdmin: true, requests: reqs, quotes: liveQ, purchases: pos, notes: demoNotes }, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
     h(BottomNav, { sections: [...secs, notifApp(nf.filter(n => !n.read).length)] as any, primary: ['quotes', 'customers', 'requests', 'messages'], active: p, onOpen: openApp, onHome: () => setP('home') }),
@@ -254,4 +260,5 @@ const ChatDemo = () => {
       setL(x => [...x, n]); return n; } };
   return h(JobChatContext.Provider, { value }, h(App));
 };
-createRoot(document.getElementById('root')!).render(h(AccessContext.Provider, { value: admin }, h(ChatDemo)));
+const { AuthScreen } = await import('../src/components/AuthScreen');
+createRoot(document.getElementById('root')!).render(q.get('login') ? h(AuthScreen) : h(AccessContext.Provider, { value: admin }, h(ChatDemo)));

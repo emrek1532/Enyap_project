@@ -16,6 +16,8 @@ export interface UserDevice {
   createdAt: string;
   lastSeen: string;
   decidedAt: string | null;
+  /** Girişte yazılan ad soyad */
+  loginName: string | null;
 }
 
 function deviceKey(): string {
@@ -58,29 +60,44 @@ export async function registerDevice(uid: string): Promise<DeviceStatus> {
 
 const fromRow = (r: any): UserDevice => ({
   id: r.id, userId: r.user_id, label: r.label, userAgent: r.user_agent, ip: r.ip, status: r.status,
-  createdAt: r.created_at, lastSeen: r.last_seen, decidedAt: r.decided_at,
+  createdAt: r.created_at, lastSeen: r.last_seen, decidedAt: r.decided_at, loginName: r.login_name ?? null,
 });
 
 /** Yönetim → Cihazlar (sayfa açılınca tek sorgu) */
 export async function fetchDevices(): Promise<UserDevice[]> {
-  const { data, error } = await supabase.from('user_devices').select('*').order('last_seen', { ascending: false }).limit(300);
+  const { data, error } = await supabase.from('user_devices').select('*').is('removed_at', null).order('last_seen', { ascending: false }).limit(300);
   if (error) throw error;
   return (data || []).map(fromRow);
 }
 
-export async function setDeviceStatus(id: string, status: UserDevice['status'], label?: string): Promise<void> {
-  const { error } = await supabase.rpc('set_device_status', { p_id: id, p_status: status, p_label: label ?? null });
+/** Onayla / onayı kaldır (pending) / engelle / sil (removed: listeden çıkar, cihaz yeniden onay ister) */
+export async function setDeviceStatus(id: string, status: UserDevice['status'] | 'removed'): Promise<void> {
+  const { error } = await supabase.rpc('set_device_status', { p_id: id, p_status: status, p_label: null });
+  if (error) throw error;
+}
+
+/** Yalnız cihaz adını değiştir */
+export async function renameDevice(id: string, label: string): Promise<void> {
+  const { error } = await supabase.rpc('set_device_status', { p_id: id, p_status: null, p_label: label });
   if (error) throw error;
 }
 
 /** Onay bekleyen cihaz sayısı (Yönetim açılınca; yalnız sayı) */
 export async function countPendingDevices(): Promise<number> {
-  const { count } = await supabase.from('user_devices').select('id', { count: 'exact', head: true }).eq('status', 'pending');
+  const { count } = await supabase.from('user_devices').select('id', { count: 'exact', head: true }).eq('status', 'pending').is('removed_at', null);
   return count || 0;
 }
 
-/** Girişten hemen önce: bu cihazın anahtarıyla giriş denemesi yazılır (sunucu kancası token verirken bakar) */
-export async function loginGate(email: string): Promise<void> {
+/** Girişten hemen önce: bu cihazın anahtarı ve yazılan ad ile giriş denemesi (sunucu kancası token verirken bakar) */
+export async function loginGate(email: string, name: string): Promise<void> {
   const ua = navigator.userAgent;
-  await supabase.rpc('login_gate', { p_email: email, p_key: deviceKey(), p_label: deviceLabel(ua), p_ua: ua });
+  const { error } = await supabase.rpc('login_request', { p_email: email, p_key: deviceKey(), p_label: deviceLabel(ua), p_ua: ua, p_name: name });
+  // Sunucu güncellenmemişse eski uç
+  if (error) await supabase.rpc('login_gate', { p_email: email, p_key: deviceKey(), p_label: deviceLabel(ua), p_ua: ua });
+}
+
+/** Ad soyad karşılaştırma (büyük/küçük harf, boşluk, Türkçe harf farkı yok sayılır) */
+export function sameName(a: string | null | undefined, b: string | null | undefined): boolean {
+  const n = (x: string) => x.toLocaleLowerCase('tr').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ı/g, 'i').replace(/\s+/g, ' ').trim();
+  return !!a && !!b && n(a) === n(b);
 }
