@@ -9,7 +9,7 @@ import { Printer, Trash2, Pencil, Check, PackageCheck, Loader2, RotateCcw, Send 
 import { Quote, QuoteStatus } from '../types';
 import { trMoney } from '../lib/num';
 import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isOrderWaiting, isReviseAsked } from '../lib/quoteRules';
-import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
+import { RevisionsBox } from './QuoteExtras';
 import { QuoteFiles } from './QuoteFiles';
 import { SavedDiscountAlert } from './QuoteCheckCard';
 import { ReviseForm } from './ReviseForm';
@@ -37,7 +37,6 @@ export interface QuoteDetailProps {
   older?: Quote[];
   onClose: () => void;
   onUpdateQuoteStatus: (id: string, status: QuoteStatus, lostReason?: string) => void;
-  onPatchQuote?: (id: string, patch: Partial<Pick<Quote, 'followUpAt' | 'validUntil' | 'status' | 'lostReason'>>) => void;
   onDeleteQuote: (id: string) => void;
   onPrintQuote: (q: Quote) => void;
   onEditQuote: (q: Quote) => void;
@@ -47,13 +46,13 @@ export interface QuoteDetailProps {
   /** Hazırlayan: değiştirmeden yeniden kontrole gönderir */
   onResubmit?: (q: Quote) => Promise<void>;
   onMarkProcessed?: (q: Quote) => Promise<boolean>;
-  /** Müşteri adına dokununca (müşterinin teklifleri) */
+  /** Müşteri adına dokununca (cari kartı) */
   onOpenCustomer?: (name: string) => void;
 }
 
 export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   quote, quotes, requests, raised = false, readOnly = false, rates: ratesIn, priceChanges, older,
-  onClose, onUpdateQuoteStatus, onPatchQuote, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onRevise, onResubmit, onMarkProcessed, onOpenCustomer,
+  onClose, onUpdateQuoteStatus, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onRevise, onResubmit, onMarkProcessed, onOpenCustomer,
 }) => {
   // Açık teklifin güncel hâli (durum/takip değişince pencere de güncellenir)
   const q = quotes.find(x => x.id === quote.id) ?? quote;
@@ -89,7 +88,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 {formatTl(quoteTry(q, rates))} <span className="font-normal text-sky-200/80">KDV dahil</span>
               </span>
             </div>
-            <button onClick={onOpenCustomer ? () => onOpenCustomer(q.customerName) : undefined} title="Müşterinin tüm teklifleri"
+            <button onClick={onOpenCustomer ? () => onOpenCustomer(q.customerName) : undefined} title="Müşterinin carisi"
               className="text-lg sm:text-[22px] font-black tracking-tight text-white mt-1 text-left hover:underline underline-offset-2">
               {q.customerName}
             </button>
@@ -222,9 +221,6 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 </div>
               );
             })()}
-            {q.status === 'gonderildi' && !cancelOpen && !isPassive(q) && onPatchQuote && (
-              <div className="mt-2"><FollowUpBox quote={q} onChange={d => onPatchQuote(q.id, { followUpAt: d })} /></div>
-            )}
           </div>
 
           {q.status === 'iptal' && !cancelOpen && (
@@ -232,12 +228,6 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
               <span className="flex-1 min-w-0 break-words"><b>İptal nedeni:</b> {q.lostReason || 'girilmemiş'}</span>
               {!readOnly && <button type="button" onClick={() => setCancelOpen(true)} className="shrink-0 font-bold text-brand-700 hover:underline">{q.lostReason ? 'Düzelt' : 'Neden gir'}</button>}
             </div>
-          )}
-
-          {!readOnly && onPatchQuote && (
-            <ValidityBox quote={q} priceChanged={changes?.length || 0}
-              onExtend={day => onPatchQuote(q.id, { validUntil: day })}
-              onRevise={edit} />
           )}
 
           {changes && (
