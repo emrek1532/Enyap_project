@@ -190,6 +190,22 @@ export const TypingOr: React.FC<{ keys: string[]; children?: React.ReactNode }> 
   const who = useTyping(keys);
   return who ? <span className="font-bold text-emerald-700" aria-live="polite">{who} yazıyor<span className="typing-dots" aria-hidden><i>.</i><i>.</i><i>.</i></span></span> : <>{children}</>;
 };
+/** Konuşmanın sonunda, gelecek mesajın yerinde üç noktalı balon (WhatsApp gibi). Sondaysak görünsün diye liste aşağı iner; yukarıda okuyanı oynatmaz */
+export const TypingBubble: React.FC<{ keys: string[] }> = ({ keys }) => {
+  const who = useTyping(keys);
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const b = el.current?.parentElement;
+    if (b && b.scrollHeight - b.scrollTop - b.clientHeight < el.current!.offsetHeight + 90) b.scrollTop = b.scrollHeight;
+  }, [who]);
+  if (!who) return null;
+  return (
+    <div ref={el} role="status" aria-label={`${who} yazıyor`} className="chat-in self-start rounded-2xl rounded-bl-md bg-white border border-slate-100 px-3 py-2 shadow-[0_1px_2px_rgba(15,23,42,0.08)]">
+      <div className="text-[11.5px] font-extrabold text-[#025295]">{who}</div>
+      <div className="typing-bubble flex items-center gap-1 h-5" aria-hidden><i /><i /><i /></div>
+    </div>
+  );
+};
 /** Tarayıcı kutuyu kendi büyütüyorsa her harfte ölçüm yapılmaz (uzun konuşmada yazarken takılıyordu) */
 const GROWS = typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content');
 
@@ -324,9 +340,9 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
           <Bubble key={m.id} m={m} list={list} first={i === 0} answering={target?.id === m.id} onError={setErr} onReply={onReply}
             onAnswer={asks.includes(m) ? () => onReply(m) : undefined} />
         ))}
+        <TypingBubble keys={typingKeys(job)} />
       </div>
       <div className="shrink-0 bg-white border-t border-slate-200 pb-safe">
-        <div className="px-4 text-[12.5px] empty:hidden pt-1.5"><TypingOr keys={typingKeys(job)} /></div>
         <Composer job={job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quote={quote} onQuoteClear={() => setQuote(null)} />
       </div>
     </>
