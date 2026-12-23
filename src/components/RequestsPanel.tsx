@@ -11,7 +11,7 @@ import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { markRequestSeen, useRequestNews } from '../lib/requestNews';
 import { markQuoteSeen, useQuoteNews } from '../lib/quoteNews';
-import { ChatSplit, ChatTag, chatBox } from './JobChat';
+import { ChatSplit, ChatTag } from './JobChat';
 import { useJobChat, type JobRef } from '../lib/jobChat';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
@@ -261,7 +261,7 @@ const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; childr
   return (
   /* Telefonda tam ekran (müşteri kartı gibi): dosyalar yüklendikçe pencere uzayıp yukarı büyümesin */
   <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${chat ? chatBox : ''} sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden`}>
+    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="shrink-0 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="font-black text-lg break-words leading-snug">{title}</h3>

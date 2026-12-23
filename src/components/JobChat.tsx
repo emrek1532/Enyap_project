@@ -1,5 +1,6 @@
 /**
- * İş penceresinin içindeki konuşma: ChatSplit pencereyi ikiye böler (telefonda "Bilgiler / Konuşma" sekmesi, geniş ekranda yan yana).
+ * İş penceresinin içindeki konuşma (ChatSplit): telefonda "Bilgiler / Konuşma" sekmesi; tablet ve bilgisayarda köşede baloncuk,
+ * dokununca küçük mesaj kutusu bilgilerin üstünde açılır (yan panel yok, kullanıcı istemedi).
  * Sağlayıcı (JobChatContext) yoksa yalnız içerik çizilir.
  */
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -50,28 +51,27 @@ export const AskItem: React.FC<{ item: string }> = ({ item }) => {
 };
 
 const WIDE = '(min-width: 1024px)';
-export const useWide = () => {
-  const [w, setW] = useState(() => matchMedia(WIDE).matches);
-  useEffect(() => { const m = matchMedia(WIDE), f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
+export const useWide = (q = WIDE) => {
+  const [w, setW] = useState(() => matchMedia(q).matches);
+  useEffect(() => { const m = matchMedia(q), f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, [q]);
   return w;
 };
 
-/** Pencere kutusuna eklenen boyut sınıfı: geniş ekranda iki sütun sığsın */
-export const chatBox = 'lg:max-w-6xl lg:h-[90vh]';
-
 export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; className?: string }> = ({ job, children, className = '' }) => {
   const chat = useJobChat();
-  const wide = useWide();
+  const big = useWide('(min-width: 640px)');
   const [pane, setPane] = useState<'info' | 'chat'>('info');
   const [item, setItem] = useState('');
   const list = chat?.of(job) || [];
-  useEffect(() => { setItem(''); }, [job.requestId, job.quoteId, job.purchaseId]);
+  useEffect(() => { setItem(''); setPane('info'); }, [job.requestId, job.quoteId, job.purchaseId]);
   const ask = useMemo(() => (i: string) => { setItem(i); setPane('chat'); }, []);
   if (!chat) return <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${className}`}>{children}</div>;
   const asks = openAsk(list, chat.meId), got = openGot(list, chat.meId)[0], first = asks[0] || got || openWait(list, chat.meId)[0], termin = lastTermin(list);
+  // Baloncuktaki sayı: cevap bekleyen sorular, yoksa okunmamış mesajlar
+  const badge = asks.length || list.filter(m => m.toUser === chat.meId && !m.readAt).length;
   return (
     <AskCtx.Provider value={ask}>
-      {!wide && (
+      {!big && (
         <div className="flex border-b border-slate-200 bg-white shrink-0" role="tablist">
           {(['info', 'chat'] as const).map(p => (
             <button key={p} type="button" role="tab" aria-selected={pane === p} onClick={() => setPane(p)}
@@ -82,11 +82,11 @@ export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; class
           ))}
         </div>
       )}
-      <div className="flex-1 min-h-0 flex">
-        {(wide || pane === 'info') && (
+      <div className="relative flex-1 min-h-0 flex sm:min-h-[min(480px,62vh)]">
+        {(big || pane === 'info') && (
           <div className="flex-1 min-w-0 flex flex-col min-h-0">
             <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${className}`}>
-              {!wide && first && (
+              {!big && first && (
                 <button type="button" onClick={() => setPane('chat')} className="w-full text-left flex items-center gap-2 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 px-3 py-2.5 text-[13px]">
                   <MessageCircle className="w-4 h-4 shrink-0" />
                   <span className="flex-1 min-w-0 break-words"><b>{asks.length ? `${first.authorName} sordu` : got ? 'Cevap geldi' : 'Cevap bekliyor'}:</b> {first.item ? `${first.item} · ` : ''}{first.body}</span>
@@ -100,16 +100,32 @@ export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; class
                 </div>
               )}
               {children}
+              {/* Son satır baloncuğun altında kalmasın */}
+              {big && <div className="h-12" aria-hidden />}
             </div>
-            {!wide && (
+            {!big && (
               <div className="shrink-0 border-t border-slate-200 bg-white px-3 pt-2 pb-safe">
                 <button type="button" onClick={() => setPane('chat')} className="mb-2 w-full h-11 rounded-full bg-slate-100 text-slate-600 text-sm px-4 flex items-center gap-2"><MessageCircle className="w-4 h-4" /> Bu iş hakkında sor…</button>
               </div>
             )}
           </div>
         )}
-        {(wide || pane === 'chat') && (
-          <div className={`flex flex-col min-h-0 ${wide ? 'w-[400px] shrink-0 border-l border-slate-200' : 'flex-1 min-w-0 sm:min-h-[62vh]'}`}>
+        {big && pane === 'info' && (
+          <button type="button" onClick={() => setPane('chat')} aria-label="Bu iş hakkında mesaj yaz" title="Mesaj yaz"
+            className="absolute right-4 bottom-4 z-20 w-14 h-14 rounded-full bg-[#006DBB] hover:bg-[#025295] text-white shadow-lg flex items-center justify-center">
+            <MessageCircle className="w-6 h-6" />
+            {badge > 0 && <span className="absolute -top-1 -right-1 min-w-6 h-6 px-1.5 rounded-full bg-rose-600 border-2 border-white text-[11px] font-bold flex items-center justify-center">{badge}</span>}
+          </button>
+        )}
+        {pane === 'chat' && (
+          <div role={big ? 'dialog' : undefined} aria-label={big ? 'Mesaj' : undefined}
+            className={`flex flex-col min-h-0 ${big ? 'absolute right-3 bottom-3 z-20 w-[380px] max-w-[calc(100%-24px)] h-[min(460px,calc(100%-24px))] rounded-2xl border border-slate-200 bg-white shadow-2xl overflow-hidden' : 'flex-1 min-w-0'}`}>
+            {big && (
+              <div className="shrink-0 flex items-center gap-2 bg-[#025295] text-white pl-4 pr-1 h-11">
+                <MessageCircle className="w-4 h-4" /><b className="flex-1 text-sm">Mesaj</b>
+                <button type="button" onClick={() => { setPane('info'); setItem(''); }} aria-label="Mesajı kapat" className="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-white/15"><X className="w-4 h-4" /></button>
+              </div>
+            )}
             <Conversation key={`${job.requestId || ''}${job.quoteId || ''}${job.purchaseId || ''}`} job={job} list={list} item={item} setItem={setItem} />
           </div>
         )}

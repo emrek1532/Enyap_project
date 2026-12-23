@@ -1,4 +1,4 @@
-import { AskItem, ChatSplit, ChatTag, chatBox } from './JobChat';
+import { AskItem, ChatSplit, ChatTag } from './JobChat';
 import type { JobRef } from '../lib/jobChat';
 import React, { createContext, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
@@ -383,7 +383,7 @@ const NavArrows: React.FC<{ nav?: DetailNav; className?: string }> = ({ nav, cla
 
 const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; xl?: boolean; nav?: DetailNav; job?: JobRef }> = ({ title, sub, onClose, children, footer, wide, xl, nav, job }) => createPortal(( /* body'ye: üstte açılan pencereler kesilmesin */
   <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${xl ? 'sm:max-w-[1180px]' : wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${job ? `${chatBox} max-sm:h-[92vh]` : ''} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
+    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${xl ? 'sm:max-w-[1180px]' : wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${job ? 'max-sm:h-[92vh]' : ''} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="px-4 sm:px-6 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0 border-b border-[#EEF2F7]">
         <span className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-50 text-sky-600 items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0 flex-1">
