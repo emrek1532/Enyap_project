@@ -126,6 +126,8 @@ const rowToQuote = (r: Row): Quote => ({
   paymentTerm: r.payment_term ?? undefined,
   followUpAt: r.follow_up_at ?? undefined,
   rev: Number(r.rev ?? 0),
+  revisedAt: r.revised_at ?? null,
+  revisedBy: r.revised_by ?? null,
   reviewPending: !!r.review_pending,
   approvedAt: r.approved_at ?? null,
   approvedBy: r.approved_by ?? null,

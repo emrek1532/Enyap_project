@@ -81,7 +81,7 @@ export const FIELD: Record<string, string> = {
 /** Anlamı kalmamış eski alanlar (Isparta/İstanbul ekip damgası, kaldırılan aciliyet/şifreli): Hareketler'de gösterilmez */
 const TEAM = new Set(['isparta', 'istanbul', 'all']);
 export const isLegacyField = (k: string, o: unknown, n: unknown) =>
-  k === 'urgency' || k === 'is_encrypted' ||
+  k === 'revised_at' || k === 'revised_by' || k === 'urgency' || k === 'is_encrypted' ||
   (['created_by', 'assigned_to', 'author', 'assigned_user'].includes(k) && [o, n].every(v => v == null || v === '' || TEAM.has(String(v))));
 
 const STATUS: Record<string, string> = {

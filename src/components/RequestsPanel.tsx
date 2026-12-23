@@ -10,6 +10,7 @@ import { formatTl, quoteTry, useRates } from '../lib/rates';
 import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { markRequestSeen, useRequestNews } from '../lib/requestNews';
+import { markQuoteSeen, useQuoteNews } from '../lib/quoteNews';
 import { ChatSplit, ChatTag, chatBox } from './JobChat';
 import { useJobChat, type JobRef } from '../lib/jobChat';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
@@ -98,7 +99,14 @@ export const RequestsPanel: React.FC<{
   }, [openId, requests]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Bakılmamış gelişme: satırda ve sekmede kırmızı işaret (talep açılınca söner)
-  const news = useRequestNews(requests, meId, !!isAdmin);
+  const reqNews = useRequestNews(requests, meId, !!isAdmin);
+  const quoteNews = useQuoteNews(quotes, meId, !!isAdmin);
+  const news = useMemo(() => {
+    const m = new Map(reqNews);
+    // Bağlı teklif kendiliğinden revize edildiyse de yanar
+    for (const r of requests) if (r.quoteId && r.status !== 'iptal' && quoteNews.has(r.quoteId)) m.set(r.id, { key: 'rev', label: 'Revize geldi', done: false });
+    return m;
+  }, [reqNews, quoteNews, requests]);
   const isOpen = (r: QuoteRequest) => r.status === 'yeni' || r.status === 'hazirlaniyor';
   const counts = {
     open: requests.filter(isOpen).length,
@@ -427,7 +435,7 @@ const RequestDetail: React.FC<{
   wide?: boolean;
 }> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
   // Talep açıldı (ya da açıkken değişti): kırmızı işaret söner
-  useEffect(() => { markRequestSeen(req, meId, isAdmin); }, [req, meId, isAdmin]);
+  useEffect(() => { markRequestSeen(req, meId, isAdmin); markQuoteSeen(flow.quote); }, [req, meId, isAdmin, flow.quote?.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
