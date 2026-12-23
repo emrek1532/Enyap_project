@@ -25,6 +25,33 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+// OCR (tesseract) dosyaları: eski resim teklif PDF'ini okumak için, yalnız gerektiğinde /ocr/ altından iner
+function ocrAssets(): Plugin {
+  const nm = path.resolve(__dirname, 'node_modules');
+  const files: Record<string, string> = {
+    'worker.min.js': 'tesseract.js/dist/worker.min.js',
+    'tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+    'tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js',
+    'tur.traineddata.gz': '@tesseract.js-data/tur/4.0.0_best_int/tur.traineddata.gz',
+  };
+  return {
+    name: 'ocr-assets',
+    configureServer(server) {
+      server.middlewares.use('/ocr', (req, res, next) => {
+        const f = files[(req.url || '').split('?')[0].slice(1)];
+        if (!f) return next();
+        if (f.endsWith('.js')) res.setHeader('content-type', 'text/javascript');
+        fs.createReadStream(path.join(nm, f)).pipe(res);
+      });
+    },
+    writeBundle(opts) {
+      const out = path.join(opts.dir || path.resolve(__dirname, 'dist'), 'ocr');
+      fs.mkdirSync(out, {recursive: true});
+      for (const [name, f] of Object.entries(files)) fs.copyFileSync(path.join(nm, f), path.join(out, name));
+    },
+  };
+}
+
 // Yayındaki sürüm: uygulama /version.json'u okuyup yeni sürüm var mı bakar
 function versionFile(version: string): Plugin {
   return {
@@ -50,7 +77,7 @@ export default defineConfig(() => {
       // Uygulama sürümü (sağ üstte): her güncellemede package.json'daki "version" artırılır
       __APP_VERSION__: JSON.stringify(version),
     },
-    plugins: [react(), tailwindcss(), pdfjsAssets(), versionFile(version)],
+    plugins: [react(), tailwindcss(), pdfjsAssets(), ocrAssets(), versionFile(version)],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

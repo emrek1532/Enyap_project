@@ -12,7 +12,7 @@ export type { PdfQuote } from './pdfParse';
 export { parseQuoteLines, titleTr, trNum } from './pdfParse';
 
 /** PDF belgesini açar (işi bitince destroy edilmeli) */
-async function openPdf(data: ArrayBuffer) {
+export async function openPdf(data: ArrayBuffer) {
   const pdfjs = await import('pdfjs-dist');
   if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
     pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
