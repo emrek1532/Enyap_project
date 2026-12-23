@@ -103,7 +103,11 @@ export async function applyUpdate() {
   const reg = await registration();
   if (!reg?.active) { window.location.reload(); return; }
   const r = await download(reg, 45000);
-  if (r === 'ready') { if (!await activate(reg, 10000)) window.location.reload(); return; }
+  if (r === 'ready') {
+    // Eski service worker yerini bırakmazsa da yenilenir: yeni sürümün sayfası hazırdır (sw.js takeOver)
+    if (!await activate(reg, 4000)) window.location.reload();
+    return;
+  }
   if (r === 'none') { window.location.reload(); return; }
   if (r === 'failed' && ++failed >= 2) { await hardReload(); return; }
   set({ busy: false, latest: null, message: r === 'slow'
