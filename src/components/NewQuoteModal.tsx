@@ -535,7 +535,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   }, [initialPdf]);
 
   // Genel toplamlar (Mikro'daki gibi: ara toplam, iskonto, KDV, genel toplam — para birimi başına)
-  const summary = (['TRY', 'USD', 'EUR'] as Currency[]).map(c => {
+  const summary = (['USD', 'EUR', 'TRY'] as Currency[]).map(c => {
     const rows = items.filter(it => (it.currency || 'TRY') === c);
     const gross = r2(rows.reduce((a, it) => a + r2((it.quantity || 0) * (it.unitPrice || 0)), 0));
     const net = r2(rows.reduce((a, it) => a + lineNet(it), 0));
