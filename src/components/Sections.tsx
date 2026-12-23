@@ -23,7 +23,7 @@ export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; i
 };
 /** Bölüm başlıklarının altındaki kısa açıklama */
 export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
-  messages: 'Talep, teklif ve siparişler üzerinden sorulan sorular ve cevaplar.',
+  messages: 'Konu seçin, sorun, revize isteyin; bütün konuşmalar tek sayfada.',
   quotes: 'Tüm tekliflerinizi buradan görüntüleyin ve yönetin.',
   requests: 'Müşteri talepleri: girin, atayın, teklife dönüştürün.',
   purchases: 'Tedarikçiye verilen siparişler, terminler ve teslim alma.',

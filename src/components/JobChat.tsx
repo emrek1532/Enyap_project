@@ -3,11 +3,10 @@
  * Sağlayıcı (JobChatContext) yoksa yalnız içerik çizilir.
  */
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCheck, Clock, FileSpreadsheet, Loader2, MessageCircle, Paperclip, Send, X } from 'lucide-react';
-import { JobMessage, JobRef, SRC_LABEL, Thread, lastTermin, openAsk, openWait, useJobChat } from '../lib/jobChat';
+import { Check, CheckCheck, Clock, FileSpreadsheet, Loader2, MessageCircle, Paperclip, RotateCcw, Send, X } from 'lucide-react';
+import { JobMessage, JobRef, cariId, isGenel, isRevise, lastTermin, openAsk, openWait, srcLabel, useJobChat } from '../lib/jobChat';
 import { fileUrl } from '../lib/requests';
 import { localDay } from '../lib/dates';
-import { listCard } from './ListUI';
 
 /** Hazır sorular ve tek dokunuşluk cevapları */
 const ASK: Record<string, { q: string; a: string[] }> = {
@@ -21,9 +20,9 @@ const ASK: Record<string, { q: string; a: string[] }> = {
 const DAYS: Record<string, number> = { '2-3 gün': 3, '1 hafta': 7, '2 hafta': 14, '1 ay': 30 };
 const dueOf = (a: string) => { if (!(a in DAYS)) return undefined; const d = new Date(); d.setDate(d.getDate() + DAYS[a]); return localDay(d); };
 const trDay = (iso: string) => iso.split('-').reverse().join('.');
-const at = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
+export const at = (iso: string) => { const d = new Date(iso); return d.toDateString() === new Date().toDateString() ? d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : d.toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }); };
 
-const pill = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap';
+export const pill = 'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold whitespace-nowrap';
 
 /** Listelerde küçük rozet: cevap ver / cevap bekliyor / mesaj sayısı */
 export const ChatTag: React.FC<{ job: JobRef }> = ({ job }) => {
@@ -64,13 +63,7 @@ export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; class
   const [pane, setPane] = useState<'info' | 'chat'>('info');
   const [item, setItem] = useState('');
   const list = chat?.of(job) || [];
-  const key = list[0]?.thread;
   useEffect(() => { setItem(''); }, [job.requestId, job.quoteId, job.purchaseId]);
-  // Bildirimden ya da Mesajlar'dan gelindiyse doğrudan konuşma
-  const focus = chat?.focus, clearFocus = chat?.clearFocus;
-  useEffect(() => {
-    if (focus && [key, job.quoteId, job.requestId, job.purchaseId].includes(focus)) { setPane('chat'); clearFocus?.(); }
-  }, [focus, key, job.quoteId, job.requestId, job.purchaseId, clearFocus]);
   const ask = useMemo(() => (i: string) => { setItem(i); setPane('chat'); }, []);
   if (!chat) return <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain ${className}`}>{children}</div>;
   const asks = openAsk(list, chat.meId), first = asks[0] || openWait(list, chat.meId)[0], termin = lastTermin(list);
@@ -136,16 +129,117 @@ const FileLink: React.FC<{ f: NonNullable<JobMessage['file']> }> = ({ f }) => {
   );
 };
 
-const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void }> = ({ job, list, item, setItem }) => {
+/** Tek mesaj balonu (iş pencereleri ve Mesajlar sayfası) */
+export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: boolean; first?: boolean; answering?: boolean; onAnswer?: () => void; onError: (s: string) => void }> = ({ m, list, showSeen, first, answering, onAnswer, onError }) => {
   const chat = useJobChat()!;
-  const { meId, load, markRead } = chat;
+  const me = m.createdBy === chat.meId, q = m.replyTo ? list.find(x => x.id === m.replyTo) : undefined, open = m.isQuestion && !m.doneAt, rev = isRevise(m);
+  return (
+    <div className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${first ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white border border-slate-100 rounded-bl-md'}`}>
+      {!me && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
+      {rev && <div className="text-[12px] font-extrabold text-rose-700 flex items-center gap-1"><RotateCcw className="w-3 h-3" />{m.isQuestion ? 'Revize istendi' : 'Revize'}</div>}
+      {m.item && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">Kalem: {m.item}</div>}
+      {q && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">Cevap: {q.item ? `${q.item} · ` : ''}{q.body}</div>}
+      {!(m.file && m.body === m.file.name) && <div className="whitespace-pre-wrap text-slate-900">{m.body}{m.due && <span className="text-slate-600"> · {trDay(m.due)}</span>}</div>}
+      {m.file && <FileLink f={m.file} />}
+      {m.isQuestion && (
+        <div className="mt-1.5 flex items-center gap-2 flex-wrap">
+          {open ? <span className={`${pill} bg-amber-100 text-amber-800`}><Clock className="w-3 h-3" />{rev ? 'Düzeltme bekliyor' : 'Cevap bekliyor'}</span>
+            : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />{rev ? 'Tamamlandı' : list.some(x => x.replyTo === m.id) ? 'Cevaplandı' : 'Kapandı'}</span>}
+          {open && me && !rev && <button type="button" onClick={e => { e.stopPropagation(); chat.close(m.id).catch(() => onError('Kapatılamadı, tekrar deneyin.')); }} className="text-[12.5px] font-bold text-[#025295] py-1">Gerek kalmadı</button>}
+          {open && onAnswer && !answering && <button type="button" onClick={e => { e.stopPropagation(); onAnswer(); }} className="text-[12.5px] font-bold text-[#025295] py-1">Cevapla</button>}
+        </div>
+      )}
+      <div className="text-[11px] text-slate-500 text-right mt-0.5">{srcLabel(m)} · {at(m.createdAt)}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}</div>
+    </div>
+  );
+};
+
+const LATER = 'Bakıp döneceğim';
+const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İskonto', 'Vade / ödeme', 'Adet / birim'];
+
+/** Yazma kutusu: hazır sorular / tek dokunuşluk cevaplar, dosya, (Mesajlar'da) revize */
+export const Composer: React.FC<{
+  job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void; reply: string; setReply: (s: string) => void;
+  /** Hazır sorular gösterilsin (konu seçili) */
+  quick?: boolean; placeholder?: string; err: string; setErr: (s: string) => void; onSent?: (m: JobMessage) => void;
+  /** Revize iste: talebi revizeye çevirir (yoksa düğme çıkmaz) */
+  revise?: { hint: string; run: (note: string) => Promise<void> };
+}> = ({ job, list, item, setItem, reply, setReply, quick = true, placeholder, err, setErr, onSent, revise }) => {
+  const chat = useJobChat()!;
   const [text, setText] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [rev, setRev] = useState(false);
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const asks = openAsk(list, chat.meId);
+  const target = item || rev || reply === 'yeni' ? null : asks.find(m => m.id === reply) || asks[0] || null;
+  const topic = !!cariId(job.quoteId) || isGenel(job.quoteId);
+  const kinds = topic ? [] : item ? ['termin', 'stok', 'muadil', 'fiyat'] : job.src === 'siparis' ? ['yol', 'termin'] : job.quoteId ? ['termin', 'stok', 'fiyat'] : ['ne_zaman', 'termin', 'stok'];
+  useEffect(() => { setRev(false); }, [job.quoteId, job.requestId, job.purchaseId]);
+
+  const done = (sent: string) => {
+    setText(t => (t === sent ? '' : t)); setItem(''); setReply(''); setRev(false);
+    if (ta.current) ta.current.style.height = '';
+  };
+  const go = async (body: string, extra: { qkind?: string; due?: string; file?: File } = {}) => {
+    const b = body.trim();
+    if (busy || (!b && !extra.file)) return;
+    setBusy(true); setErr('');
+    try {
+      if (rev && revise && !extra.file) { await revise.run(b); done(body); return; }
+      // "Bakıp döneceğim" soruyu kapatmaz: cevap gelene kadar açık kalır
+      const answer = target && b !== LATER ? target.id : undefined;
+      const m = await chat.send(job, { body: b || extra.file!.name, item: target ? undefined : item || undefined, replyTo: answer, isQuestion: !target && (!!extra.qkind || b.includes('?')), ...extra });
+      done(body); onSent?.(m);
+    } catch (e) { setErr(`Gönderilemedi: ${(e as Error)?.message || 'tekrar deneyin'}`); } finally { setBusy(false); }
+  };
+  const chip = 'shrink-0 h-9 px-3.5 rounded-full text-[13px] font-bold disabled:opacity-50';
+  const quickBtn = (k: string) => <button key={k} type="button" disabled={busy} onClick={() => go(ASK[k].q, { qkind: k })} className={`${chip} bg-[#EAF5FC] text-[#025295]`}>{ASK[k].q}</button>;
+
+  return (
+    <>
+      {err && <div className="mx-3 mt-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+      {(target || item || rev) && (
+        <div className="px-3 pt-2 flex items-center gap-2 text-[12.5px]">
+          <span className={`flex-1 min-w-0 break-words rounded-lg px-2.5 py-1.5 ${rev ? 'bg-rose-50 text-rose-800' : 'bg-slate-100'}`}>{rev ? <><b>Revize iste:</b> {revise?.hint}</> : <><b>{target ? 'Cevap' : 'Kalem'}:</b> {target ? `${target.item ? `${target.item} · ` : ''}${target.body}` : item}</>}</span>
+          {target ? <button type="button" onClick={() => setReply('yeni')} className="font-bold text-[#025295] shrink-0 h-8">Yeni soru</button>
+            : <button type="button" onClick={() => { setItem(''); setRev(false); }} aria-label="Vazgeç" className="w-8 h-8 flex items-center justify-center text-slate-500 shrink-0"><X className="w-4 h-4" /></button>}
+        </div>
+      )}
+      {!target && !item && !rev && reply === 'yeni' && asks.length > 0 && <div className="px-3 pt-2 text-[12.5px]"><button type="button" onClick={() => setReply('')} className="font-bold text-[#025295]">Bekleyen soruyu cevapla</button></div>}
+      {quick && (target || rev || kinds.length > 0) && (
+        <div className="flex gap-1.5 overflow-x-auto no-scrollbar px-3 pt-2">
+          {rev ? REVISE_CHIPS.map(c => (
+            <button key={c} type="button" onClick={() => { setText(t => (t.includes(c) ? t : `${t.trim()}${t.trim() ? ', ' : ''}${c}`)); ta.current?.focus(); }} className={`${chip} bg-rose-50 text-rose-700`}>{c}</button>
+          )) : target ? [...(ASK[target.qkind || '']?.a || ['Evet', 'Hayır']), LATER].map(a => (
+            <button key={a} type="button" disabled={busy} onClick={() => go(a, { due: target.qkind === 'termin' ? dueOf(a) : undefined })} className={`${chip} bg-[#E0F5F0] text-[#065f50]`}>{a}</button>
+          )) : <>
+            {kinds.slice(0, 1).map(quickBtn)}
+            {revise && !item && <button type="button" onClick={() => { setRev(true); ta.current?.focus(); }} className={`${chip} bg-rose-50 text-rose-700 inline-flex items-center gap-1`}><RotateCcw className="w-3.5 h-3.5" />Revize iste</button>}
+            {kinds.slice(1).map(quickBtn)}
+          </>}
+        </div>
+      )}
+      <form onSubmit={e => { e.preventDefault(); go(text); }} className="flex items-end gap-1 px-2 py-2">
+        <label className="w-11 h-11 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0" aria-label="Dosya ya da fotoğraf ekle">
+          <Paperclip className="w-5 h-5" />
+          <input type="file" className="hidden" accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) go(text, { file: f }); }} />
+        </label>
+        <textarea ref={ta} value={text} rows={1} aria-label="Mesaj" placeholder={rev ? 'Ne düzeltilsin?' : target ? 'Cevabınızı yazın' : placeholder || 'Sorunuzu yazın'}
+          onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(110, e.target.scrollHeight + 2)}px`; }}
+          onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); go(text); } }}
+          className="flex-1 min-w-0 resize-none rounded-3xl border border-slate-300 px-4 py-2.5 text-[16px] sm:text-[14px] leading-snug focus:outline-none focus:border-[#006DBB]" />
+        <button type="submit" disabled={busy || !text.trim()} aria-label="Gönder" className="w-11 h-11 rounded-full bg-[#006DBB] text-white flex items-center justify-center shrink-0 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}</button>
+      </form>
+    </>
+  );
+};
+
+const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void }> = ({ job, list, item, setItem }) => {
+  const { meId, load, markRead } = useJobChat()!;
   // Cevaplanacak soru: '' = ilk açık soru, 'yeni' = yeni soru/mesaj
   const [reply, setReply] = useState('');
-  const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const box = useRef<HTMLDivElement>(null);
-  const ta = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { load(job).catch(() => setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.')); }, [job.requestId, job.quoteId, job.purchaseId]); // eslint-disable-line react-hooks/exhaustive-deps
   const thread = list[0]?.thread, unread = list.filter(m => m.toUser === meId && !m.readAt).length;
   useEffect(() => {
@@ -155,125 +249,25 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
     return () => document.removeEventListener('visibilitychange', f);
   }, [thread, unread, markRead]);
   useEffect(() => { const b = box.current; if (b) b.scrollTop = b.scrollHeight; }, [list.length]);
-
-  const asks = openAsk(list, meId);
-  const target = item || reply === 'yeni' ? null : asks.find(m => m.id === reply) || asks[0] || null;
-  const kinds = item ? ['termin', 'stok', 'muadil', 'fiyat'] : job.src === 'siparis' ? ['yol', 'termin'] : job.quoteId ? ['termin', 'stok', 'fiyat'] : ['ne_zaman', 'termin', 'stok'];
-  const byId = new Map(list.map(m => [m.id, m]));
-  const lastMine = [...list].reverse().find(m => m.createdBy === meId);
-
-  const go = async (body: string, extra: { qkind?: string; due?: string; file?: File } = {}) => {
-    const b = body.trim();
-    if (busy || (!b && !extra.file)) return;
-    setBusy(true); setErr('');
-    try {
-      await chat.send(job, { body: b || extra.file!.name, item: target ? undefined : item || undefined, replyTo: target?.id, isQuestion: !target && (!!extra.qkind || b.includes('?')), ...extra });
-      setText(t => (t === body ? '' : t)); setItem(''); setReply('');
-      if (ta.current) ta.current.style.height = '';
-    } catch (e) { setErr(`Gönderilemedi: ${(e as Error)?.message || 'tekrar deneyin'}`); } finally { setBusy(false); }
-  };
-
+  const asks = openAsk(list, meId), lastMine = [...list].reverse().find(m => m.createdBy === meId);
+  const target = item || reply === 'yeni' ? null : asks.find(m => m.id === reply) || asks[0];
   return (
     <>
       <div ref={box} role="log" aria-label="Konuşma" className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-3 py-3 flex flex-col gap-2">
         {!list.length && (
           <div className="m-auto text-center text-[13px] text-slate-500 px-6">
             <MessageCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
-            Bu işte henüz soru yok. Aşağıdan sorun; ilgili kişiye bildirim gider.
+            Bu işte henüz soru yok. Aşağıdan sorun; ilgili kişiye bildirim gider, Mesajlar sayfasında da görünür.
           </div>
         )}
-        {list.map((m, i) => {
-          const me = m.createdBy === meId, q = m.replyTo ? byId.get(m.replyTo) : undefined, open = m.isQuestion && !m.doneAt;
-          return (
-            <div key={m.id} className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${i === 0 ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white rounded-bl-md'}`}>
-              {!me && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
-              {m.item && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">Kalem: {m.item}</div>}
-              {q && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">Cevap: {q.item ? `${q.item} · ` : ''}{q.body}</div>}
-              {!(m.file && m.body === m.file.name) && <div className="whitespace-pre-wrap text-slate-900">{m.body}{m.due && <span className="text-slate-600"> · {trDay(m.due)}</span>}</div>}
-              {m.file && <FileLink f={m.file} />}
-              {m.isQuestion && (
-                <div className="mt-1.5 flex items-center gap-2 flex-wrap">
-                  {open ? <span className={`${pill} bg-amber-100 text-amber-800`}><Clock className="w-3 h-3" />Cevap bekliyor</span> : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />{list.some(x => x.replyTo === m.id) ? 'Cevaplandı' : 'Kapandı'}</span>}
-                  {open && me && <button type="button" onClick={() => chat.close(m.id).catch(() => setErr('Kapatılamadı, tekrar deneyin.'))} className="text-[12.5px] font-bold text-[#025295] py-1">Gerek kalmadı</button>}
-                  {open && asks.includes(m) && target?.id !== m.id && <button type="button" onClick={() => { setItem(''); setReply(m.id); ta.current?.focus(); }} className="text-[12.5px] font-bold text-[#025295] py-1">Cevapla</button>}
-                </div>
-              )}
-              <div className="text-[11px] text-slate-500 text-right mt-0.5">{SRC_LABEL[m.src]} · {at(m.createdAt)}{m === lastMine && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}</div>
-            </div>
-          );
-        })}
+        {list.map((m, i) => (
+          <Bubble key={m.id} m={m} list={list} first={i === 0} showSeen={m === lastMine} answering={target?.id === m.id} onError={setErr}
+            onAnswer={asks.includes(m) ? () => { setItem(''); setReply(m.id); } : undefined} />
+        ))}
       </div>
       <div className="shrink-0 bg-white border-t border-slate-200 pb-safe">
-        {err && <div className="mx-3 mt-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-        {(target || item) && (
-          <div className="px-3 pt-2 flex items-center gap-2 text-[12.5px]">
-            <span className="flex-1 min-w-0 break-words rounded-lg bg-slate-100 px-2.5 py-1.5"><b>{target ? 'Cevap' : 'Kalem'}:</b> {target ? `${target.item ? `${target.item} · ` : ''}${target.body}` : item}</span>
-            {target ? <button type="button" onClick={() => setReply('yeni')} className="font-bold text-[#025295] shrink-0 h-8">Yeni soru</button>
-              : <button type="button" onClick={() => setItem('')} aria-label="Kalemi kaldır" className="w-8 h-8 flex items-center justify-center text-slate-500 shrink-0"><X className="w-4 h-4" /></button>}
-          </div>
-        )}
-        {!target && !item && reply === 'yeni' && asks.length > 0 && <div className="px-3 pt-2 text-[12.5px]"><button type="button" onClick={() => setReply('')} className="font-bold text-[#025295]">Bekleyen soruyu cevapla</button></div>}
-        <div className="flex gap-1.5 overflow-x-auto no-scrollbar px-3 pt-2">
-          {target ? (ASK[target.qkind || '']?.a || ['Evet', 'Hayır', 'Bakıp döneceğim']).map(a => (
-            <button key={a} type="button" disabled={busy} onClick={() => go(a, { due: target.qkind === 'termin' ? dueOf(a) : undefined })} className="shrink-0 h-9 px-3.5 rounded-full bg-[#E0F5F0] text-[#065f50] text-[13px] font-bold disabled:opacity-50">{a}</button>
-          )) : kinds.map(k => (
-            <button key={k} type="button" disabled={busy} onClick={() => go(ASK[k].q, { qkind: k })} className="shrink-0 h-9 px-3.5 rounded-full bg-[#EAF5FC] text-[#025295] text-[13px] font-bold disabled:opacity-50">{ASK[k].q}</button>
-          ))}
-        </div>
-        <form onSubmit={e => { e.preventDefault(); go(text); }} className="flex items-end gap-1 px-2 py-2">
-          <label className="w-11 h-11 flex items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 cursor-pointer shrink-0" aria-label="Dosya ya da fotoğraf ekle">
-            <Paperclip className="w-5 h-5" />
-            <input type="file" className="hidden" accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) go(text, { file: f }); }} />
-          </label>
-          <textarea ref={ta} value={text} rows={1} aria-label="Mesaj" placeholder={target ? 'Cevabınızı yazın' : 'Sorunuzu yazın'}
-            onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(110, e.target.scrollHeight + 2)}px`; }}
-            onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); go(text); } }}
-            className="flex-1 min-w-0 resize-none rounded-3xl border border-slate-300 px-4 py-2.5 text-[16px] sm:text-[14px] leading-snug focus:outline-none focus:border-[#006DBB]" />
-          <button type="submit" disabled={busy || !text.trim()} aria-label="Gönder" className="w-11 h-11 rounded-full bg-[#006DBB] text-white flex items-center justify-center shrink-0 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}</button>
-        </form>
+        <Composer job={job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} />
       </div>
     </>
-  );
-};
-
-/** Mesajlar sayfası: sizden cevap bekleyen / cevap beklediğiniz / diğer */
-export const MessagesPanel: React.FC<{ onOpen: (t: Thread) => void; quoteNoOf: (quoteId: string) => string | undefined }> = ({ onOpen, quoteNoOf }) => {
-  const chat = useJobChat();
-  useEffect(() => { chat?.refresh(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const t = chat?.threads || [];
-  const groups: [string, Thread[]][] = [
-    ['Sizden cevap bekleyen', t.filter(x => x.ask.length)],
-    ['Cevap beklediğiniz', t.filter(x => !x.ask.length && x.wait.length)],
-    ['Diğer', t.filter(x => !x.ask.length && !x.wait.length)],
-  ];
-  return (
-    <div className="max-w-4xl space-y-4">
-      {!t.length && (
-        <div className={`${listCard} py-12 px-6 text-center text-sm text-slate-500`}>
-          <MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />
-          Son 14 günde mesaj yok. Soru sormak için bir talebi, teklifi ya da siparişi açıp "Konuşma"ya dokunun.
-        </div>
-      )}
-      {groups.filter(g => g[1].length).map(([g, l]) => (
-        <section key={g}>
-          <h3 className="px-1 mb-1.5 text-[13px] font-black text-[#173F73]">{g} ({l.length})</h3>
-          <div className={`${listCard} divide-y divide-slate-100 px-1.5 py-1`}>
-            {l.map(x => {
-              const m = x.ask[0] || x.wait[0] || x.last, no = m.quoteId ? quoteNoOf(m.quoteId) : undefined;
-              return (
-                <button key={x.key} type="button" onClick={() => onOpen(x)} className="w-full text-left px-2 py-2.5 flex items-start gap-2.5 rounded-xl hover:bg-brand-50/40">
-                  <span className="w-9 h-9 rounded-xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0"><MessageCircle className="w-4 h-4" /></span>
-                  <span className="flex-1 min-w-0">
-                    <span className="flex items-center gap-2 flex-wrap"><span className="text-sm font-black text-slate-900 leading-snug break-words">{x.title}</span><ChatTag job={m} /></span>
-                    <span className={`block text-[13px] mt-0.5 break-words line-clamp-2 ${x.unread ? 'font-bold text-slate-900' : 'text-slate-600'}`}>{m.createdBy === chat!.meId ? 'Siz' : m.authorName}: {m.item ? `${m.item} · ` : ''}{m.body}</span>
-                    <span className="block text-[11px] text-slate-500 mt-0.5">{at(m.createdAt)} · {SRC_LABEL[m.src]}{no && no !== '-' ? ` · Teklif ${no}` : ''}{x.msgs.length > 1 ? ` · ${x.msgs.length} mesaj` : ''}</span>
-                  </span>
-                </button>
-              );
-            })}
-          </div>
-        </section>
-      ))}
-    </div>
   );
 };
