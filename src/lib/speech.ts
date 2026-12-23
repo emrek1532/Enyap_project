@@ -1,6 +1,6 @@
 // Telefonun/tarayıcının kendi konuşma tanıması (Chrome'da Google'ın Türkçe tanıyıcısı).
 // Ses sunucuya gönderilmez, Whisper kotası harcanmaz ve sonuç hemen gelir.
-// Desteklenmeyen tarayıcılarda çağıran taraf eski yönteme (kayıt + /api/ai/voice) döner.
+// Ara · Sor'daki "Sesle sor" kullanır; desteklenmeyen tarayıcıda düğme görünmez.
 
 type Recognition = {
   lang: string;

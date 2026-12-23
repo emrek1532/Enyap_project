@@ -1,7 +1,7 @@
 import React from 'react';
 import { ChevronRight, Clock, X } from 'lucide-react';
 
-/** Ana sayfa araç sekmelerinin (Ara, Sor, Teklif hazırla, Sesle kayıt) ortak kartı: renkli başlık + beyaz gövde */
+/** Ana sayfa araç sekmelerinin (Ara · Sor) kartı: renkli başlık + beyaz gövde */
 const TONES = {
   brand: { box: 'border-sky-100 from-sky-50', icon: 'bg-brand-600', line: 'border-sky-100' },
   emerald: { box: 'border-emerald-100 from-emerald-50', icon: 'bg-emerald-600', line: 'border-emerald-100' },
