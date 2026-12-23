@@ -1,5 +1,6 @@
 import {createRoot} from 'react-dom/client';
 import App from './App.tsx';
+import {ErrorBoundary} from './components/ErrorBoundary';
 import './index.css';
 import {startUpdateWatch} from './lib/appUpdate';
 import {installCloseAnimations} from './lib/modalClose';
@@ -7,15 +8,6 @@ import {installTabTransitions} from './lib/tabTransition';
 import {installAppearAnimations} from './lib/appearAnimations';
 import {installModalBack} from './lib/modalBack';
 import {installTouchTab} from './lib/touchTab';
-
-// Yeni sürüm yayınlanınca eski sürümün parça dosyası bulunamazsa sayfa bir kez yenilenir (beyaz ekran kalmasın)
-window.addEventListener('vite:preloadError', (e) => {
-  if (sessionStorage.getItem('enyap-chunk-reload')) return;
-  sessionStorage.setItem('enyap-chunk-reload', '1');
-  e.preventDefault();
-  window.location.reload();
-});
-window.setTimeout(() => sessionStorage.removeItem('enyap-chunk-reload'), 30000);
 
 // Geri tuşu önce açık pencereyi kapatır (App'in sayfa geçmişi dinleyicisinden önce kurulmalı)
 installModalBack();
@@ -33,7 +25,9 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.
   if (vp && !/maximum-scale/.test(vp.getAttribute('content') || '')) vp.setAttribute('content', `${vp.getAttribute('content')}, maximum-scale=1`);
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<ErrorBoundary><App /></ErrorBoundary>);
+// index.html'deki açılış nöbetçisine: uygulama açıldı
+(window as Window & { __enyapReady?: boolean }).__enyapReady = true;
 
 // PWA: mobilde "Ana Ekrana Ekle" ile uygulama gibi kurulabilir ve çevrimdışı açılır
 if ('serviceWorker' in navigator && import.meta.env.PROD) {

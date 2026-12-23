@@ -24,7 +24,7 @@ import {
   clearLocalCache,
   localDataReady
 } from './lib/storage';
-import { supabase } from './lib/supabase';
+import { supabase, storedSession } from './lib/supabase';
 import { DeviceStatus, registerDevice } from './lib/devices';
 import {
   fetchAllData,
@@ -59,7 +59,7 @@ import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
 import { markRequestSeen, useRequestNews } from './lib/requestNews';
 import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
-import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
+import { AccessContext, Module, Profile, allowed, can, cachedProfile, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
 import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
@@ -109,17 +109,18 @@ export default function App() {
   useEffect(() => {
     // Ekran dosyaları hemen ardından (sekme değişimi beklemesiz olsun), PDF kütüphaneleri biraz sonra
     const t0 = window.setTimeout(() => { Object.values(loaders).forEach(f => { f().catch(() => {}); }); }, 1500);
-    const t = window.setTimeout(() => { import('html2canvas-pro'); import('jspdf'); }, 4000);
+    const t = window.setTimeout(() => { import('html2canvas-pro').catch(() => {}); import('jspdf').catch(() => {}); }, 4000);
     return () => { window.clearTimeout(t0); window.clearTimeout(t); };
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
+    // Oturum süresi dolmuşsa getSession sunucudan yenisini bekler; sunucu yavaş/erişilemezse açılış takılmasın:
+    // cihazdaki oturumla açılır (veri sunucuda yine kilitli). Çıkış yapılmışsa cihazda kayıt zaten yoktur.
+    const open = (s: Session | null) => { setSession(s ?? storedSession()); setAuthReady(true); };
+    const t = window.setTimeout(() => { if (storedSession()) open(null); }, 4000);
+    supabase.auth.getSession().then(({ data }) => data.session, () => null).then(s => { window.clearTimeout(t); open(s); });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => setSession(s ?? (event === 'INITIAL_SESSION' ? storedSession() : null)));
+    return () => { window.clearTimeout(t); sub.subscription.unsubscribe(); };
   }, []);
 
   if (!authReady) {
@@ -144,6 +145,11 @@ function Gate({ session }: { session: Session }) {
   });
   const checkDevice = useCallback(() => { registerDevice(session.user.id).then(setDevice); }, [session.user.id]);
   const load = useCallback(() => { fetchMyProfile(session.user.id).then(setProfile); checkDevice(); }, [session.user.id, checkDevice]);
+  // Sunucu 4 sn'de cevap vermezse cihazdaki son profil ile açılır; cevap gelince düzeltilir
+  useEffect(() => {
+    const t = window.setTimeout(() => setProfile(p => p === undefined ? cachedProfile(session.user.id) ?? undefined : p), 4000);
+    return () => window.clearTimeout(t);
+  }, [session.user.id]);
   // Onay beklerken 20 sn'de bir sorar (yalnız bu ekranda)
   useEffect(() => {
     if (device !== 'pending') return;

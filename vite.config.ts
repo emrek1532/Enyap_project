@@ -56,12 +56,24 @@ function ocrAssets(): Plugin {
 function versionFile(version: string): Plugin {
   return {
     name: 'version-file',
-    writeBundle(opts) {
+    writeBundle(opts, bundle) {
       const out = opts.dir || path.resolve(__dirname, 'dist');
       fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({version}));
-      // Önbellek adı sürüme bağlanır: her yayında telefondaki eski sürüm dosyaları silinir (birikmez)
+      // Önbellek adı sürüme bağlanır; service worker sürümün bütün ekran dosyalarını listeden önceden indirir
       const sw = path.join(out, 'sw.js');
-      if (fs.existsSync(sw)) fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace("'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version)));
+      if (!fs.existsSync(sw)) return;
+      const assets = Object.keys(bundle).filter(f => /^assets\/.+\.(js|css)$/.test(f)).sort().map(f => '/' + f);
+      const entry = Object.values(bundle).find(f => f.type === 'chunk' && f.isEntry)?.fileName || '';
+      let code = fs.readFileSync(sw, 'utf8');
+      for (const [from, to] of [
+        ["'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version)],
+        ['const ASSETS = [];', `const ASSETS = ${JSON.stringify(assets)};`],
+        ["const ENTRY = '';", `const ENTRY = ${JSON.stringify(entry)};`],
+      ]) {
+        if (!code.includes(from)) throw new Error('sw.js içinde bulunamadı: ' + from);
+        code = code.replace(from, () => to);
+      }
+      fs.writeFileSync(sw, code);
     },
   };
 }
