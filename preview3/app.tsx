@@ -232,6 +232,7 @@ const ChatDemo = () => {
   const value: any = { meId: ME, of: (j: any) => l.filter(m => (j.quoteId && m.quoteId === j.quoteId) || (j.requestId && m.requestId === j.requestId)),
     threads: keys.map(k => { const msgs = l.filter(m => m.thread === k); return { key: k, title: msgs[0].title, msgs, last: msgs[msgs.length - 1], ask: openAsk(msgs, ME), wait: openWait(msgs, ME), got: openGot(msgs, ME), unread: msgs.filter(m => m.toUser === ME && !m.readAt).length }; }),
     waiting: 1, load: async () => {}, loadOlder: async () => false, refresh: noop, close: async (id: string) => setL(x => x.map(m => (m.id === id ? { ...m, doneAt: ago(0) } : m))), focus, clearFocus: () => setFocus(null),
+    remove: q.get('user') ? undefined : async (y: any) => setL(x => x.filter(m => (y.id ? m.id !== y.id : m.thread !== y.thread))),
     markRead: (t: string) => setL(x => x.map(m => (m.thread === t && m.toUser === ME ? { ...m, readAt: ago(0) } : m))),
     send: async (j: any, m: any) => { const qid = j.quoteId === 'genel:yeni' ? 'genel:' + Date.now() : j.quoteId; const n = jm('n' + Date.now(), ME, 0, m.body, { ...m, src: j.src, quoteId: qid, requestId: j.requestId, thread: qid || j.requestId, readAt: null });
       setL(x => [...x, n]); return n; } };

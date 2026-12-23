@@ -3,14 +3,14 @@
  * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Truck, X } from 'lucide-react';
+import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
 import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
-import { Bubble, Composer, at, pill } from './JobChat';
+import { Bubble, Composer, RemoveAsk, at, pill } from './JobChat';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
@@ -232,9 +232,10 @@ const Topic: React.FC<{
   t: Thread; s: Subject; live: boolean; first: boolean; old: boolean; selected: boolean; onOpen?: () => void; onError: (s: string) => void;
   onSelect: (reply?: string) => void; onClose?: () => void; onApprove?: () => void; onFix?: () => void;
 }> = ({ t, s, live, first, old, selected, onOpen, onError, onSelect, onClose, onApprove, onFix }) => {
-  const { meId, markRead, load } = useJobChat()!;
+  const { meId, markRead, load, remove } = useJobChat()!;
   const [all, setAll] = useState(false);
   const [exp, setExp] = useState(false);
+  const [del, setDel] = useState(false);
   const el = useRef<HTMLElement>(null);
   // Okundu: konu gerçekten ekranda göründüyse
   useEffect(() => {
@@ -276,7 +277,9 @@ const Topic: React.FC<{
             {onApprove && <Act onClick={onApprove} cls="bg-emerald-600 text-white"><Check className="w-3.5 h-3.5" />Kontrol ettim</Act>}
             {!selected && <Act onClick={() => onSelect()} cls="bg-[#EAF5FC] text-[#025295]"><MessageCircle className="w-3.5 h-3.5" />Yaz</Act>}
             {onClose && <Act onClick={onClose} cls="bg-slate-100 text-slate-700"><Archive className="w-3.5 h-3.5" />Kapat</Act>}
+            {remove && !del && <Act onClick={() => setDel(true)} cls="bg-rose-50 text-rose-700"><Trash2 className="w-3.5 h-3.5" />Konuşmayı sil</Act>}
           </div>
+          {del && remove && <RemoveAsk text="Bu konuşmanın bütün mesajları herkesten silinsin mi?" onYes={() => remove({ thread: t.key })} onNo={() => setDel(false)} onError={onError} />}
         </div>
       )}
     </section>
