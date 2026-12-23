@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type Session } from '@supabase/supabase-js';
 
 // Publishable (anon) anahtar istemci tarafında kullanılmak üzere tasarlanmıştır;
 // veri güvenliği veritabanındaki RLS politikaları ile sağlanır.
@@ -14,3 +14,12 @@ export const supabase = createClient(SUPABASE_URL, SUPABASE_PUBLISHABLE_KEY, {
     detectSessionInUrl: true,
   },
 });
+
+/** Cihazda kayıtlı oturum (süresi dolmuş olabilir; ağ beklenmeden okunur) */
+export function storedSession(): Session | null {
+  try {
+    const raw = localStorage.getItem(`sb-${new URL(SUPABASE_URL).hostname.split('.')[0]}-auth-token`);
+    const s = raw ? JSON.parse(raw) : null;
+    return s?.user?.id && s.refresh_token ? s : null;
+  } catch { return null; }
+}

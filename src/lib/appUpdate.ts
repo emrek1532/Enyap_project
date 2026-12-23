@@ -1,5 +1,6 @@
 // Uygulama güncellemesi: yayındaki sürüm /version.json'dan okunur (Cloudflare'in statik dosyası;
-// Supabase'e istek gitmez). Yeni sürüm varsa ekranda "Yeni sürüm var · Güncelle" şeridi çıkar;
+// Supabase'e istek gitmez). Yeni sürüm önce arka planda eksiksiz iner (public/sw.js), inince ekranda
+// "Yeni sürüm hazır · Güncelle" şeridi çıkar; açık uygulama o zamana kadar eski dosyalarıyla çalışır;
 // sürüm numarasına tıklanınca elle de kontrol edilir.
 
 type State = { latest: string | null; message: string | null; busy: boolean };
@@ -22,22 +23,95 @@ async function fetchLatest(): Promise<string | null> {
   }
 }
 
-/** Arka plan kontrolü: yeni sürüm varsa şeridi gösterir */
-export async function checkForUpdate(): Promise<string | null> {
-  if (!navigator.onLine) return null;
-  const v = await fetchLatest();
-  if (v && v !== __APP_VERSION__) { if (state.latest !== v) set({ latest: v }); return v; }
-  return null;
+const wait = <T,>(ms: number, v: T) => new Promise<T>(r => setTimeout(() => r(v), ms));
+
+async function registration(): Promise<ServiceWorkerRegistration | undefined> {
+  try { return await navigator.serviceWorker?.getRegistration(); } catch { return undefined; }
 }
 
-/** Yeni sürümü yükler: önbellekteki uygulama kabuğu yenilenir, sayfa baştan açılır */
-export async function applyUpdate() {
-  set({ busy: true, message: 'Yeni sürüm yükleniyor…' });
+type Ready = 'ready' | 'none' | 'failed' | 'slow';
+/** Yeni sürümü indirtir ve inmesini bekler. none: indirilecek bir şey yok (zaten yüklü ya da service worker yok) */
+async function download(reg: ServiceWorkerRegistration, ms: number): Promise<Ready> {
+  if (reg.waiting && !reg.installing) {
+    // Bekleyen sürümden de yenisi çıkmış olabilir; bakılamazsa bekleyen yeter
+    await Promise.race([reg.update().catch(() => undefined), wait(5000, undefined)]);
+    if (!reg.installing) return 'ready';
+  } else if (!reg.installing) {
+    const ok = await Promise.race([reg.update().then(() => true, () => false), wait(ms, false)]);
+    if (!ok) return 'failed';
+  }
+  const sw = reg.installing;
+  if (!sw) return reg.waiting ? 'ready' : 'none';
+  return Promise.race([
+    new Promise<Ready>(resolve => {
+      const look = () => {
+        if (sw.state === 'redundant') resolve(reg.waiting ? 'ready' : 'failed');
+        else if (sw.state !== 'installing') resolve('ready');
+      };
+      sw.addEventListener('statechange', look);
+      look();
+    }),
+    wait<Ready>(ms, 'slow'),
+  ]);
+}
+
+/** İnmiş (bekleyen) sürüme geçer ve sayfayı yeniler */
+async function activate(reg: ServiceWorkerRegistration) {
+  const changed = new Promise<void>(r => navigator.serviceWorker.addEventListener('controllerchange', () => r(), { once: true }));
+  reg.waiting?.postMessage('skip-waiting');
+  await Promise.race([changed, wait(4000, undefined)]);
+  window.location.reload();
+}
+
+/** Bozuk/eksik önbellekte son çare: sunucuya ulaşılıyorsa uygulama dosyaları silinip baştan indirilir (veriler durur) */
+export async function hardReload() {
   try {
-    const reg = await navigator.serviceWorker?.getRegistration();
-    await reg?.update();
+    if (await Promise.race([fetchLatest(), wait(6000, null)])) {
+      const keys = await caches.keys();
+      await Promise.all(keys.filter(k => k.startsWith('enyap-shell-')).map(k => caches.delete(k)));
+    }
   } catch { /* yine de yenile */ }
   window.location.reload();
+}
+
+let checking = false;
+/** Arka plan kontrolü: yeni sürüm varsa indirir, hazır olunca şeridi gösterir */
+export async function checkForUpdate(): Promise<void> {
+  if (!navigator.onLine || checking || state.busy) return;
+  checking = true;
+  try {
+    const v = await fetchLatest();
+    if (!v || v === __APP_VERSION__ || state.latest === v) return;
+    const reg = await registration();
+    const r = reg?.active ? await download(reg, 120000) : 'none';
+    if (r === 'ready' || r === 'none') set({ latest: v });
+  } finally {
+    checking = false;
+  }
+}
+
+let failed = 0;
+/** Yeni sürüme geçer; inmemişse önce indirir. İnemezse uygulama eski sürümle çalışmaya devam eder */
+export async function applyUpdate() {
+  set({ busy: true, message: 'Yeni sürüm yükleniyor…' });
+  const reg = await registration();
+  if (!reg?.active) { window.location.reload(); return; }
+  const r = await download(reg, 45000);
+  if (r === 'ready') { await activate(reg); return; }
+  if (r === 'none') { window.location.reload(); return; }
+  if (r === 'failed' && ++failed >= 2) { await hardReload(); return; }
+  set({ busy: false, latest: null, message: r === 'slow'
+    ? 'Yeni sürüm arka planda iniyor, hazır olunca haber verilecek.'
+    : 'Yeni sürüm henüz inemedi. Çalışmaya devam edin, birazdan tekrar deneyin.' });
+}
+
+/** Açılışta inmiş bir sürüm bekliyorsa hemen ona geçilir (henüz iş yapılmıyor). Bildirim/paylaşım ile açılışta dokunulmaz */
+async function applyWaitingAtStart() {
+  if (window.location.search || sessionStorage.getItem('enyap-start-update') === __APP_VERSION__) return; // aynı sürümden ikinci kez denenmez (döngü olmasın)
+  const reg = await registration();
+  if (!reg?.waiting || !reg.active) return;
+  sessionStorage.setItem('enyap-start-update', __APP_VERSION__);
+  await activate(reg);
 }
 
 /** Sürüm numarasına tıklanınca: yeni sürüm varsa yükle, yoksa "Güncelsiniz" */
@@ -57,6 +131,7 @@ export function startUpdateWatch() {
   if (!import.meta.env.PROD) return;
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
   window.addEventListener('focus', () => { checkForUpdate(); });
+  applyWaitingAtStart().catch(() => undefined);
   setInterval(checkForUpdate, 5 * 60 * 1000);
   setTimeout(checkForUpdate, 5000);
 }

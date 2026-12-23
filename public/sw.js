@@ -1,21 +1,73 @@
 // Enyap Isı Portalı service worker: uygulama kabuğunu önbelleğe alır,
 // böylece portal mobilde çevrimdışıyken de açılır. Supabase istekleri önbelleğe alınmaz.
-// Ad, derlemede sürümle değiştirilir (vite.config.ts versionFile): her yayında eski sürümün dosyaları silinir
+// Ad, derlemede sürümle değiştirilir (vite.config.ts versionFile); her sürümün dosyaları kendi önbelleğinde durur
 const CACHE = 'enyap-shell-dev';
 // WhatsApp vb. uygulamalardan "Paylaş" ile gelen PDF burada bekletilir, uygulama açılınca okunur
 const SHARE_CACHE = 'enyap-share';
-const SHELL = ['/', '/index.html', '/icon.svg', '/logo.png', '/icon-192.png', '/icon-512.png', '/logo-splash.png'];
+const SHELL = ['/icon.svg', '/logo.png', '/icon-192.png', '/icon-512.png', '/logo-splash.png'];
+// Bu sürümün bütün ekran dosyaları; derlemede doldurulur (vite.config.ts versionFile). ENTRY: ana dosya
+const ASSETS = [];
+const ENTRY = '';
 
+// Sunucu bulamadığı dosyanın yerine de index.html'i (200) döndürür: kod/stil diye HTML gelirse geçersizdir
+const isHtml = (res) => /text\/html/i.test(res.headers.get('content-type') || '');
+const goodAsset = (res) => !!res && res.ok && !isHtml(res);
+
+async function cachedAsset(path) {
+  for (const k of (await caches.keys()).filter((n) => n.startsWith('enyap-shell-')).reverse()) {
+    const hit = await (await caches.open(k)).match(path);
+    if (goodAsset(hit)) return hit;
+  }
+  return undefined;
+}
+
+// Yeni sürüm arka planda EKSİKSİZ iner; tek dosya bile eksikse kurulum iptal olur, eski sürüm çalışmaya
+// devam eder ve sonraki kontrolde yeniden denenir. Değişmeyen dosyalar eski önbellekten kopyalanır (internet harcanmaz).
+async function installShell() {
+  const page = await fetch('/', { cache: 'reload' });
+  const html = await page.text();
+  if (!page.ok || (ENTRY && !html.includes(ENTRY))) throw new Error('Yayın henüz tamamlanmadı');
+  const cache = await caches.open(CACHE);
+  const queue = ASSETS.slice();
+  const work = async () => {
+    for (let path = queue.shift(); path; path = queue.shift()) {
+      const res = (await cachedAsset(path)) || (await fetch(path, { cache: 'no-cache' }));
+      if (!goodAsset(res)) throw new Error('Dosya eksik: ' + path);
+      await cache.put(path, res);
+    }
+  };
+  await Promise.all([1, 2, 3, 4, 5, 6].map(work));
+  await Promise.all(SHELL.map((p) => cache.add(p).catch(() => undefined)));
+  // Sayfa en son yazılır: dosyaları hazır olmayan sayfa hiç açılmaz
+  await cache.put('/index.html', new Response(html, { headers: { 'content-type': 'text/html; charset=utf-8' } }));
+}
+
+// skipWaiting burada ÇAĞRILMAZ: açık uygulamanın altından dosyaları çekilmesin. Kullanıcı "Güncelle" deyince
+// (lib/appUpdate.ts) ya da uygulama tamamen kapanıp açılınca yeni sürüme geçilir.
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)));
-  self.skipWaiting();
+  event.waitUntil((async () => {
+    const had = await caches.has(CACHE);
+    try {
+      await installShell();
+    } catch (e) {
+      if (!had) await caches.delete(CACHE); // yarım kalan indirme saklanmaz
+      throw e;
+    }
+  })());
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'skip-waiting') event.waitUntil(self.skipWaiting());
 });
 
 self.addEventListener('activate', (event) => {
+  // Bir önceki sürümün dosyaları tutulur (başka sekmede hâlâ açık olabilir), daha eskiler silinir
   event.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE && k !== SHARE_CACHE).map((k) => caches.delete(k))))
+    caches.keys().then((keys) => {
+      const old = keys.filter((k) => k !== CACHE && k !== SHARE_CACHE);
+      return Promise.all(old.slice(0, -1).map((k) => caches.delete(k)));
+    }).then(() => self.clients.claim())
   );
-  self.clients.claim();
 });
 
 self.addEventListener('fetch', (event) => {
@@ -63,17 +115,29 @@ self.addEventListener('fetch', (event) => {
   // Uygulama ayar dosyası (manifest) her zaman sunucudan: telefon güncel paylaşım ayarını alsın
   if (url.pathname === '/manifest.webmanifest') return;
 
-  // Sayfa gezintisi: önce ağ, olmazsa önbellekteki index.html
+  // Sayfa açılışı: inmiş sürüm hemen açılır (ağ beklenmez, yayın sırasında yarım sürüm gelmez)
   if (req.mode === 'navigate') {
-    event.respondWith(
-      fetch(req)
-        .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE).then((cache) => cache.put('/index.html', copy));
-          return res;
-        })
-        .catch(() => caches.match('/index.html'))
-    );
+    const own = async () => (await caches.open(CACHE)).match('/index.html');
+    event.respondWith((async () => {
+      if (url.pathname === '/' || url.pathname === '/index.html') return (await own()) || fetch(req);
+      return fetch(req).catch(async () => (await own()) || Response.error());
+    })());
+    return;
+  }
+
+  // Ekran dosyaları (adı içeriğe bağlı, hiç değişmez): önbellek, yoksa ağ; HTML gelirse "yok" sayılır, saklanmaz
+  if (url.pathname.startsWith('/assets/')) {
+    event.respondWith((async () => {
+      const hit = await cachedAsset(url.pathname);
+      if (hit) return hit;
+      const res = await fetch(req);
+      if (isHtml(res)) return new Response('', { status: 404 });
+      if (res.ok) {
+        const copy = res.clone();
+        event.waitUntil(caches.open(CACHE).then((c) => c.put(url.pathname, copy)).catch(() => undefined));
+      }
+      return res;
+    })());
     return;
   }
 
@@ -82,9 +146,9 @@ self.addEventListener('fetch', (event) => {
     caches.match(req).then((cached) => {
       const network = fetch(req)
         .then((res) => {
-          if (res.ok) {
+          if (res.ok && !isHtml(res)) {
             const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(req, copy));
+            caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined);
           }
           return res;
         })

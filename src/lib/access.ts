@@ -58,11 +58,16 @@ const fromRow = (r: any): Profile => ({
 
 const cacheKey = (id: string) => `enyap-profile-${id}`;
 
+/** Cihazdaki son bilinen profil */
+export function cachedProfile(id: string): Profile | null {
+  try { const c = localStorage.getItem(cacheKey(id)); return c ? JSON.parse(c) : null; } catch { return null; }
+}
+
 /** Kendi profilim (çevrimdışıyken son bilinen) */
 export async function fetchMyProfile(id: string): Promise<Profile | null> {
   const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
   if (error || !data) {
-    try { const c = localStorage.getItem(cacheKey(id)); return c ? JSON.parse(c) : null; } catch { return null; }
+    return cachedProfile(id);
   }
   const p = fromRow(data);
   try { localStorage.setItem(cacheKey(id), JSON.stringify(p)); } catch { /* yer yok */ }
