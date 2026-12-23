@@ -1482,7 +1482,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         onHome={goHome}
       />
 
-      {notifOpen && <NotificationsModal items={inbox.items} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
+      {notifOpen && <NotificationsModal items={inbox.items} ctx={{ meId: profile.id, isAdmin: profile.isAdmin, requests, quotes: data.quotes, purchases, notes: data.notes }} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
       {dayReport && <Suspense fallback={null}><DayReportModal day={dayReport} onClose={() => setDayReport(null)} onOpenRecord={openDayRecord} /></Suspense>}
       {toolMode && (
         <QuickToolsModal
