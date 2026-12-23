@@ -149,11 +149,11 @@ export const notifAgo = (iso: string) => {
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : 'Dün';
 };
 const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void; todo?: boolean }> = ({ n, onClick, todo }) => {
-  const { Icon, color, text } = notifLook(n.title, n.kind);
+  const { img, text } = notifLook(n.title, n.kind);
   return (
     <li>
       <button onClick={onClick} className="w-full flex items-start gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
-        <span className="w-8 h-10 flex items-center justify-center shrink-0"><Icon className="w-[25px] h-[25px]" color={color} strokeWidth={2.1} /></span>
+        <img src={img} alt="" width={36} height={36} decoding="async" draggable={false} className="w-9 h-9 mt-0.5 shrink-0" />
         <span className="flex-1 min-w-0">
           <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{text}</span>
           {n.body && <span className="block text-[12px] text-[#5E7491] truncate">{n.body}</span>}
