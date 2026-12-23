@@ -74,7 +74,7 @@ export const Sidebar: React.FC<{
         {item('home', 'Ana Sayfa', Home, onHome)}
         {([
           { label: 'SATIN ALMA', ids: ['purchases', 'posuppliers'] },
-          { label: 'SATIŞ İŞLEMLERİ', ids: ['quotes', 'requests', 'materials', 'customers'] },
+          { label: 'SATIŞ İŞLEMLERİ', ids: ['quotes', 'requests', 'messages', 'materials', 'customers'] },
           { label: 'FİNANS', ids: ['collections', 'receipts', 'expenses', 'returns'] },
           { label: 'DİĞER', ids: ['notes', 'reports'] },
           { label: 'YÖNETİM', ids: ['admin'] },

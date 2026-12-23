@@ -1,3 +1,5 @@
+import { AskItem, ChatSplit, ChatTag, chatBox } from './JobChat';
+import type { JobRef } from '../lib/jobChat';
 import React, { createContext, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal, flushSync } from 'react-dom';
 import { AlarmClock, CheckCircle2, ChevronLeft, ChevronRight, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
@@ -314,7 +316,7 @@ const OrderList: React.FC<{ groups: Group[]; today: string; names: Map<string, s
                   <div className="text-[11px] text-slate-400 mt-0.5">{fmt(o.dueDate)}{o.dueHistory.length ? ` · ${o.dueHistory.length}× ertelendi` : ''}</div>
                 </td>
                 <td className="py-2 px-3 max-w-[380px]">
-                  <div className="flex items-center gap-1.5 min-w-0"><span className="font-semibold text-slate-800 break-words leading-snug">{o.supplierName}</span><ShipTag o={o} /></div>
+                  <div className="flex items-center gap-1.5 min-w-0"><span className="font-semibold text-slate-800 break-words leading-snug">{o.supplierName}</span><ShipTag o={o} /><ChatTag job={{ purchaseId: o.id, quoteId: o.quoteId, src: 'siparis' }} /></div>
                   <div className="text-[12.5px] text-slate-500 break-words leading-snug">{sub(o)}</div>
                 </td>
                 <td className="py-2 px-3 whitespace-nowrap"><StageTag o={o} /><div className="mt-1 max-w-[140px]"><Progress o={o} /></div></td>
@@ -337,6 +339,7 @@ const OrderList: React.FC<{ groups: Group[]; today: string; names: Map<string, s
                 <span className="flex items-center gap-1.5 mt-1 flex-wrap">
                   <DuePill o={o} today={today} />
                   <StageTag o={o} />
+                  <ChatTag job={{ purchaseId: o.id, quoteId: o.quoteId, src: 'siparis' }} />
                   <span className="text-[11.5px] text-slate-400">{who(o)}</span>
                 </span>
               </span>
@@ -388,9 +391,9 @@ const NavArrows: React.FC<{ nav?: DetailNav; className?: string }> = ({ nav, cla
   </div>
 );
 
-const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; xl?: boolean; nav?: DetailNav }> = ({ title, sub, onClose, children, footer, wide, xl, nav }) => createPortal(( /* body'ye: üstte açılan pencereler kesilmesin */
+const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; xl?: boolean; nav?: DetailNav; job?: JobRef }> = ({ title, sub, onClose, children, footer, wide, xl, nav, job }) => createPortal(( /* body'ye: üstte açılan pencereler kesilmesin */
   <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${xl ? 'sm:max-w-[1180px]' : wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
+    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${xl ? 'sm:max-w-[1180px]' : wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${job ? `${chatBox} max-sm:h-[92vh]` : ''} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="px-4 sm:px-6 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0 border-b border-[#EEF2F7]">
         <span className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-50 text-sky-600 items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0 flex-1">
@@ -402,7 +405,8 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
         <NavArrows nav={nav} className="hidden sm:flex" />
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>
       </div>
-      <div className="p-4 sm:p-6 space-y-5 text-sm overflow-y-auto flex-1">{children}</div>
+      {job ? <ChatSplit job={job} className="p-4 sm:p-6 space-y-5 text-sm">{children}</ChatSplit>
+        : <div className="p-4 sm:p-6 space-y-5 text-sm overflow-y-auto flex-1">{children}</div>}
       {footer && <div className="px-4 sm:px-6 py-3 border-t border-[#EEF2F7] bg-white pb-safe shrink-0">{footer}</div>}
     </div>
   </div>
@@ -1321,7 +1325,7 @@ const OrderDetail: React.FC<{
   const supPhone = waPhone(card?.phone);
   const btn = 'h-9 px-3.5 rounded-xl text-[13px] font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-50';
   return (
-    <Shell wide={wide} nav={nav} title={o.supplierName} sub={[o.customerName ? `→ ${o.customerName}` : 'Stok', o.shipDirect && 'Fabrikadan direkt sevk', o.orderNo && `No ${o.orderNo}`].filter(Boolean).join(' · ')} onClose={onClose}>
+    <Shell wide={wide} nav={nav} title={o.supplierName} sub={[o.customerName ? `→ ${o.customerName}` : 'Stok', o.shipDirect && 'Fabrikadan direkt sevk', o.orderNo && `No ${o.orderNo}`].filter(Boolean).join(' · ')} onClose={onClose} job={{ purchaseId: o.id, quoteId: o.quoteId, src: 'siparis' }}>
       {/* Durum: kalan gün, tarihler, aşama ve sıradaki iş tek kutuda */}
       <div className={`rounded-2xl border p-3 space-y-2.5 ${open ? tone.soft : o.status === 'geldi' ? 'bg-emerald-50/60 border-emerald-300/25' : 'bg-slate-50 border-slate-200'}`}>
         <div className="flex items-center gap-2">
@@ -1393,6 +1397,7 @@ const OrderDetail: React.FC<{
                 <span className={`shrink-0 text-[13px] tabular-nums whitespace-nowrap ${full ? 'text-emerald-700 font-semibold' : 'text-slate-600'}`}>
                   {full && <CheckCircle2 className="w-3.5 h-3.5 inline -mt-0.5 mr-1" />}{i.received || 0}/{i.qty} {i.unit}
                 </span>
+                <AskItem item={`${i.name} · ${i.qty} ${i.unit}`} />
               </div>
             );
           })}

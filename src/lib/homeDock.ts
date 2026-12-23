@@ -5,13 +5,20 @@
 import { useSyncExternalStore } from 'react';
 import type React from 'react';
 
-export const DEFAULT_DOCK = ['quotes', 'customers', 'requests', 'notes'];
+export const DEFAULT_DOCK = ['quotes', 'customers', 'requests', 'messages'];
 export const DOCK_MAX = 4;
 type Zone = 'dock' | 'apps';
 export type DragState = { id: string; from: Zone; x: number; y: number; target: { zone: Zone; index: number } | null };
 
 const read = (k: string): string[] | null => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return Array.isArray(v) ? v : null; } catch { return null; } };
 let dockIds: string[] | null = read('home-dock');
+// v1.54.0: bantta Notlar'ın yerine Mesajlar geçti; kendi düzenini kurmuş cihazda da bir kez değiştirilir
+try {
+  if (!localStorage.getItem('home-dock-msg')) {
+    localStorage.setItem('home-dock-msg', '1');
+    if (dockIds?.includes('notes') && !dockIds.includes('messages')) { dockIds = dockIds.map(x => (x === 'notes' ? 'messages' : x)); localStorage.setItem('home-dock', JSON.stringify(dockIds)); }
+  }
+} catch { /* yok */ }
 let orderIds: string[] = read('home-apps-order') || [];
 let drag: DragState | null = null;
 let version = 0;

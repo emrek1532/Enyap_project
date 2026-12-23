@@ -1,5 +1,6 @@
 // Tüm uygulama kabuğu deneme sayfası (yalnız geliştirme): npx vite → /preview3/app.html?p=home|quotes|customers|materials|collections|expenses|notes|reports |admin (&tool=ask, &modal=new|edit|account|adduser)
 import { quotes, customers, collections, expenses, notes, activities } from './fixture';
+// Konuşma denemesi: &p=messages, &p=requests&req=r9 (&chat=1 konuşma sekmesiyle)
 const { createRoot } = await import('react-dom/client');
 await import('../src/index.css');
 const React = await import('react');
@@ -123,7 +124,7 @@ if (q.get('view')) localStorage.setItem('enyap-quote-view', JSON.stringify(q.get
 const TITLE: any = { collections: 'Tahsilat', expenses: 'Harcama' };
 // &personal=1: ilk 3 harcama şahsi (biri şirkete ödendi) — Şahsi etiketi/filtre/kalan borç denemesi
 const demoExp = new URLSearchParams(location.search).get('personal') ? expenses.map((e, i) => (i < 3 ? { ...e, personal: true, personalPaidAt: i === 0 ? e.date : undefined } : e)) : expenses;
-const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'posuppliers', 'collections', 'expenses', 'notes', 'reports', 'admin'] as const).map(id => ({ id, ...SECTION_META[id], title: TITLE[id] || SECTION_META[id].title, badge: id === 'requests' ? 2 : id === 'quotes' ? 1 : 0 }));
+const secs = (['quotes', 'requests', 'materials', 'customers', 'purchases', 'posuppliers', 'collections', 'expenses', 'messages', 'notes', 'reports', 'admin'] as const).map(id => ({ id, ...SECTION_META[id], title: TITLE[id] || SECTION_META[id].title, badge: id === 'requests' ? 2 : id === 'quotes' ? 1 : 0 }));
 // Taslak ana sayfa (&launch=1): Uygulamalar, kart seçimi, bildirim kutusu
 const agoH = (h: number) => new Date(Date.now() - h * 3600000).toISOString();
 const demoNotifs: any[] = [
@@ -190,6 +191,7 @@ const App = () => {
       p === 'customers' && h(CustomersPanel, { customers, quotes, collections, showCollections: true, onSaveCollection: noop, onSaveCustomer: noop, onDeleteCustomer: noop, onCreateQuoteForCustomer: noop, currentRole: 'isparta' } as any),
       p === 'materials' && h(MaterialsPanel, { quotes, canAdd: true, onBack: () => setP('home') }),
       (p === 'collections' || p === 'expenses') && h(LedgerPanel, { key: p, kind: p, records: p === 'collections' ? collections : demoExp, customers, currentRole: 'isparta' as any, onSave: noop, onDelete: noop, onViewChange: setLv }),
+      p === 'messages' && h(MessagesDemo),
       p === 'notes' && h(QuickNotesPanel, { notes, currentRole: 'isparta' as any, onSaveNote: noop, onDeleteNote: noop }),
       p === 'reports' && h(ReportsPanel, { quotes, collections, expenses, customers }),
       p === 'admin' && h(AdminPanel, { meId: 'x', activities, quotes: qs.map((x: any) => ({ ...x, ownerId: 'y' })), onOpenQuote: noop, newRequest: q.get('modal') === 'adduser' ? 1 : 0, demoUsers: [
@@ -198,7 +200,7 @@ const App = () => {
         { id: 'z', email: 'ayse@enyap.com', fullName: 'Ayşe Demir', isAdmin: false, status: 'pending', perms: {}, lastSeen: null, createdAt: '2026-11-06T10:00:00Z' },
       ] } as any)),
     nfOpen && h(NotificationsModal, { items: nf, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
-    h(BottomNav, { notifCount: nf.filter(n => !n.read).length, onNotifs: () => setNfOpen(true), sections: secs as any, primary: ['quotes', 'customers', 'requests', 'notes'], active: p, onOpen: setP, onHome: () => setP('home') }),
+    h(BottomNav, { notifCount: nf.filter(n => !n.read).length, onNotifs: () => setNfOpen(true), sections: secs as any, primary: ['quotes', 'customers', 'requests', 'messages'], active: p, onOpen: setP, onHome: () => setP('home') }),
     rd && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: () => setRd(null), customers, quotes, draft: rd }),
     q.get('modal') === 'new' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes }),
     q.get('modal') === 'edit' && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: noop, customers, quotes, editQuote: quotes[0] }),
@@ -206,4 +208,23 @@ const App = () => {
     tool && h(QuickToolsModal, { mode: tool, tools, onMode: setTool, onClose: () => setTool(null), quotes, customers, allow, onVoice: noop, onOpenQuote: noop }),
   );
 };
-createRoot(document.getElementById('root')!).render(h(AccessContext.Provider, { value: admin }, h(App)));
+const { JobChatContext, openAsk, openWait } = await import('../src/lib/jobChat');
+const { MessagesPanel } = await import('../src/components/JobChat');
+const MessagesDemo = () => h(MessagesPanel, { onOpen: noop, quoteNoOf: () => '70334' });
+const jm = (id: string, by: string, hh: number, body: string, x: any = {}) => ({ id, thread: 'qdemo', quoteId: 'qdemo', requestId: 'r9', title: 'Konaklı Es Yapı Malz.Mob.İnş.Tur.San.Tic.Ltd.Şti.', src: 'talep', body, isQuestion: false, createdBy: by, authorName: by === ME ? 'Emre' : 'Sıla', toUser: by === ME ? SILA : ME, toName: by === ME ? 'Sıla' : 'Emre', createdAt: ago(hh), updatedAt: ago(hh), readAt: ago(hh), ...x });
+const seed: any[] = [
+  jm('m1', ME, 3, 'Termin ne?', { isQuestion: true, qkind: 'termin', doneAt: ago(2), src: 'teklif' }), jm('m2', SILA, 2, '1 hafta', { replyTo: 'm1', due: dIso(7) }),
+  jm('m3', SILA, 1.9, 'Pompa stokta, vanalar fabrikadan gelecek.'), jm('m4', ME, 0.5, 'Muadili var mı?', { isQuestion: true, qkind: 'muadil', item: 'Sirkülasyon pompası · 4 Adet', src: 'teklif', readAt: null }),
+  jm('m5', SILA, 0.7, 'Kolektör dolaplı mı olacak?', { thread: 'r3', quoteId: null, requestId: 'r3', isQuestion: true, readAt: null, title: 'Burdur Termo' }),
+];
+const ChatDemo = () => {
+  const [l, setL] = React.useState(seed), [focus, setFocus] = React.useState<string | null>(q.get('chat') ? 'qdemo' : null);
+  const keys = [...new Set(l.map(m => m.thread))];
+  const value: any = { meId: ME, of: (j: any) => l.filter(m => (j.quoteId && m.quoteId === j.quoteId) || (j.requestId && m.requestId === j.requestId)),
+    threads: keys.map(k => { const msgs = l.filter(m => m.thread === k); return { key: k, title: msgs[0].title, msgs, last: msgs[msgs.length - 1], ask: openAsk(msgs, ME), wait: openWait(msgs, ME), unread: msgs.filter(m => m.toUser === ME && !m.readAt).length }; }),
+    waiting: 1, load: async () => {}, refresh: noop, close: async (id: string) => setL(x => x.map(m => (m.id === id ? { ...m, doneAt: ago(0) } : m))), focus, clearFocus: () => setFocus(null),
+    markRead: (t: string) => setL(x => x.map(m => (m.thread === t && m.toUser === ME ? { ...m, readAt: ago(0) } : m))),
+    send: async (j: any, m: any) => setL(x => [...x.map(y => (y.id === m.replyTo ? { ...y, doneAt: ago(0) } : y)), { ...jm('n' + x.length, ME, 0, m.body, { ...m, src: j.src, quoteId: j.quoteId, requestId: j.requestId, thread: j.quoteId || j.requestId, readAt: null }) }]) };
+  return h(JobChatContext.Provider, { value }, h(App));
+};
+createRoot(document.getElementById('root')!).render(h(AccessContext.Provider, { value: admin }, h(ChatDemo)));
