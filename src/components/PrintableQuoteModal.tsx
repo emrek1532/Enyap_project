@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { foldName } from '../lib/customerInsights';
+import { revBase } from '../lib/quoteRules';
 
 interface PrintableQuoteModalProps {
   quote: Quote | null;
@@ -137,7 +138,7 @@ const fileFirm = (name: string) => {
 
 const fileNameFor = (q: Quote) => {
   const firm = fileFirm(q.customerName).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '');
+  const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '').replace(/(\d)R(\d+)$/i, '$1-R$2'); // revize eki tireli: 70368-R1
   const d = new Date(q.createdAt);
   const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
   return [firm, no, date].filter(Boolean).join(' ');
@@ -265,7 +266,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
         const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
         // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
-        pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${quote.quoteNumber}`, author: 'Enyap Isı Sistemleri', creator: 'Enyap Isı Teklif & Takip' });
+        pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: 'Enyap Isı Teklif & Takip' });
         const els = Array.from(root.querySelectorAll<HTMLElement>('.rq-page'));
         for (let i = 0; i < els.length; i++) {
           // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
@@ -388,7 +389,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         <div className="rq-t" style={{ left: '36.2mm', top: '35.1mm', width: '86.4mm', overflow: 'hidden', whiteSpace: 'pre', fontWeight: 700 }}>{quote.customerName.toLocaleUpperCase('tr-TR')}</div>
         <T x={9} y={43.8} b>Tel</T><T x={26.6} y={43.8} b>:</T><T x={36.2} y={43.5} b>{area}</T><T x={48} y={43.5} b>{phoneNo}</T>
         <T x={9} y={50.4} b>Faks</T><T x={26.6} y={50.4} b>:</T><T x={36.2} y={50.4} b>{area}</T>
-        <T x={136.5} y={35.1} b>Teklif No</T><T x={166.3} y={35.1} b>:</T><T x={175.2} y={35.1} b>{quote.quoteNumber}</T>
+        <T x={136.5} y={35.1} b>Teklif No</T><T x={166.3} y={35.1} b>:</T><T x={175.2} y={35.1} b>{revBase(quote.quoteNumber)}</T>
         <T x={136.5} y={43.5} b>Teklif Tarihi</T><T x={166.3} y={43.5} b>:</T><T x={175.2} y={43.5} b>{quoteDate}</T>
         <T x={136.5} y={50.4} b>Vade Tarihi</T><T x={174.4} y={50.4} b>{paymentTerm}</T>
 
