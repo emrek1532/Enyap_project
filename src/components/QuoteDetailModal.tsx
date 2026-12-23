@@ -15,7 +15,7 @@ import { SavedDiscountAlert } from './QuoteCheckCard';
 import { ReviseForm } from './ReviseForm';
 import { useAccess } from '../lib/access';
 import { Cur, Totals, lineAmounts, sumLines } from '../lib/quoteTotals';
-import { AskItem, ChatSplit } from './JobChat';
+import { ChatSplit } from './JobChat';
 import { markQuoteSeen } from '../lib/quoteNews';
 import type { QuoteRequest } from '../lib/requests';
 import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
@@ -72,10 +72,11 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   const [processing, setProcessing] = useState<string | null>(null);
   const [processErr, setProcessErr] = useState('');
   const edit = () => { onEditQuote(q); onClose(); };
+  const chatItems = useMemo(() => (q.items || []).map(it => `${it.productName} · ${it.quantity} ${it.unit}`), [q.items]);
 
   return (
     <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
+      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl md:max-w-4xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
         
         {/* Modal Header */}
         <div className="shrink-0 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start justify-between gap-3">
@@ -125,7 +126,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
         </div>
 
         {/* Modal Content */}
-        <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+        <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} items={chatItems} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
           <SavedDiscountAlert quote={q} quotes={quotes} />
           <ReviewBox key={`${q.id}|${q.reviewPending}|${q.reviseAt}`} q={q} readOnly={readOnly} onEdit={edit} onMarkReviewed={onMarkReviewed} onRevise={onRevise} onResubmit={onResubmit} />
 
@@ -333,33 +334,32 @@ const ReviewBox: React.FC<{
     try { await job(); } catch (e: any) { setErr(e?.message || 'Olmadı, tekrar deneyin.'); }
     setBusy('');
   };
-  const btn = 'py-2.5 px-2 rounded-xl text-sm font-bold flex items-center justify-center gap-1.5 disabled:opacity-40';
+  const btn = 'h-9 px-2.5 sm:px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40';
   const canRevise = isAdmin && !!onRevise && q.status === 'gonderildi';
   return (
-    <div className={`rounded-xl border p-3 space-y-2.5 ${asked ? 'border-rose-200 bg-rose-50' : 'border-sky-200 bg-sky-50'}`}>
-      <div>
-        <div className={`font-bold ${asked ? 'text-rose-800' : 'text-sky-900'}`}>{asked ? 'Revize istendi' : q.reviseNote ? 'Revize yüklendi · kontrol bekliyor' : 'Kontrol bekliyor'}</div>
-        <div className="text-xs text-slate-600">
+    <div className={`rounded-xl border px-3 py-2 space-y-2 ${asked ? 'border-rose-200 bg-rose-50' : 'border-sky-200 bg-sky-50'}`}>
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
+      <div className="min-w-0">
+        <div className={`text-[13px] font-bold ${asked ? 'text-rose-800' : 'text-sky-900'}`}>{asked ? 'Revize istendi' : q.reviseNote ? 'Revize yüklendi · kontrol bekliyor' : 'Kontrol bekliyor'}</div>
+        <div className="text-[11px] text-slate-600">
           {asked ? [q.reviseBy, q.reviseAt && new Date(q.reviseAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')
-            : isAdmin ? 'Doğruysa "Kontrol ettim" deyip "Resmi Teklif" ile gönderin; yanlışsa revize isteyin.' : 'Müşteriye göndermeden önce yöneticinin kontrolünü bekleyin.'}
+            : isAdmin ? '' : 'Müşteriye göndermeden önce yöneticinin kontrolünü bekleyin.'}
         </div>
       </div>
-      {q.reviseNote && <div className="rounded-lg bg-white border border-slate-200 px-3 py-2 text-slate-800 whitespace-pre-wrap break-words"><b>{asked ? 'Düzeltilecek:' : 'İstenen düzeltme:'}</b> {q.reviseNote}</div>}
-      {asking ? <ReviseForm busy={busy} onCancel={() => setAsking(false)} onSend={note => run('Gönderiliyor…', () => onRevise!(q, note))} />
-        : isAdmin ? (
-          <div className={`grid gap-2 ${canRevise && !asked ? 'grid-cols-2' : ''}`}>
-            {canRevise && !asked && <button onClick={() => setAsking(true)} className={`${btn} border border-rose-300 bg-white text-rose-700`}><RotateCcw className="w-4 h-4" /> Revize iste</button>}
-            {onMarkReviewed && <button onClick={() => onMarkReviewed(q)} className={`${btn} ${asked ? 'border border-emerald-300 bg-white text-emerald-700' : 'bg-emerald-600 text-white'}`}><Check className="w-4 h-4" /> {asked ? 'Düzeltmeden kabul et' : 'Kontrol ettim'}</button>}
-          </div>
-        ) : asked && !readOnly && (
-          <>
-            <div className="grid grid-cols-2 gap-2">
-              <button onClick={onEdit} disabled={!!busy} className={`${btn} bg-brand-600 text-white`}><Pencil className="w-4 h-4" /> Teklifi düzelt</button>
-              {onResubmit && <button onClick={() => run('Gönderiliyor…', () => onResubmit(q))} disabled={!!busy} className={`${btn} border border-indigo-300 bg-white text-indigo-800`}>{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />} {busy || 'Tekrar gönder'}</button>}
-            </div>
-            <p className="text-[11px] text-slate-500">Düzeltip kaydedince kendiliğinden yeniden kontrole gider.</p>
-          </>
-        )}
+      {!asking && (isAdmin ? (
+        <div className="flex gap-2">
+          {canRevise && !asked && <button onClick={() => setAsking(true)} className={`${btn} border border-rose-300 bg-white text-rose-700`}><RotateCcw className="w-3.5 h-3.5 max-sm:hidden" /> Revize iste</button>}
+          {onMarkReviewed && <button onClick={() => onMarkReviewed(q)} className={`${btn} ${asked ? 'border border-emerald-300 bg-white text-emerald-700' : 'bg-emerald-600 text-white'}`}><Check className="w-3.5 h-3.5 max-sm:hidden" /> {asked ? 'Düzeltmeden kabul et' : 'Kontrol ettim'}</button>}
+        </div>
+      ) : asked && !readOnly && (
+        <div className="flex gap-2">
+          {onResubmit && <button onClick={() => run('Gönderiliyor…', () => onResubmit(q))} disabled={!!busy} className={`${btn} border border-indigo-300 bg-white text-indigo-800`}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5 max-sm:hidden" />} {busy || 'Tekrar gönder'}</button>}
+          <button onClick={onEdit} disabled={!!busy} className={`${btn} bg-brand-600 text-white`}><Pencil className="w-3.5 h-3.5 max-sm:hidden" /> Teklifi düzelt</button>
+        </div>
+      ))}
+      </div>
+      {q.reviseNote && <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-[13px] text-slate-800 whitespace-pre-wrap break-words"><b>{asked ? 'Düzeltilecek:' : 'İstenen düzeltme:'}</b> {q.reviseNote}</div>}
+      {asking && <ReviseForm busy={busy} onCancel={() => setAsking(false)} onSend={note => run('Gönderiliyor…', () => onRevise!(q, note))} />}
       {err && <div className="text-xs font-semibold text-rose-700">{err}</div>}
     </div>
   );
@@ -373,10 +373,9 @@ const QuoteItems: React.FC<{ q: Quote }> = ({ q }) => {
   if (!items.length) return null;
   const rows = items.map(it => ({ it, a: lineAmounts(it, q) }));
   const sums = sumLines(rows.map(r => r.a));
-  const curs = (['TL', 'USD', 'EUR'] as Cur[]).filter(c => sums[c].gross > 0);
+  const curs = (['USD', 'EUR', 'TL'] as Cur[]).filter(c => sums[c].gross > 0);
   const hasDisc = curs.some(c => sums[c].discount > 0);
   const lines: [string, keyof Totals][] = [['Ara toplam', 'gross'], ...(hasDisc ? [['İskonto', 'discount'], ['Net toplam', 'net']] as [string, keyof Totals][] : []), ['KDV (%20)', 'vat'], ['Genel toplam', 'grand']];
-  const ask = (it: Quote['items'][number]) => <AskItem item={`${it.productName} · ${it.quantity} ${it.unit}`} />;
   return (
     <div>
       <div className="flex items-baseline justify-between gap-2 mb-2">
@@ -388,7 +387,7 @@ const QuoteItems: React.FC<{ q: Quote }> = ({ q }) => {
         <div className="sm:hidden divide-y divide-slate-200">
           {rows.map(({ it, a }, i) => (
             <div key={i} className="px-3 py-2">
-              <div className="flex items-start gap-2"><div className="flex-1 min-w-0 font-medium text-slate-900 break-words">{it.productName}</div>{ask(it)}</div>
+              <div className="font-medium text-slate-900 break-words">{it.productName}</div>
               <div className="mt-0.5 flex items-baseline justify-between gap-2">
                 <span className="text-slate-600">{it.quantity} {it.unit}{a.price > 0 && <> × <span className="whitespace-nowrap">{trMoney(a.price)}</span></>}{a.disc > 0 && <span className="whitespace-nowrap"> · <b className="text-slate-800">{pct(a.disc)}</b> isk.</span>}</span>
                 <b className="text-slate-900 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</b>
@@ -396,25 +395,29 @@ const QuoteItems: React.FC<{ q: Quote }> = ({ q }) => {
             </div>
           ))}
         </div>
-        <table className="hidden sm:table w-full text-left">
-          <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-            <tr><th className="p-2">Malzeme / Ürün</th><th className="p-2">Miktar</th><th className="p-2 text-right">Birim fiyat</th><th className="p-2 text-right">İsk.</th><th className="p-2 text-right">Net tutar</th></tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {rows.map(({ it, a }, i) => (
-              <tr key={i} className="hover:bg-white">
-                <td className="p-2 font-medium text-slate-900"><div className="flex items-center gap-2"><span className="flex-1 min-w-0">{it.productName}</span>{ask(it)}</div></td>
-                <td className="p-2 text-slate-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
-                <td className="p-2 text-right text-slate-600 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.price)} ${a.cur}` : '-'}</td>
-                <td className="p-2 text-right text-slate-600 whitespace-nowrap">{a.disc > 0 ? pct(a.disc) : '-'}</td>
-                <td className="p-2 text-right font-bold text-slate-900 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {/* Resmi teklifteki sütunlar, hepsi tek satırda; ad çok uzunsa tablo yana kayar */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left whitespace-nowrap">
+            <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+              <tr><th className="p-2">Malzeme / Ürün</th><th className="p-2 text-right">Miktar</th><th className="p-2 text-right">Birim fiyat</th><th className="p-2 text-right">İsk.</th><th className="p-2 text-right">Net birim fiyat</th><th className="p-2 text-right">Net tutar</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {rows.map(({ it, a }, i) => (
+                <tr key={i} className="hover:bg-white text-slate-600 text-right">
+                  <td className="p-2 text-left font-medium text-slate-900">{it.productName}</td>
+                  <td className="p-2">{it.quantity} {it.unit}</td>
+                  <td className="p-2">{a.price > 0 ? trMoney(a.price) : '-'}</td>
+                  <td className="p-2">{a.disc > 0 ? pct(a.disc) : '-'}</td>
+                  <td className="p-2">{a.price > 0 ? trMoney(a.netUnit) : '-'}</td>
+                  <td className="p-2 font-bold text-slate-900">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {curs.length > 0 && (
           <div className="border-t border-slate-300 bg-white px-3 py-2 sm:px-2">
-            <table className={`w-full ${curs.length === 1 ? 'sm:w-72 sm:ml-auto' : 'sm:w-96 sm:ml-auto'}`}>
+            <table className={`w-full ${['', 'sm:w-72', 'sm:w-96', 'sm:w-[30rem]'][curs.length]} sm:ml-auto`}>
               <tbody>
                 {lines.map(([label, k]) => (
                   <tr key={k} className={k === 'grand' ? 'border-t border-slate-200 font-bold text-slate-900' : k === 'net' ? 'font-semibold text-slate-900' : 'text-slate-600'}>

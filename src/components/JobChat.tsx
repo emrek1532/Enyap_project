@@ -57,7 +57,7 @@ export const useWide = (q = WIDE) => {
   return w;
 };
 
-export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; className?: string }> = ({ job, children, className = '' }) => {
+export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; className?: string; /** Konuşmada "Kalem seç" listesi */ items?: string[] }> = ({ job, children, className = '', items }) => {
   const chat = useJobChat();
   const big = useWide('(min-width: 640px)');
   const [pane, setPane] = useState<'info' | 'chat'>('info');
@@ -126,7 +126,7 @@ export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; class
                 <button type="button" onClick={() => { setPane('info'); setItem(''); }} aria-label="Mesajı kapat" className="w-10 h-10 flex items-center justify-center rounded-xl hover:bg-white/15"><X className="w-4 h-4" /></button>
               </div>
             )}
-            <Conversation key={`${job.requestId || ''}${job.quoteId || ''}${job.purchaseId || ''}`} job={job} list={list} item={item} setItem={setItem} />
+            <Conversation key={`${job.requestId || ''}${job.quoteId || ''}${job.purchaseId || ''}`} job={job} list={list} item={item} setItem={setItem} items={items} />
           </div>
         )}
       </div>
@@ -324,7 +324,8 @@ export const Composer: React.FC<{
   );
 };
 
-const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void }> = ({ job, list, item, setItem }) => {
+const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void; items?: string[] }> = ({ job, list, item, setItem, items = [] }) => {
+  const [picking, setPicking] = useState(false);
   const { meId, load, markRead } = useJobChat()!;
   // Cevaplanacak soru: '' = ilk açık soru, 'yeni' = yeni soru/mesaj
   const [reply, setReply] = useState('');
@@ -359,6 +360,16 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
         <TypingBubble keys={typingKeys(job)} />
       </div>
       <div className="shrink-0 bg-white border-t border-slate-200 pb-safe">
+        {items.length > 0 && !item && !quote && (
+          <div className="px-3 pt-2">
+            <button type="button" onClick={() => setPicking(v => !v)} aria-expanded={picking} className="h-9 px-3 rounded-lg border border-[#cfe3f3] bg-white text-[12.5px] font-bold text-[#025295]">{picking ? 'Vazgeç' : 'Kalem seç'}</button>
+            {picking && (
+              <div className="mt-2 max-h-44 overflow-y-auto overscroll-contain rounded-xl border border-slate-200 divide-y divide-slate-100">
+                {items.map((x, i) => <button key={i} type="button" onClick={() => { setItem(x); setPicking(false); }} className="w-full text-left px-3 py-2.5 text-[13px] break-words hover:bg-slate-50">{x}</button>)}
+              </div>
+            )}
+          </div>
+        )}
         <Composer job={job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quote={quote} onQuoteClear={() => setQuote(null)} />
       </div>
     </>
