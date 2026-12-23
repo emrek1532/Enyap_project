@@ -37,12 +37,16 @@ const subs = new Set<() => void>();
 const bump = () => { version++; subs.forEach(f => f()); };
 
 async function loadCatalog() {
-  const r = await fetch('/products/katalog.json');
+  // Sürüm adreste: güncellemeden sonraki ilk açılışta service worker eski sürümün listesini veriyordu
+  const r = await fetch(`/products/katalog.json?v=${__APP_VERSION__}`);
   if (!r.ok) throw new Error('katalog');
-  const j = await r.json() as { specs: Record<string, string[]>; lists: Record<string, { img: string; src: string; spec: number | null; codes: string[] }[]> };
+  const j = await r.json() as { specs: Record<string, string[]>; lists: Record<string, { img: string; src: string; spec: number | null; codes: string[]; fams?: string[] }[]> };
   for (const [list, models] of Object.entries(j.lists)) {
-    for (const m of models) for (const c of m.codes) {
-      catalog.set(`${list}|c:${c}`, { url: `/products/${m.img}`, source: m.src, specs: m.spec ? j.specs[m.spec] : undefined });
+    for (const m of models) {
+      const info = { url: `/products/${m.img}`, source: m.src, specs: m.spec ? j.specs[m.spec] : undefined };
+      for (const c of m.codes) catalog.set(`${list}|c:${c}`, info);
+      // Kodsuz listeler (Sardogan, ERG, Nesil…): ürünün ölçüsüz adıyla (famKey ile aynı kural)
+      for (const f of m.fams || []) catalog.set(`${list}|n:${f}`.slice(0, 300), info);
     }
   }
 }
@@ -62,7 +66,7 @@ function load() {
 }
 
 export function photoOf({ own, sup }: PhotoRef): PhotoInfo {
-  const cat = sup && sup.code ? catalog.get(codeKey(sup)) : undefined;
+  const cat = sup ? (sup.code && catalog.get(codeKey(sup))) || catalog.get(famKey(sup)) : undefined;
   for (const k of [own && ownKey(own), sup && sup.code && codeKey(sup), sup && famKey(sup)]) {
     if (k && manual.has(k)) return { url: manual.get(k)!, source: manual.get(k) ? 'elle eklendi' : undefined, specs: cat?.specs };
   }
