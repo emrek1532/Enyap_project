@@ -1,4 +1,4 @@
-import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
 import { navTransition, navDir } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
 import { NotifCover } from './components/NotifCover';
@@ -60,7 +60,7 @@ import { MessagesPanel } from './components/MessagesPanel';
 import { BottomNav, notifApp } from './components/BottomNav';
 import { NOTIFS } from './lib/homeDock';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
-import { useInbox } from './lib/notifInbox';
+import { markNotifOpened, useInbox } from './lib/notifInbox';
 import { markRequestSeen, useRequestNews } from './lib/requestNews';
 import { markQuoteSeen, useQuoteNews } from './lib/quoteNews';
 import { useSeenSync } from './lib/seenMarks';
@@ -625,7 +625,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [startUrl] = useState(takeStartUrl);
   useEffect(() => {
     // Bildirimle açılış: talep, sipariş ve not ana sayfanın üstünde pencerede açılır (teklif, mesaj, rapor aşağıda)
-    if (!startUrl || !/[?&]open-(request|purchase|note)=/.test(startUrl)) return;
+    if (!startUrl) return;
+    if (!/[?&]open-(request|purchase|note)=/.test(startUrl)) { markNotifOpened(startUrl); return; }
     window.history.replaceState(window.history.state, '', '/');
     openPushRef.current(startUrl);
   }, [startUrl]);
@@ -1142,6 +1143,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   useEffect(answerChatOpen, []);
   // Uygulama açıkken telefonun bildirimine dokunulursa kayıt bulunulan sayfanın üstünde açılır
   openPushRef.current = url => {
+    markNotifOpened(url);
     const p = new URLSearchParams(url.split('?')[1] || '');
     const q = p.get('open-quote'), nt = p.get('open-note');
     // Kayıt bildirimden yeni olabilir: cihazda yoksa değişenler indirilir, gelince açılır

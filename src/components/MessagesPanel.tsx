@@ -198,7 +198,7 @@ export const MessagesPanel: React.FC<{
           <div className="shrink-0 px-3 py-2.5 border-b border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Konuşmalar">
             {tabBtn('acik', 'Açık', open.length + (talk ? 1 : 0))}
             {tabBtn('cevap', 'Cevap ver', answer.length, true)}
-            {tabBtn('eski', wide ? 'Önceki' : 'Önceki konuşmalar')}
+            {tabBtn('eski', 'Önceki')}
           </div>
           {tab === 'eski' && (
             <div className="shrink-0 px-3 py-2.5 border-b border-slate-100"><div className="relative">
