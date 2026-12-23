@@ -1,22 +1,25 @@
 /**
- * Mikro teklif kontrolü: PDF'teki kalemleri fiyat listeleri ve geçmiş tekliflerle karşılaştırır. Uyarı verir, kaydı engellemez;
- * kırmızı (hata) yoktur: "warn" sarı (bakılması gereken), "info" gri (bilgi).
+ * Mikro teklif kontrolü: PDF'teki kalemleri fiyat listeleri ve geçmiş tekliflerle karşılaştırır.
+ *
+ * Seviyeler: "red" kritik (iskonto bu firmaya en son verilenden fazla ya da aynı teklifte markanın çoğundan farklı; kaydederken onay ve
+ * sebep istenir), "warn" sarı (diğer fiyat/iskonto uyuşmazlıkları), "info" gri (bilgi: listeye bağlı değil, ilk kez veriliyor).
  *
  * Kurallar (697 teklifin analizinden):
  * - Fiyat: teklifteki birim fiyat güncel liste fiyatıyla karşılaştırılır. Liste güncellenince Mikro'daki fiyatlar bir süre eski kalır
- *   (ya da tersi): aynı markanın birden çok kaleminde fark aynı oransa bu tek tek uyarı değil, markaya tek bir "liste değişmiş" notudur.
+ *   (ya da tersi): aynı markanın birden çok kaleminde fark aynı oransa kalemlere "liste değişmiş" yazılır.
  *   Eski tekliflerdeki fiyatlarla karşılaştırma yalnız listeye bağlı olmayan ürünlerde yapılır (listesi olanda eski fiyat zaten eskidir).
  * - İskonto marka (fiyat listesi) bazındadır: aynı teklifte aynı markanın kalemleri aynı iskontoyu alır (%95). Beklenen iskonto önce bu
- *   firmanın o markada en son aldığı (%63 birebir), yoksa markanın son 6 aydaki aralığı, yoksa liste iskontosu. Fazlası sarı, azı gri.
+ *   firmanın o markada en son aldığı (%63 birebir), yoksa markanın son 6 aydaki aralığı, yoksa liste iskontosu.
  *   Ayrı hafıza tutulmaz; geçmiş teklifler anında okunur (`quote_brand_ref`).
  * - Vade: peşin (PEŞİN / KREDİ KARTI) teklif yalnız peşin tekliflerle, vadeli (GÜN'lü ya da vadesi boş) yalnız vadelilerle karşılaştırılır.
+ * - İskonto formda değişince sunucuya gidilmez: okunan liste ve geçmiş bilgisiyle yeniden değerlendirilir (`evaluateCheck`).
  */
 import { trNum } from './num';
 import { supabase } from './supabase';
 import { CatalogHit, PdfQuote, catalogLookup } from './pdfQuote';
 import { Quote, QuoteItem } from '../types';
 
-export type CheckLevel = 'ok' | 'info' | 'warn';
+export type CheckLevel = 'ok' | 'info' | 'warn' | 'red';
 
 export interface CheckIssue { level: Exclude<CheckLevel, 'ok'>; text: string; kind?: 'price' | 'discount' | 'nolist' | 'catalog' }
 
@@ -27,9 +30,9 @@ export interface CheckRow {
   list?: { id: string; name: string; date: string; price: number; currency: string; discount: number };
   issues: CheckIssue[];
   level: CheckLevel;
-  /** Marka notunda anlatılan sorun bu kalemi de kapsıyor (yazısı notta, kalemde tekrarlanmaz); böyle kalem "uyumlu" sayılmaz */
-  noted?: { price?: 'info'; discount?: 'warn' | 'info' };
-  /** Kurala göre beklenen iskonto (sarı uyarıda "düzelt" düğmesi bunu yazar) */
+  /** Bu firmaya son verilen iskonto (listeliyse markada, listesizse aynı üründe; aynı vadede) */
+  prev?: { discount: number; quote: string; date: string };
+  /** Kurala göre beklenen iskonto ("düzelt" düğmesi bunu yazar) */
   expected?: number;
   /** Aynı ürünün en son verildiği teklif (önce aynı firma) */
   history?: { customer: string; date: string; quoteNumber: string; discount: number; own: boolean; price?: number; currency?: string; /** Aynı vadede geçmiş yoksa diğer vadedeki teklif (yalnız bilgi): 'peşin' / 'vadeli' */ otherTerm?: string };
@@ -39,9 +42,6 @@ export interface CheckRow {
   linked?: string;
 }
 
-/** Marka (fiyat listesi) bazında not: iskonto kuralı ve toplu fiyat farkı */
-export interface BrandNote { list: string; level: Exclude<CheckLevel, 'ok'>; text: string }
-
 export interface Suggestion { id: number; list: string; name: string; price: number; currency: string; discount: number; score: number; /** Liste fiyatı teklifteki birim fiyatla birebir */ priceHit?: boolean }
 
 interface ListHit { list_id: string; price: number; currency: string; our_code: string }
@@ -49,8 +49,12 @@ interface ListHit { list_id: string; price: number; currency: string; our_code: 
 const fmt = (v: number, cur = '') => trNum(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (cur ? ` ${cur === 'TRY' ? 'TL' : cur}` : '');
 const pct = (v: number) => `%${trNum(v, { maximumFractionDigits: 2 })}`;
 const day = (iso: string) => (iso || '').slice(0, 10).split('-').reverse().join('.');
-export const levelOf = (issues: CheckIssue[], noted?: CheckRow['noted']): CheckLevel =>
-  (noted?.discount === 'warn' || issues.some(x => x.level === 'warn') ? 'warn' : issues.length || noted?.price || noted?.discount ? 'info' : 'ok');
+const levelOf = (issues: CheckIssue[]): CheckLevel =>
+  (issues.some(x => x.level === 'red') ? 'red' : issues.some(x => x.level === 'warn') ? 'warn' : issues.length ? 'info' : 'ok');
+/** Fiyat ve iskontosu karşılaştırılamadı: katalogda ya da fiyat listelerinde yok (gri) */
+export const isUnchecked = (r: CheckRow) => r.level === 'info' && r.issues.some(x => x.kind === 'nolist' || x.kind === 'catalog');
+/** Önerilen iskontodan farklı mı (düzeltilebilir) */
+export const isFixable = (r: CheckRow) => r.expected !== undefined && Math.abs((r.item.discount || 0) - r.expected) >= 0.05;
 const priceEq = (a: number, b: number) => Math.abs(a - b) <= Math.max(0.011, b * 0.005);
 
 export async function checkQuote(pdf: Pick<PdfQuote, 'items'>, quotes: Pick<Quote, 'createdAt' | 'items'>[] = []): Promise<CheckRow[]> {
@@ -81,17 +85,17 @@ export async function checkQuote(pdf: Pick<PdfQuote, 'items'>, quotes: Pick<Quot
     const issues: CheckIssue[] = [];
     const cur = item.currency || 'TRY';
     if (!code && found[i].dupes) {
-      issues.push({ level: 'warn', kind: 'catalog', text: `Katalogda aynı adlı ${found[i].dupes} kart var; hangisi olduğu ayırt edilemedi, kodu elle seçin (Mikro'da çift kaydı düzeltin)` });
-      return { item, issues, level: 'warn' as const };
+      issues.push({ level: 'info', kind: 'catalog', text: `Katalogda aynı adlı ${found[i].dupes} kart var; hangisi olduğu ayırt edilemedi, kodu elle seçin (Mikro'da çift kaydı düzeltin)` });
+      return { item, issues, level: 'info' as const };
     }
     if (!code) {
-      issues.push({ level: 'warn', kind: 'catalog', text: 'Ürün katalogda bulunamadı: ad Mikro\'daki ürün kartıyla aynı değil ya da yeni ürün' });
-      return { item, issues, level: 'warn' as const };
+      issues.push({ level: 'info', kind: 'catalog', text: 'Ürün katalogda bulunamadı: ad Mikro\'daki ürün kartıyla aynı değil ya da yeni ürün' });
+      return { item, issues, level: 'info' as const };
     }
     const cands = (hits.get(code) || []).filter(h => lists.has(h.list_id));
     if (!cands.length) {
-      issues.push({ level: 'warn', kind: 'nolist', text: 'Ürün hiçbir fiyat listesine bağlı değil; fiyat ve iskonto listeyle kontrol edilemedi' });
-      return { item, code, issues, level: 'warn' as const };
+      issues.push({ level: 'info', kind: 'nolist', text: 'Ürün hiçbir fiyat listesine bağlı değil; fiyat ve iskonto listeyle kontrol edilemedi' });
+      return { item, code, issues, level: 'info' as const };
     }
     // Aynı ürün birden çok listede olabilir: teklif fiyatıyla tutan liste, yoksa aynı para birimli olan
     const close = (h: ListHit) => h.currency === cur && priceEq(item.unitPrice, h.price);
@@ -169,95 +173,98 @@ export function compareWithHistory(rows: CheckRow[], quotes: Quote[], customerNa
     const prevCur = ref.it.currency || ref.q.currency || 'TRY';
     const history = { customer: ref.q.customerName, date: ref.q.createdAt, quoteNumber: ref.q.quoteNumber, discount: ref.it.discount || 0, own: !!own, price: ref.it.unitPrice, currency: prevCur, otherTerm };
     if (r.list || otherTerm) return { ...r, history };
+    const prev = own ? { discount: ref.it.discount || 0, quote: ref.q.quoteNumber, date: ref.q.createdAt } : undefined;
     const issues = [...r.issues];
     const who = own ? 'Bu firmaya' : `${ref.q.customerName} firmasına`;
     const was = ref.it.discount || 0, now = r.item.discount || 0;
     if (Math.abs(was - now) >= 0.05) {
-      issues.push({ level: now > was ? 'warn' : 'info', kind: 'discount', text: `${who} en son ${day(ref.q.createdAt)} tarihli ${ref.q.quoteNumber} teklifinde ${pct(was)} iskonto verilmiş, bu teklifte ${pct(now)}` });
+      issues.push({ level: own && now > was ? 'red' : 'warn', kind: 'discount', text: `${who} en son ${day(ref.q.createdAt)} tarihli ${ref.q.quoteNumber} teklifinde ${pct(was)} iskonto verilmiş, bu teklifte ${pct(now)}` });
     }
     const cur = r.item.currency || 'TRY';
     const was$ = ref.it.unitPrice || 0, now$ = r.item.unitPrice || 0;
     if (was$ > 0 && now$ > 0 && (prevCur !== cur || !priceEq(now$, was$))) {
       const ch = prevCur === cur ? Math.round(((now$ - was$) / was$) * 1000) / 10 : null;
-      issues.push({ level: 'info', kind: 'price', text: `Birim fiyat: ${who.toLocaleLowerCase('tr')} en son ${ref.q.quoteNumber} teklifinde ${fmt(was$, prevCur)}, bu teklifte ${fmt(now$, cur)}${ch !== null ? ` (${ch > 0 ? '+' : '-'}${pct(Math.abs(ch))})` : ''}` });
+      issues.push({ level: 'warn', kind: 'price', text: `Birim fiyat: ${who.toLocaleLowerCase('tr')} en son ${ref.q.quoteNumber} teklifinde ${fmt(was$, prevCur)}, bu teklifte ${fmt(now$, cur)}${ch !== null ? ` (${ch > 0 ? '+' : '-'}${pct(Math.abs(ch))})` : ''}` });
     }
-    return { ...r, issues, level: levelOf(issues), history };
+    return { ...r, issues, level: levelOf(issues), history, prev, expected: own && now - was >= 0.05 ? was : undefined };
   });
 }
 
 type BrandRef = { list: string; own: { quote: string; date: string; discount: number } | null; range: { n: number; lo: number; hi: number; p25: number; p75: number } | null };
 
-/**
- * Marka kuralları: toplu fiyat farkı (liste değişmiş) ve marka iskontosu. Satırların fiyat uyarılarını gerektiğinde markaya tek nota
- * çevirir, iskonto için beklenen değeri (expected) yazar.
- */
-export async function applyBrandRules(rows: CheckRow[], customerName: string | null, quoteNumber: string | null, term: TermClass | null = null): Promise<{ rows: CheckRow[]; notes: BrandNote[] }> {
+/** Markaların geçmiş iskontoları (bu firmaya son verilen + son 6 ay aralığı); tek sorgu */
+async function fetchBrandRefs(rows: CheckRow[], customerName: string | null, quoteNumber: string | null, term: TermClass | null): Promise<BrandRef[]> {
   const ids = [...new Set(rows.filter(r => r.list).map(r => r.list!.id))];
-  if (!ids.length) return { rows, notes: [] };
-  const refs = new Map<string, BrandRef>();
-  const { data } = await supabase.rpc('quote_brand_ref', { p_customer: customerName || '', p_lists: ids, p_exclude: quoteNumber || null, p_term: term });
-  const tw = term ? ` ${termName(term)}` : '';
-  for (const x of (data || []) as BrandRef[]) refs.set(x.list, x);
-  const notes: BrandNote[] = [];
-  const out = rows.map(r => ({ ...r, issues: [...r.issues] }));
+  if (!ids.length) return [];
+  const { data, error } = await supabase.rpc('quote_brand_ref', { p_customer: customerName || '', p_lists: ids, p_exclude: quoteNumber || null, p_term: term });
+  if (error) throw error;
+  return (data || []) as BrandRef[];
+}
 
-  for (const id of ids) {
+/** Marka kuralları: toplu fiyat farkı (liste değişmiş) ve marka iskontosu; beklenen iskontoyu (expected) yazar. */
+export function applyBrandRules(rows: CheckRow[], brandRefs: BrandRef[], term: TermClass | null = null): CheckRow[] {
+  const refs = new Map(brandRefs.map(x => [x.list, x]));
+  const tw = term ? ` ${termName(term)}` : '';
+  const out = rows.map(r => ({ ...r, issues: [...r.issues] }));
+  const differs = (a: number, b: number) => Math.abs(a - b) >= 0.05;
+
+  for (const id of new Set(out.filter(r => r.list).map(r => r.list!.id))) {
     const group = out.filter(r => r.list?.id === id);
     const brand = group[0].list!.name;
     const listDate = group[0].list!.date;
 
-    // 1) Fiyat: farkı aynı oranda olan kalemler → liste değişmiş (tek not, gri)
+    // 1) Fiyat: farkı aynı oranda olan kalemler → liste değişmiş
     const diff = group.filter(r => r.issues.some(x => x.kind === 'price') && r.list!.currency === (r.item.currency || 'TRY') && r.list!.price > 0);
     const ratios = diff.map(r => r.item.unitPrice / r.list!.price).sort((a, b) => a - b);
     const med = ratios[Math.floor(ratios.length / 2)];
     const same = diff.filter(r => Math.abs(r.item.unitPrice / r.list!.price - med) <= 0.015);
     if (same.length >= 2 || (same.length === 1 && group.length === 1 && same[0].history?.price && priceEq(same[0].item.unitPrice, same[0].history.price))) {
       const ch = Math.round((med - 1) * 1000) / 10;
-      notes.push({ list: brand, level: 'info', text: ch < 0
-        ? `${brand}: ${same.length} kalemde teklif fiyatı güncel listeden (${listDate}) ${pct(-ch)} düşük. Liste yenilenmiş, Mikro'daki fiyatlar eski olabilir.`
-        : `${brand}: ${same.length} kalemde teklif fiyatı listeden (${listDate}) ${pct(ch)} yüksek. Mikro'da yeni fiyat var, sistemdeki liste eski olabilir: yeni listeyi yükleyin.` });
-      for (const r of same) { r.issues = r.issues.filter(x => x.kind !== 'price'); r.noted = { ...r.noted, price: 'info' }; }
+      const n = same.length > 1 ? `${same.length} kalemde` : 'bu kalemde';
+      const text = ch < 0
+        ? `${brand}: ${n} teklif fiyatı güncel listeden (${listDate}) ${pct(-ch)} düşük. Liste yenilenmiş, Mikro'daki fiyatlar eski olabilir.`
+        : `${brand}: ${n} teklif fiyatı listeden (${listDate}) ${pct(ch)} yüksek. Mikro'da yeni fiyat var, sistemdeki liste eski olabilir: yeni listeyi yükleyin.`;
+      for (const r of same) r.issues = [...r.issues.filter(x => x.kind !== 'price'), { level: 'warn', kind: 'price', text }];
     }
 
-    // 2) İskonto: markanın bu teklifteki iskontosu (en çok kullanılan) ve kalem farkları
+    // 2) İskonto: markanın bu teklifteki iskontosu (en çok kullanılan), bu firmaya son verilen, yoksa son 6 ay, yoksa liste iskontosu
     const count = new Map<number, number>();
     for (const r of group) count.set(r.item.discount || 0, (count.get(r.item.discount || 0) || 0) + 1);
     const mode = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
-    if (count.size > 1) {
-      for (const r of group) if (Math.abs((r.item.discount || 0) - mode) >= 0.05) {
-        r.issues.push({ level: 'warn', kind: 'discount', text: `Aynı teklifte ${brand} kalemlerinin çoğunda ${pct(mode)}, bu kalemde ${pct(r.item.discount || 0)}` });
-        r.expected = mode;
-      }
-    }
     const ref = refs.get(id);
+    const own = ref?.own ? { discount: Number(ref.own.discount), quote: ref.own.quote, date: ref.own.date } : undefined;
+    const range = ref?.range && ref.range.n >= 3 ? ref.range : null;
     const ld = group[0].list!.discount;
-    // Nottaki iskontodan farklı olan kalemler işaretlenir
-    const mark = (want: number, level: 'warn' | 'info') => {
-      for (const r of group) if (Math.abs((r.item.discount || 0) - want) >= 0.05) r.noted = { ...r.noted, discount: level };
-    };
-    let expected: number | null = null, why = '';
-    if (ref?.own) { expected = Number(ref.own.discount); why = `bu firmaya en son ${day(ref.own.date)} tarihli${tw} ${ref.own.quote} teklifinde ${pct(expected)} verilmiş`; }
-    else if (ref?.range && ref.range.n >= 3) {
-      const { lo, hi, p25, p75 } = ref.range;
-      if (mode > Number(hi) + 0.05) { expected = Number(p75); why = `son 6 ayda${tw} tekliflerde en fazla ${pct(Number(hi))} verilmiş (genelde ${pct(Number(p25))}–${pct(Number(p75))})`; }
-      else notes.push({ list: brand, level: 'info', text: `${brand}: bu firmaya daha önce${tw} verilmemiş; son 6 ayda${tw} tekliflerde ${pct(Number(lo))}–${pct(Number(hi))} (genelde ${pct(Number(p25))}–${pct(Number(p75))}), bu teklifte ${pct(mode)}.` });
-    } else if (ld > 0 && term === 'cash') {
-      // Peşin geçmişi yok: liste iskontosu genelde vadeli içindir, peşinde fazlası olağan (yalnız bilgi)
-      if (Math.abs(mode - ld) >= 0.05) {
-        notes.push({ list: brand, level: 'info', text: `${brand}: peşin teklif geçmişi yok; liste iskontosu ${pct(ld)}, bu peşin teklifte ${pct(mode)}.` });
-        mark(ld, 'info');
+    for (const r of group) {
+      const now = r.item.discount || 0;
+      const add = (level: CheckIssue['level'], text: string) => r.issues.push({ level, kind: 'discount', text });
+      if (own) {
+        r.prev = own;
+        if (differs(now, own.discount)) {
+          const more = now > own.discount;
+          add(more ? 'red' : 'warn', `${brand}: bu firmaya en son ${day(own.date)} tarihli${tw} ${own.quote} teklifinde ${pct(own.discount)} verilmiş, bu teklifte ${pct(now)}${more ? ' (fazla)' : ''}.`);
+          if (more) r.expected = own.discount;
+        }
+      } else if (range) {
+        const lo = Number(range.lo), hi = Number(range.hi), usual = `genelde ${pct(Number(range.p25))}–${pct(Number(range.p75))}`;
+        if (now > hi + 0.05) {
+          add('warn', `${brand}: son 6 ayda${tw} tekliflerde en fazla ${pct(hi)} verilmiş (${usual}), bu teklifte ${pct(now)}.`);
+          r.expected = Number(range.p75);
+        } else add(now < lo - 0.05 ? 'warn' : 'info', `${brand}: bu firmaya ilk kez${tw} veriliyor; son 6 ayda${tw} tekliflerde ${pct(lo)}–${pct(hi)} (${usual}), bu teklifte ${pct(now)}.`);
+      } else if (ld > 0 && differs(now, ld)) {
+        // Liste iskontosu genelde vadeli içindir; peşinde fazlası olağan (yalnız bilgi)
+        if (term === 'cash') add('info', `${brand}: peşin teklif geçmişi yok; liste iskontosu ${pct(ld)}, bu peşin teklifte ${pct(now)}.`);
+        else { add('warn', `${brand}: liste iskontosu ${pct(ld)}, bu teklifte ${pct(now)}.`); if (now > ld) r.expected = ld; }
       }
-    } else if (ld > 0) { expected = ld; why = `liste iskontosu ${pct(ld)}`; }
-    if (expected !== null && Math.abs(mode - expected) >= 0.05) {
-      const more = mode > expected;
-      notes.push({ list: brand, level: more ? 'warn' : 'info', text: `${brand}: ${why}, bu teklifte ${pct(mode)}${more ? ' (fazla)' : ''}.` });
-      mark(expected, more ? 'warn' : 'info');
-      // Fazla verilmişse markanın tüm kalemleri beklenen iskontoya çekilebilir
-      if (more) for (const r of group) r.expected = expected;
+      // Markanın çoğundan farklı; bu firmaya son verilen oranda olan kalem doğrudur, işaretlenmez
+      if (differs(now, mode) && !(own && !differs(now, own.discount))) {
+        add('red', `Aynı teklifte ${brand} kalemlerinin çoğunda ${pct(mode)}, bu kalemde ${pct(now)}.`);
+        if (r.expected === undefined) r.expected = own && mode > own.discount ? own.discount : mode;
+      }
+      r.level = levelOf(r.issues);
     }
-    for (const r of group) r.level = levelOf(r.issues, r.noted);
   }
-  return { rows: out, notes };
+  return out;
 }
 
 /**
@@ -279,12 +286,35 @@ export async function suggestMatches(rows: CheckRow[]): Promise<CheckRow[]> {
   return rows.map(r => (r.code && !r.list && by.has(r.code) ? { ...r, suggest: by.get(r.code) } : r));
 }
 
-/** Tüm kontrol: liste + geçmiş + marka kuralları + eşleşme önerisi */
-export async function runQuoteCheck(items: QuoteItem[], quotes: Quote[], customerName: string | null, quoteNumber: string | null, paymentTerm?: string | null): Promise<{ rows: CheckRow[]; notes: BrandNote[] } | null> {
+/** Sunucudan okunanlar: iskonto değişince yeniden okunmaz, `evaluateCheck` bunlarla hesaplar */
+export interface CheckBase { ctx: string; customer: string | null; quoteNo: string | null; term: TermClass | null; listed: CheckRow[]; refs: BrandRef[]; suggest: Map<string, Suggestion[]> }
+
+const ctxOf = (customer: string | null, term: TermClass | null) => `${customer || ''}|${term || ''}`;
+const itemKey = (it: QuoteItem) => [it.code || '', it.productName.trim(), it.unitPrice || 0, it.currency || 'TRY'].join('|');
+const termOf = (t?: string | null) => (t ? termClass(t) : null);
+
+/** Okunan bilgi bu kalemler için hâlâ geçerli mi (yalnız iskonto/adet değişti ya da kalem silindi) */
+export const baseCovers = (b: CheckBase, items: QuoteItem[], customer: string | null, paymentTerm?: string | null) => {
+  if (b.ctx !== ctxOf(customer, termOf(paymentTerm))) return false;
+  const known = new Map(b.listed.map(r => [r.item.id, itemKey(r.item)]));
+  return items.every(it => known.get(it.id) === itemKey(it));
+};
+
+/** Kalemlerin şu anki iskontolarıyla sonucu hesaplar (sorgu yok); okunmamış kalemler atlanır */
+export function evaluateCheck(b: CheckBase, items: QuoteItem[], quotes: Quote[]): CheckRow[] {
+  const by = new Map(b.listed.map(r => [r.item.id, r]));
+  const rows = items.flatMap(it => { const r = by.get(it.id); return r && itemKey(r.item) === itemKey(it) ? [{ ...r, item: it }] : []; });
+  return applyBrandRules(compareWithHistory(rows, quotes, b.customer, b.quoteNo, b.term), b.refs, b.term)
+    .map(r => (b.suggest.has(r.item.id) ? { ...r, suggest: b.suggest.get(r.item.id) } : r));
+}
+
+/** Kontrol için gerekenleri okur: fiyat listeleri + geçmiş iskontolar + eşleşme önerileri. Listeler okunamazsa null. */
+export async function loadCheck(items: QuoteItem[], quotes: Quote[], customer: string | null, quoteNo: string | null, paymentTerm?: string | null): Promise<CheckBase | null> {
   const listed = await checkQuote({ items }, quotes).catch(() => null);
   if (!listed) return null;
-  const term = paymentTerm ? termClass(paymentTerm) : null;
-  const hist = compareWithHistory(listed, quotes, customerName, quoteNumber, term);
-  const ruled = await applyBrandRules(hist, customerName, quoteNumber, term).catch(() => ({ rows: hist, notes: [] as BrandNote[] }));
-  return { rows: await suggestMatches(ruled.rows), notes: ruled.notes };
+  const term = termOf(paymentTerm);
+  const [refs, sug] = await Promise.all([fetchBrandRefs(listed, customer, quoteNo, term).catch(() => null), suggestMatches(listed).catch(() => listed)]);
+  // Geçmiş iskontolar okunamadıysa kritik fark görülemez: "uyumlu" demek yerine kontrol yapılmamış sayılır
+  if (!refs) return null;
+  return { ctx: ctxOf(customer, term), customer, quoteNo, term, listed, refs, suggest: new Map(sug.filter(r => r.suggest).map(r => [r.item.id, r.suggest!])) };
 }

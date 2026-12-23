@@ -72,6 +72,10 @@ export interface Quote {
   /** Ekip "Siparişe aldım" dedi (sunucu yazar) */
   processedAt?: string | null;
   processedBy?: string | null;
+  /** Fazla iskontoyla bilerek kaydedildi: sebep (undefined = bilinmiyor, sunucuya gönderilmez); kaydeden ve zamanı sunucu yazar */
+  discountNote?: string | null;
+  discountNoteBy?: string | null;
+  discountNoteAt?: string | null;
 }
 
 export interface QuickNote {

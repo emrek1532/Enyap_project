@@ -66,7 +66,7 @@ Kullanıcı yazılım ve yapay zekâyı öğrenmek istiyor: her işte, yapılan 
 - `docs/fiyat-listesi.md`: fiyat listesi yükleme (PDF/Excel), SQL eşleştirme kuralları, öğrenme, Excel şablonu. `suppliers.ts`, `pricelistCore.ts`, `pricelist-import`.
 - `docs/yapay-zeka.md`: Tekliflere sor (RAG), Teklif hazırla ajanı, hızlı araçlar (Ara/Sor/Sesle), müşteri talebi okuma.
 - `docs/arayuz.md`: yerleşim (menü, bantlar, ana sayfa), liste sayfaları, pencere stili, hız kuralları, deneme sayfaları (`/preview3/...`).
-- `docs/mikro-kontrol.md`: "PDF'ten doldur" sonrası teklif kontrolü (`quoteCheck.ts`).
+- `docs/mikro-kontrol.md`: "PDF'ten doldur" sonrası teklif kontrolü (`quoteCheck.ts`, `QuoteCheckCard.tsx`; kırmızı iskontoda sebep penceresi, `quotes.discount_note`).
 - `docs/kestirme.md`: iPhone/iPad Kestirmeler'den teklif PDF'i yükleme, anahtar, kontrol kuralları, kurulum adımları.
 - `docs/yedek.md`: haftalık otomatik yedek (pazar 03:17, gizli kova `backups`, son 8; Edge Function `weekly-backup`, denetim bildirimi), elle yedek ve geri yükleme.
 - `docs/yonetim-izinler.md`: Kişi Ekle, `profiles.perms`, modüller/bayraklar, teklif sahipliği ve paylaşım.
