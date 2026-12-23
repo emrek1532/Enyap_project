@@ -1,6 +1,6 @@
 /**
  * Mesajlar (WhatsApp düzeni): listede her konu (talep, teklif, sipariş, müşteri) ve düz "Sohbet" tek satır: başlık + son mesaj.
- * Dokununca konuşma açılır (telefonda tam ekran, geniş ekranda listenin sağında). Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
+ * Dokununca konuşma açılır (telefonda tam ekran, geniş ekranda listenin sağında). Soran "Tamam, bitti" ya da "Kapat" deyince konu "Önceki konuşmalar"a geçer.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowLeft, Building2, Check, ExternalLink, FileText, Inbox, MessageCircle, MoreVertical, PencilLine, Search, Trash2, Truck, X } from 'lucide-react';
@@ -9,7 +9,7 @@ import { isHeld, type QuoteRequest } from '../lib/requests';
 import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
-import { type JobMessage, type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
+import { type JobMessage, type JobRef, type Thread, cariId, isGenel, isSettled, openRevise, useJobChat } from '../lib/jobChat';
 import { Bubble, Composer, RemoveAsk, pill, replyTarget, useWide } from './JobChat';
 import { TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
@@ -82,11 +82,11 @@ export const MessagesPanel: React.FC<{
   const toCheck = (s: Subject) => !!s.req && !!s.req.quoteId && s.req.checkState === 'bekliyor' && isHeld(s.req) && canApprove(s.req);
   const canRevise = (s: Subject) => !!s.req?.quoteId && canApprove(s.req) && s.req.checkState !== 'revize' && (isHeld(s.req) || (s.req.status === 'yuklendi' && !!s.quote && s.quote.status !== 'onaylandi' && s.quote.status !== 'iptal'));
 
-  // Açık konu: cevaplanmamış soru, bitmemiş revize ya da okunmamış mesaj. Sayfadayken biten konu gözün önünden kaçmaz,
+  // Açık konu: kapatılmamış her konuşma (soru olsun olmasın, hangi pencereden yazılırsa yazılsın). Sayfadayken biten konu gözün önünden kaçmaz,
   // "Kapat"la ya da sayfaya bir sonraki girişte Önceki konuşmalar'a geçer.
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
   const [closed, setClosed] = useState<ReadonlyMap<string, string>>(() => new Map());
-  const pending = (t: Thread) => t.ask.length > 0 || t.wait.length > 0 || t.unread > 0 || t.msgs.some(m => m.isQuestion && !m.doneAt);
+  const pending = (t: Thread) => t.ask.length > 0 || t.wait.length > 0 || t.unread > 0 || t.msgs.some(m => m.isQuestion && !m.doneAt) || !isSettled(t.msgs);
   const keep = (key: string) => { setKept(s => (s.has(key) ? s : new Set(s).add(key))); setClosed(m => { if (!m.has(key)) return m; const n = new Map(m); n.delete(key); return n; }); };
   const rows = threads.map(t => ({ t, s: subjOfThread(t) }));
   const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s)));
@@ -131,7 +131,7 @@ export const MessagesPanel: React.FC<{
   }, []);
 
   const closeTopic = async (t: Thread) => {
-    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); setClosed(m => new Map(m).set(t.key, t.last.id)); leave(); }
+    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); await chat.closeThread(t.key, t.last.createdAt); setClosed(m => new Map(m).set(t.key, t.last.id)); leave(); }
     catch { setErr('Kapatılamadı, tekrar deneyin.'); }
   };
   const openRecord = (s: Subject) => {
@@ -267,7 +267,7 @@ const statusPill = (t: Thread, check: boolean, short = false) => t.ask.length ? 
   : t.got.length ? <span className={`${pill} bg-sky-100 text-sky-800`}>Cevap geldi</span>
   : t.wait.length ? <span className={`${pill} bg-amber-100 text-amber-800`}>Cevap bekliyor</span>
   : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
-  : short ? null : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
+  : short || !isSettled(t.msgs) ? null : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
 
 /** Listedeki tek satır: başlık, iş bilgisi, son mesaj; sağda saat ve okunmamış sayısı */
 const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?: JobMessage; msgs: JobMessage[]; meId: string; status?: React.ReactNode; active: boolean; onClick: () => void }> = ({ icon, title, sub, last, msgs, meId, status, active, onClick }) => {

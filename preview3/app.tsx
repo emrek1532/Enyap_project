@@ -241,6 +241,7 @@ const ChatDemo = () => {
     edit: async (id: string, body: string) => setL(x => x.map(m => (m.id === id ? { ...m, body, editedAt: ago(0) } : m))),
     closeTalk: q.get('user') ? undefined : async () => { const at = ago(0); setL(x => x.map(m => (m.quoteId?.startsWith('genel:') && !m.doneAt ? { ...m, doneAt: at } : m))); },
     remove: q.get('user') ? undefined : async (y: any) => setL(x => x.filter(m => (y.id ? m.id !== y.id : m.thread !== y.thread))),
+    closeThread: async (t: string) => { const at = ago(0); setL(x => x.map(m => (m.thread === t && !m.isQuestion && !m.doneAt ? { ...m, doneAt: at } : m))); },
     markRead: (t: string) => setL(x => x.map(m => (m.thread === t && m.toUser === ME ? { ...m, readAt: ago(0) } : m))),
     send: async (j: any, m: any) => { const qid = j.quoteId === 'genel:yeni' ? 'genel:' + Date.now() : j.quoteId; const n = jm('n' + Date.now(), ME, 0, m.body, { ...m, src: j.src, quoteId: qid, requestId: j.requestId, thread: qid || j.requestId, readAt: null });
       setL(x => [...x, n]); return n; } };
