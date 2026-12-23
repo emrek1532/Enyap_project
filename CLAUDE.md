@@ -73,7 +73,7 @@ Kullanıcı yazılım ve yapay zekâyı öğrenmek istiyor: her işte, yapılan 
 - `docs/yonetim-izinler.md`: Kişi Ekle, `profiles.perms`, modüller/bayraklar, teklif sahipliği ve paylaşım.
 
 ## Kurallar
-- Sürüm: birleştirmeden hemen önce `origin/main`'deki sürüme bak, aynı numarayı kullanma (v1.63.2 iki kez çıktı, ilkini alan cihaz eskide kaldı; v1.63.3'ten beri `version.json`'daki `commit` da karşılaştırılır). Her güncellemede (her PR) `package.json` "version" bir artırılır (1.1.0 → 1.1.1 …; büyük özellikte ikinci hane: 1.2.0). Uygulamanın sağ üstünde `v…` olarak görünür (`__APP_VERSION__`).
+- Sürüm: birleştirmeden hemen önce `origin/main`'deki sürüme bak, aynı numarayı kullanma (v1.63.2 iki kez çıktı, ilkini alan cihaz eskide kaldı; v1.63.4'ten beri `version.json`'daki `commit` da karşılaştırılır). Her güncellemede (her PR) `package.json` "version" bir artırılır (1.1.0 → 1.1.1 …; büyük özellikte ikinci hane: 1.2.0). Uygulamanın sağ üstünde `v…` olarak görünür (`__APP_VERSION__`).
 - Token tasarrufu: SQL/araç sonuçlarını özet döndür (sayı + 5-10 örnek, `count`/`limit`); tüm listeyi ekrana dökme, toplu işi veritabanında yap. Kullanıcıya her yeni iş için yeni oturum öner.
 - SQL'de DELETE ve DROP kelimelerini yazma (onay adımı zaman aşımına uğruyor); silme gerekiyorsa SQL'i kullanıcıya ver.
 - Carilere (müşteriler) ekleme/çıkarma yapma; değişiklik öncesi yedek al.
