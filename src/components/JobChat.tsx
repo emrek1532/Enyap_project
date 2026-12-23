@@ -48,7 +48,7 @@ export const AskItem: React.FC<{ item: string }> = ({ item }) => {
 };
 
 const WIDE = '(min-width: 1024px)';
-const useWide = () => {
+export const useWide = () => {
   const [w, setW] = useState(() => matchMedia(WIDE).matches);
   useEffect(() => { const m = matchMedia(WIDE), f = () => setW(m.matches); m.addEventListener('change', f); return () => m.removeEventListener('change', f); }, []);
   return w;
