@@ -257,6 +257,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [activeTab, setActiveTabState] = useState<ActiveTab>('home');
   // Ana sayfadaki öneriden açılacak müşteri carisi
   const [focusCustomer, setFocusCustomer] = useState<string | null>(null);
+  /** Teklifler'de müşteri adına dokununca cari kartı sayfanın üstünde açılır */
+  const [overCustomer, setOverCustomer] = useState<string | null>(null);
   const [openMikro, setOpenMikro] = useState<boolean | File>(false); // File: paylaşılan Mikro bakiye dosyası
   // Ana sayfadan "Tahsilat / Harcama Ekle" ile gelince form açık başlasın
   const [ledgerStartNew, setLedgerStartNew] = useState<'collections' | 'expenses' | null>(null);
@@ -1382,6 +1384,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             revised={quoteNews}
             requests={requests}
             onOpenRequestOf={canReq ? openRequestOf : undefined}
+            onOpenCustomer={name => { const c = tabAllowed('customers') ? findCustomer(data.customers, name) : undefined; if (c) setOverCustomer(c.name); return !!c; }}
             currentRole={currentRole}
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
@@ -1653,6 +1656,17 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         <NoteOverlay notes={data.notes} currentRole={currentRole} onSaveNote={handleSaveNote} onDeleteNote={canRemove ? handleDeleteNote : noRemove}
           highlightId={notifNote} meId={profile.id} onClose={() => setNotifNote(null)} />
       )}
+      {/* Cari kartı, Teklifler'in üstünde (kapanınca liste yerinde kalır) */}
+      {overCustomer && (
+        <Suspense fallback={null}>
+          <CustomersPanel key={overCustomer} focusName={overCustomer} onCardClose={() => setOverCustomer(null)}
+            customers={data.customers || []} quotes={liveQuotes} collections={data.collections || []}
+            showCollections={can(profile, 'collections') && allowed(profile, 'balances')} canEdit={canCustomers} canRemove={canRemove}
+            currentRole={currentRole} onOpenQuote={showQuote} onSaveCustomer={handleSaveCustomer} onDeleteCustomer={handleDeleteCustomer}
+            onCreateQuoteForCustomer={c => { setQuoteCustomer(c); setIsNewQuoteOpen(true); }} />
+        </Suspense>
+      )}
+
       {detailQuote && (
         <QuoteDetailModal
           key={detailQuote.id}
@@ -1664,7 +1678,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           older={olderVersions.get(detailQuote.id)}
           onClose={() => setDetailQuote(null)}
           onUpdateQuoteStatus={handleUpdateQuoteStatus}
-          onPatchQuote={handlePatchQuote}
           onDeleteQuote={canRemove ? handleDeleteQuote : noRemove}
           onPrintQuote={printQuote}
           onEditQuote={q => { setQuoteRaised(true); setEditingQuote(q); }}
@@ -1672,7 +1685,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           onRevise={reviseQuote}
           onResubmit={resubmit}
           onMarkProcessed={markProcessed}
-          onOpenCustomer={name => { setDetailQuote(null); setFocusCustomer(name); setActiveTab('customers'); }}
+          onOpenCustomer={name => { setDetailQuote(null); setOverCustomer(null); setFocusCustomer(name); setActiveTab('customers'); }}
         />
       )}
 

@@ -1,67 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { BellRing, CalendarClock, FileText, History, Loader2 } from 'lucide-react';
+import { FileText, History, Loader2 } from 'lucide-react';
 import { Quote, QuoteItem } from '../types';
-import { localDay } from '../lib/dates';
-import { daysToExpiry, expiryLabel, followLabel, plusDays, quoteNo, revOf } from '../lib/quoteRules';
+import { quoteNo, revOf } from '../lib/quoteRules';
 import { fetchQuoteRevisions, QuoteRevision } from '../lib/db';
 import { CURRENCY_LABEL, itemCurrency } from '../lib/money';
 import { Rates, quoteTry } from '../lib/rates';
-import { DateInput } from './DateInput';
 
-const trDate = (d: string) => d.slice(0, 10).split('-').reverse().join('.');
 const chipCls = (on: boolean) => `px-2.5 py-1 rounded-full border text-[11px] font-bold ${on ? 'bg-[#173F73] border-[#173F73] text-white' : 'bg-white border-slate-200 text-slate-600 hover:bg-slate-100'}`;
-
-/** Takip tarihi: "ne zaman arayayım?" — o sabah telefona bildirim gider, ana sayfada "Bugün aranacaklar"da çıkar */
-export const FollowUpBox: React.FC<{ quote: Quote; onChange: (day: string | undefined) => void }> = ({ quote, onChange }) => {
-  const today = localDay();
-  const cur = quote.followUpAt;
-  const presets: [string, string][] = [['Yarın', plusDays(1)], ['3 gün sonra', plusDays(3)], ['1 hafta', plusDays(7)], ['2 hafta', plusDays(14)]];
-  return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 p-2.5 space-y-2">
-      <div className="flex items-center justify-between gap-2">
-        <div className="text-[11px] font-bold text-slate-600 flex items-center gap-1.5"><BellRing className="w-3.5 h-3.5 text-amber-500" />Ne zaman arayayım?</div>
-        {cur && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border ${cur <= today ? 'bg-rose-50 text-rose-700 border-rose-200' : 'bg-amber-50 text-amber-800 border-amber-200'}`}>{followLabel(cur, today)} · {trDate(cur)}</span>}
-      </div>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {presets.map(([label, day]) => (
-          <button key={label} type="button" onClick={() => onChange(cur === day ? undefined : day)} className={chipCls(cur === day)}>{label}</button>
-        ))}
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-slate-200 bg-white text-[11px] text-slate-600">
-          <CalendarClock className="w-3.5 h-3.5" />
-          <DateInput value={cur || ''} onChange={v => onChange(v || undefined)} className="w-24 bg-transparent text-[11px] font-bold text-slate-700 focus:outline-none" />
-        </span>
-        {cur && <button type="button" onClick={() => onChange(undefined)} className="text-[11px] font-bold text-rose-600 hover:underline px-1">Kaldır</button>}
-      </div>
-      <p className="text-[11px] text-slate-500">O gün sabah 09:00'da bildirim gelir; teklif ana sayfada "Bugün aranacaklar" listesine düşer.</p>
-    </div>
-  );
-};
-
-/** Geçerlilik süresi: dolmak üzereyse uyarı ve tek dokunuşla süre uzatma */
-export const ValidityBox: React.FC<{ quote: Quote; priceChanged?: number; onExtend: (day: string) => void; onRevise: () => void }> = ({ quote, priceChanged = 0, onExtend, onRevise }) => {
-  const d = daysToExpiry(quote);
-  if (d === null) return null;
-  const warn = d <= 3;
-  const base = d < 0 ? new Date() : new Date(quote.validUntil.slice(0, 10) + 'T12:00:00');
-  return (
-    <div className={`rounded-xl border p-2.5 flex flex-wrap items-center gap-2 ${warn ? (d < 0 ? 'border-rose-200 bg-rose-50/70' : 'border-orange-200 bg-orange-50/70') : 'border-slate-200 bg-slate-50'}`}>
-      <div className="flex-1 min-w-[10rem]">
-        <div className="text-[11px] font-bold text-slate-600">Geçerlilik: <span className="text-slate-900 tabular-nums">{trDate(quote.validUntil)}</span></div>
-        <div className={`text-[11px] font-bold ${d < 0 ? 'text-rose-700' : warn ? 'text-orange-700' : 'text-slate-500'}`}>
-          {d > 3 ? `${d} gün kaldı` : expiryLabel(d)}
-          {warn && priceChanged > 0 && <span className="font-normal text-slate-600"> · {priceChanged} kalemin fiyatı değişti</span>}
-        </div>
-      </div>
-      {warn && priceChanged > 0 && (
-        <button type="button" onClick={onRevise} className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-600 text-white text-[11px] font-bold">Güncel fiyatla revize et</button>
-      )}
-      <button type="button" onClick={() => onExtend(plusDays(15, base))}
-        className={`h-8 px-3 rounded-lg text-[11px] font-bold ${warn ? 'bg-[#173F73] text-white' : 'bg-white border border-slate-200 text-slate-700 hover:bg-slate-100'}`}>
-        Süreyi 15 gün uzat
-      </button>
-    </div>
-  );
-};
 
 type Line = { key: string; name: string; qty: number; unit: string; total: number; cur: string; code: string; tl: number };
 /** Kalem tutarı TL'ye (güncel TCMB kuru) ve KDV dahile çevrilir: farklı para birimli kalemler toplanabilsin */

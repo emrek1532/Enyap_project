@@ -1,8 +1,7 @@
-import { createPortal } from 'react-dom';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Share2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, Phone, BellRing, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
-import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
+import { Check, Filter, CalendarDays, Phone, BellRing, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
+import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
 import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays, isReviseAsked } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -63,6 +62,8 @@ interface QuoteManagerProps {
   requests?: QuoteRequest[];
   /** "Talep" rozetine dokununca: teklife bağlı talebi pencerede aç */
   onOpenRequestOf?: (quoteId: string) => void;
+  /** Müşteri adına dokununca cari kartını açar; açılamıyorsa (kart/yetki yok) false */
+  onOpenCustomer?: (name: string) => boolean;
   currentRole: UserRole;
   onOpenNewQuote: () => void;
   /** Yeni teklif düğmesi gösterilsin mi (yetki) */
@@ -101,6 +102,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   revised,
   requests,
   onOpenRequestOf,
+  onOpenCustomer,
   onOpenNewQuote,
   canNew,
   onUpdateQuoteStatus,
@@ -124,15 +126,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const [searchTerm, setSearchTerm] = useState('');
   const [page, setPage] = useState(0);
   const [selected, setSelected] = useState<Set<string>>(new Set());
-  const [menuFor, setMenuFor] = useState<string | null>(null);
-  /** "Diğer" menüsünün konumu: satırlar kırpılan (overflow-hidden) kutuda olduğu için menü body'ye taşınır */
-  const [menuPos, setMenuPos] = useState<React.CSSProperties>({});
-  const openMenu = (e: React.MouseEvent<HTMLButtonElement>, id: string) => {
-    const r = e.currentTarget.getBoundingClientRect();
-    const right = Math.max(8, window.innerWidth - r.right);
-    setMenuPos(window.innerHeight - r.bottom < 180 ? { right, bottom: window.innerHeight - r.top + 4 } : { right, top: r.bottom + 4 });
-    setMenuFor(id);
-  };
   const [showMore, setShowMore] = useState(false);
   const [cityFilter, setCityFilter] = useState('all');
   const [dateFrom, setDateFrom] = useState(initialRange?.from || '');
@@ -170,6 +163,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   };
   // Müşteri kartı: o müşteriye verilen tüm teklifler
   const [customerView, setCustomerView] = useState<string | null>(null);
+  // Cari kartı; kartı ya da yetkisi yoksa yalnız o firmanın teklifleri
+  const openCustomer = (name: string) => { if (!onOpenCustomer?.(name)) setCustomerView(name); };
   // Tutarlar KDV dahil TL karşılığı (döviz TCMB kuruyla çevrilir)
   const rates = useRates(quotes);
   const priceChanges = usePriceChanges(quotes);
@@ -392,20 +387,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
     && [...(f.pay || [])].sort().join() === [...payFilter].sort().join() && (f.src || 'all') === srcFilter
     && (f.preset ? f.preset === activePreset : (f.from || '') === dateFrom && (f.to || '') === dateTo);
 
-  const moreMenu = (quote: Quote) => menuFor === quote.id && createPortal(
-    <div onTouchStart={e => e.stopPropagation()} onTouchMove={e => e.stopPropagation()} onTouchEnd={e => e.stopPropagation()}>
-      <div className="fixed inset-0 z-[60]" onClick={e => { e.stopPropagation(); setMenuFor(null); }} />
-      <div style={menuPos} className="fixed z-[61] w-48 rounded-xl border border-slate-200 bg-white shadow-lg py-1 text-left text-sm">
-        {isPendingQuote(quote) && !readOnly && (
-          <button onClick={() => { onUpdateQuoteStatus(quote.id, 'onaylandi'); setMenuFor(null); }} className="w-full flex items-center gap-2 px-3 py-2 hover:bg-emerald-50 text-emerald-700 font-semibold"><Check className="w-4 h-4" /> Onayla</button>
-        )}
-        <button onClick={() => { onPrintQuote(quote); setMenuFor(null); }} className="w-full flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700"><Share2 className="w-4 h-4" /> Gönder / yazdır</button>
-        <button onClick={() => { setCustomerView(quote.customerName); setMenuFor(null); }} className="w-full flex items-center gap-2 px-3 py-2 hover:bg-slate-50 text-slate-700"><FileText className="w-4 h-4" /> Müşterinin teklifleri</button>
-      </div>
-    </div>,
-    document.body
-  );
-
   return (
     <div className="space-y-4">
       {/* Sipariş bekleyen: onaylanmış, henüz siparişe alınmamış teklifler */}
@@ -569,7 +550,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
                   <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}{discMark(quote)}{revDot(quote)}</button>
-                  <button onClick={() => setCustomerView(quote.customerName)} title={quote.customerName} className="block w-full truncate font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5">{quote.customerName}</button>
+                  <button onClick={() => openCustomer(quote.customerName)} title={quote.customerName} className="block w-full truncate font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5">{quote.customerName}</button>
                   <div className="text-[11px] text-slate-500 truncate">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}{approvedDay(quote) && <span className="text-[#008F79] font-semibold"> · Onay {approvedDay(quote)}</span>}</div>
                 </div>
                 <button onClick={() => setSelectedQuote(quote)} className="text-right shrink-0">
@@ -586,12 +567,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                   {quote.status === 'iptal' && quote.lostReason && <span className="line-clamp-2 text-[11px] font-semibold text-slate-600 break-words" title={quote.lostReason}>Neden: {quote.lostReason}</span>}
                   {quote.status === 'gonderildi' && quote.lostReason && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title={quote.lostReason}>{splitReason(quote.lostReason).reason}</span>}
                   {extraBadges(quote)}
-                </div>
-                <div className="relative flex items-center gap-1.5 shrink-0">
-                  <IconBtn title="Detay" onClick={() => setSelectedQuote(quote)}><Eye className="w-4 h-4" /></IconBtn>
-                  {!readOnly && <IconBtn title="Düzenle / Revize Et" onClick={() => onEditQuote(quote)}><Pencil className="w-4 h-4" /></IconBtn>}
-                  <IconBtn title="Diğer" onClick={e => openMenu(e, quote.id)}><MoreHorizontal className="w-4 h-4" /></IconBtn>
-                  {moreMenu(quote)}
                 </div>
               </div>
             </div>
@@ -610,12 +585,11 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 <SortHeader label="Durum" active={sort.key === 'status'} dir={sort.dir} onClick={() => sortBy('status', 'asc')} />
                 <SortHeader className="hidden xl:table-cell" label="Tarih" active={sort.key === 'date'} dir={sort.dir} onClick={() => sortBy('date', 'desc')} />
                 <SortHeader label="Tutar · Ödeme" align="right" active={sort.key === 'amount'} dir={sort.dir} onClick={() => sortBy('amount', 'desc')} />
-                <th className="py-3 px-3 text-center">İşlemler</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
               {pageRows.length === 0 && (
-                <tr><td colSpan={7} className="py-8 text-center text-slate-500">Arama kriterine uygun teklif bulunamadı.</td></tr>
+                <tr><td colSpan={6} className="py-8 text-center text-slate-500">Arama kriterine uygun teklif bulunamadı.</td></tr>
               )}
               {shownRows.map(quote => (
                 <tr key={quote.id} className={`transition-colors duration-150 hover:bg-[#EAF5FC]/70 ${selected.has(quote.id) ? 'bg-[#EAF5FC]' : 'bg-white'}`}>
@@ -625,7 +599,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                     <div className="xl:hidden text-[11px] text-slate-500 tabular-nums">{new Date(quote.createdAt).toLocaleDateString('tr-TR')}</div>
                   </td>
                   <td className="py-3 px-3">
-                    <button onClick={() => setCustomerView(quote.customerName)} title="Müşterinin tüm teklifleri" className="block font-bold text-[#17365D] text-left hover:text-[#006DBB] leading-snug transition-colors">{quote.customerName}</button>
+                    <button onClick={() => openCustomer(quote.customerName)} title="Müşterinin carisi" className="block font-bold text-[#17365D] text-left hover:text-[#006DBB] leading-snug transition-colors">{quote.customerName}</button>
                     <span className="mt-0.5 flex items-center gap-1 text-xs text-slate-500"><MapPin className="w-3.5 h-3.5 shrink-0 text-[#006DBB]/70" />{quote.city || '-'}</span>
                   </td>
                   <td className="py-3 px-3">
@@ -642,14 +616,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                     <div className="font-black text-[#17365D] tabular-nums">{formatTl(netTry.get(quote.id) || 0)}</div>
                     {quote.paymentTerm && <span className="mt-1 inline-block text-[11px] px-2 py-0.5 rounded-full font-bold border bg-slate-50 text-[#173F73] border-slate-200">{payLabel(quote.paymentTerm)}</span>}
                   </td>
-                  <td className="py-3 px-3">
-                    <div className="relative flex items-center justify-center gap-1">
-                      <IconBtn title="Detay" onClick={() => setSelectedQuote(quote)}><Eye className="w-4 h-4" /></IconBtn>
-                      {!readOnly && <IconBtn title="Düzenle / Revize Et" onClick={() => onEditQuote(quote)}><Pencil className="w-4 h-4" /></IconBtn>}
-                      <IconBtn title="Diğer" onClick={e => openMenu(e, quote.id)}><MoreHorizontal className="w-4 h-4" /></IconBtn>
-                      {moreMenu(quote)}
-                    </div>
-                  </td>
                 </tr>
               ))}
             </tbody>
@@ -659,7 +625,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           label={<>Toplam {filteredQuotes.length.toLocaleString('tr-TR')} teklif</>} />
       </div>
 
-      {/* Müşteri kartı: verilen tüm teklifler */}
+      {/* Cari kartı olmayan firma: verilen tüm teklifler */}
       {customerView && (
         <CustomerQuotes
           name={customerView}
@@ -683,7 +649,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           older={olderVersions?.get(selectedQuote.id)}
           onClose={closeQuote}
           onUpdateQuoteStatus={onUpdateQuoteStatus}
-          onPatchQuote={onPatchQuote}
           onDeleteQuote={onDeleteQuote}
           onPrintQuote={onPrintQuote}
           onEditQuote={onEditQuote}
@@ -691,7 +656,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           onRevise={onRevise}
           onResubmit={onResubmit}
           onMarkProcessed={onMarkProcessed}
-          onOpenCustomer={name => { setCustomerView(name); setSelectedQuote(null); }}
+          onOpenCustomer={name => { openCustomer(name); setSelectedQuote(null); }}
         />
       )}
 

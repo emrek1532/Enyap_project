@@ -6,6 +6,7 @@ import { MikroUpload } from './MikroUpload';
 import { estimatedBalance } from '../lib/mikroBalance';
 import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
 import { CUSTOMER_STATUS, statusOf } from '../lib/customerInsights';
+import { findCustomer } from '../lib/customers';
 import { CustomerAccount } from './CustomerAccount';
 import { CityInput } from './TextSuggest';
 import { isPendingQuote } from '../lib/quoteRules';
@@ -26,6 +27,8 @@ interface CustomersPanelProps {
   /** Ana sayfadaki öneriden açılacak firma adı */
   focusName?: string | null;
   onFocusHandled?: () => void;
+  /** Verilirse liste çizilmez: yalnız focusName'in cari kartı (başka sayfanın üstünde), kapanınca çağrılır */
+  onCardClose?: () => void;
   /** Ana sayfadan "Mikro bakiyesi yükle" ile gelindiyse yükleme penceresi açılır */
   /** true: Mikro bakiyesi penceresini aç; File: paylaşılan dosyayla aç */
   openMikro?: boolean | File;
@@ -85,6 +88,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
   currentRole,
   focusName,
   onFocusHandled,
+  onCardClose,
   openMikro,
   onMikroHandled,
   newRequest,
@@ -112,7 +116,8 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
   const [isFormOpen, setIsFormOpen] = useState(false);
   const [form, setForm] = useState(emptyForm);
   const [error, setError] = useState<string | null>(null);
-  const [viewing, setViewing] = useState<Customer | null>(null);
+  const [viewing, setViewing] = useState<Customer | null>(() => (onCardClose && focusName && findCustomer(customers, focusName)) || null);
+  const closeCard = () => { setViewing(null); onCardClose?.(); };
 
   // Firma adına göre (büyük/küçük harf ve Türkçe karakter farkı gözetmeden) teklifleri grupla
   const quotesByCustomer = useMemo(() => {
@@ -145,7 +150,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
 
   // Ana sayfadaki öneriden gelinince ilgili firmanın carisini aç
   useEffect(() => {
-    if (!focusName) return;
+    if (!focusName || onCardClose) return;
     const c = customers.find(x => fold(x.name.trim()) === fold(focusName.trim()));
     if (c) { setViewing(c); }
     onFocusHandled?.();
@@ -178,6 +183,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
 
   const deferredSearch = useDeferredValue(search);
   const base = useMemo(() => {
+    if (onCardClose) return [];
     const q = fold(deferredSearch.trim());
     return customers
       .filter(c => cityFilter === 'all' || (c.city || '—') === cityFilter)
@@ -255,6 +261,35 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
   const pageRows = filtered.slice(page * PAGE, (page + 1) * PAGE);
   const shownRows = useFirstRows(pageRows);
   const sel = (on: boolean) => `${cctrl} ${on ? 'border-[#006DBB] bg-[#EAF5FC] text-[#006DBB]' : ''}`;
+
+  // Cari hesap: firmaya ait her şey
+  const card = viewing && (
+    <CustomerAccount
+      customer={viewing}
+      quotes={quotesOf(viewing)}
+      collections={collections
+        .filter(c => fold(c.customerName.trim()) === fold(viewing.name.trim()))
+        .sort((x, y) => (y.date || '').localeCompare(x.date || ''))}
+      showCollections={showCollections}
+      rates={rates}
+      onClose={closeCard}
+      onOpenQuote={onOpenQuote}
+      onNewQuote={() => { const c = viewing; closeCard(); onCreateQuoteForCustomer(c); }}
+      onSaveCollection={onSaveCollection}
+      allCollectionRecords={collections}
+      customers={customers}
+      currentRole={currentRole}
+      onSetStatus={(st, note) => setStatus(viewing, st, note)}
+      onSaveCustomer={canEdit ? (next) => {
+        const dup = customers.find(c => normalize(c.name) === normalize(next.name) && c.id !== next.id);
+        if (dup) return `"${dup.name}" adında bir müşteri zaten kayıtlı.`;
+        onSaveCustomer(next); setViewing(next); return null;
+      } : undefined}
+      onDelete={canEdit && canRemove ? () => { if (confirm(`"${viewing.name}" müşterisi silinsin mi?`)) { onDeleteCustomer(viewing.id); closeCard(); } } : undefined}
+      balance={balanceOf(viewing)}
+    />
+  );
+  if (onCardClose) return card;
 
   return (
     <div className="space-y-4">
@@ -413,33 +448,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
       </div>
       </>)}
 
-      {/* Cari hesap: firmaya ait her şey */}
-      {viewing && (
-        <CustomerAccount
-          customer={viewing}
-          quotes={quotesOf(viewing)}
-          collections={collections
-            .filter(c => fold(c.customerName.trim()) === fold(viewing.name.trim()))
-            .sort((x, y) => (y.date || '').localeCompare(x.date || ''))}
-          showCollections={showCollections}
-          rates={rates}
-          onClose={() => setViewing(null)}
-          onOpenQuote={onOpenQuote}
-          onNewQuote={() => { const c = viewing; setViewing(null); onCreateQuoteForCustomer(c); }}
-          onSaveCollection={onSaveCollection}
-          allCollectionRecords={collections}
-          customers={customers}
-          currentRole={currentRole}
-          onSetStatus={(st, note) => setStatus(viewing, st, note)}
-          onSaveCustomer={canEdit ? (next) => {
-            const dup = customers.find(c => normalize(c.name) === normalize(next.name) && c.id !== next.id);
-            if (dup) return `"${dup.name}" adında bir müşteri zaten kayıtlı.`;
-            onSaveCustomer(next); setViewing(next); return null;
-          } : undefined}
-          onDelete={canEdit && canRemove ? () => { if (confirm(`"${viewing.name}" müşterisi silinsin mi?`)) { onDeleteCustomer(viewing.id); setViewing(null); } } : undefined}
-          balance={balanceOf(viewing)}
-        />
-      )}
+      {card}
 
       {mikroOpen && (
         <MikroUpload customers={customers} collections={collections} initialFile={mikroFile} onClose={() => { setMikroOpen(false); setMikroFile(null); }} onSave={list => list.forEach(onSaveCustomer)} />

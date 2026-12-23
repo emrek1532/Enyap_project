@@ -198,7 +198,8 @@ function pickDuplicate(ms: Material[], quotes: Pick<Quote, 'createdAt' | 'items'
   return used.length && (used.length === 1 || used[0][1] !== used[1][1]) ? used[0][0] : undefined;
 }
 
-/** Katalogda adı birebir aynı olan malzemenin kodunu bulur (yanlış kod yazmamak için sadece tam eşleşme) */
+/** Katalogda adı birebir aynı olan malzemenin kodunu bulur (yanlış kod yazmamak için sadece tam eşleşme).
+ *  Bağlantı hatasında hata verir: iskonto kontrolü "listede yok" sanıp uyarısız geçmesin */
 export async function catalogLookup(name: string, quotes: Pick<Quote, 'createdAt' | 'items'>[] = []): Promise<CatalogHit> {
   // Parantez çevresindeki boşluk farkı ("( KOLİ 25 )" / "(KOLİ 25)") aynı ad sayılır
   const norm = (s: string) => foldTr(s).replace(/\s+/g, ' ').replace(/\s*([()])\s*/g, '$1').trim();
@@ -210,18 +211,14 @@ export async function catalogLookup(name: string, quotes: Pick<Quote, 'createdAt
     const code = pickDuplicate(ms, quotes);
     return code ? { code } : { dupes: ms.length };
   };
-  try {
-    // Önce adın tamamıyla (ölçü dahil) ara: aynı ürünün tüm ölçüleri (ör. 86 uzun trifonlu kelepçe) ilk sonuçlara sığmayabilir
-    const full = await find(name.replace(/[()]/g, ' '));
-    if (full) return full;
-    const words = target.split(/[\s()]+/).filter(w => w.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3);
-    return (words.length && (await find(words.join(' ')))) || {};
-  } catch {
-    return {};
-  }
+  // Önce adın tamamıyla (ölçü dahil) ara: aynı ürünün tüm ölçüleri (ör. 86 uzun trifonlu kelepçe) ilk sonuçlara sığmayabilir
+  const full = await find(name.replace(/[()]/g, ' '));
+  if (full) return full;
+  const words = target.split(/[\s()]+/).filter(w => w.length >= 3).sort((a, b) => b.length - a.length).slice(0, 3);
+  return (words.length && (await find(words.join(' ')))) || {};
 }
 
 export async function catalogCode(name: string, quotes: Pick<Quote, 'createdAt' | 'items'>[] = []): Promise<string | undefined> {
-  return (await catalogLookup(name, quotes)).code;
+  return (await catalogLookup(name, quotes).catch((): CatalogHit => ({}))).code;
 }
 

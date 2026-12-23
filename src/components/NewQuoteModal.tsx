@@ -63,6 +63,11 @@ const withDay = (iso: string, day: string) => {
   return t.toISOString();
 };
 
+/** İskonto kontrolü en çok bu kadar beklenir; süre dolarsa ya da hata olursa null (kontrol yapılamadı) */
+const CHECK_WAIT = 15000;
+const within = <T,>(p: Promise<T | null>): Promise<T | null> =>
+  Promise.race([p.catch(() => null), new Promise<null>(r => setTimeout(() => r(null), CHECK_WAIT))]);
+
 export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   currentRole,
   onSaveQuote,
@@ -403,6 +408,10 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     if (b && seq === checkSeq.current) setCheckBase(b);
     return b;
   };
+  // Kontrole giren bilgiler: kaydederken yapılan kontrol sürerken değişirse kayıt durdurulur
+  const checkSig = JSON.stringify([checkCustomer, paymentTerm, checkItems.map(it => [it.code, it.productName, it.quantity, it.unitPrice, it.discount, it.currency])]);
+  const checkSigRef = useRef(checkSig);
+  checkSigRef.current = checkSig;
   const checkStale = !!checkBase && !baseCovers(checkBase, checkItems, checkCustomer, paymentTerm);
   useEffect(() => {
     if (!checkStale) return;
@@ -502,14 +511,16 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         // Katalogda adı birebir aynı olan malzemelerin kodu da gelsin
         let i = 0;
         const work = async () => { while (i < pdf.items.length) { const it = pdf.items[i++]; const c = it.code || await catalogCode(it.productName, quotes); if (c) it.code = c; } };
-        await Promise.all([work(), work(), work(), work()]);
+        await within(Promise.all([work(), work(), work(), work()]));
         const ids = pdf.items.map((_, k) => `it-${Date.now()}-${k}`);
         setItems(pdf.items.map((it, k) => ({ ...it, id: ids[k] })));
         pdfRead.current = pdf.items.map(it => it.productName.trim());
         // Liste fiyatı + marka iskonto kuralı + geçmiş + bağsız ürünlere eşleşme önerisi
         const quoteNo = pdf.quoteNumber || (isEdit ? editQuote!.quoteNumber : null);
         const term = (pdf.paymentTerm && PAYMENT_TERMS.includes(pdf.paymentTerm) ? pdf.paymentTerm : paymentTerm) || null;
-        setCheckBase(await loadCheck(pdf.items.map((it, k) => ({ ...it, id: ids[k] })), quotes, pdfCustomer?.trim() || null, quoteNo, term));
+        const base = await within(loadCheck(pdf.items.map((it, k) => ({ ...it, id: ids[k] })), quotes, pdfCustomer?.trim() || null, quoteNo, term));
+        setCheckBase(base);
+        if (!base) pdf.warnings.push('iskonto kontrolü okunamadı, kaydederken yeniden denenecek');
       }
       setPdfMeta({ preparedBy: pdf.preparedBy || undefined, date: pdf.date || undefined });
       // Kalem okunamadıysa (sıra boşluğu ya da genel toplam tutmuyor) uyarı sarı gösterilir
@@ -545,6 +556,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    // PDF okunup iskonto kontrolü bitmeden kaydedilmez (kalemler kontrolden önce forma gelir; Enter ile de kaçmasın)
+    if (pdfBusy || saving) return;
     if (requireCheck && !checked) { setCheckWarn(true); return; }
     if (!customerName.trim()) return;
     if (!paymentTerm && !isEdit) return; // yeni teklifte vade zorunlu (tarayıcı da uyarır)
@@ -552,16 +565,22 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     if (savedItems.some(item => !item.productName?.trim())) { setSaveErr('Malzeme adı boş olan kalemleri tamamlayın.'); return; }
 
     // Son verilenden fazla / markanın çoğundan farklı iskonto varsa önce onay penceresi
-    if (!checkBase) { doSave(); return; }
-    const ask = (rows: CheckRow[]) => {
-      const red = rows.filter(r => r.level === 'red');
-      if (red.length) setConfirmRows(red); else saveRef.current();
-    };
-    if (!checkStale) { ask(checkRows || []); return; }
-    // Kalem/firma yeni değişti: güncel bilgiyle bakılır; bağlantı yoksa (en çok 6 sn) eldeki bilgiyle
-    setSaving(true);
-    Promise.race([reloadCheck().catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 6000))])
-      .then(b => { if (!aliveRef.current) return; setSaving(false); ask(evaluateCheck(b || checkBase, checkItems, quotes)); });
+    // (PDF'ten gelen teklif kontrolsüz kaydedilmez; elle girilen teklifte kontrol yok)
+    if (!checkBase && !pdfRead.current) { doSave(); return; }
+    const redOf = (rows: CheckRow[]) => rows.filter(r => r.level === 'red');
+    const ask = (rows: CheckRow[]) => { const red = redOf(rows); if (red.length) setConfirmRows(red); else saveRef.current(); };
+    if (checkBase && !checkStale) { ask(checkRows || []); return; }
+    // Kontrol yapılamamış ya da kalem/firma yeni değişmiş: kaydetmeden önce yeniden bakılır
+    setSaving(true); setSaveErr('');
+    within(reloadCheck()).then(b => {
+      if (!aliveRef.current) return;
+      setSaving(false);
+      if (checkSigRef.current !== checkSig) { setSaveErr('Kontrol sırasında teklif değişti; yeniden kaydedin.'); return; }
+      if (b) { ask(evaluateCheck(b, checkItems, quotes)); return; }
+      const old = checkBase ? evaluateCheck(checkBase, checkItems, quotes) : [];
+      if (redOf(old).length) { ask(old); return; }
+      if (window.confirm('İskonto kontrolü yapılamadı (bağlantı yok ya da yavaş). Kontrol edilmeden kaydedilsin mi?')) saveRef.current();
+    });
   };
 
   /** reason: fazla iskonto bilerek kaydediliyorsa sebebi (kaydeden ve zamanı sunucu yazar) */
@@ -754,7 +773,6 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
               <div className="text-xs rounded-md px-3 py-2.5 bg-amber-50 text-amber-900 border border-amber-300">
                 <b>Bu teklif sistemde zaten var:</b> {typedNo} · {remoteDup.customer} · {remoteDup.date} · {remoteDup.owner} ekledi.
                 {' '}Kaydedince yeni kayıt açılmaz; mevcut teklif sizin girdiğinizle güncellenir (tek kayıt).
-                {saveErr && <div className="mt-1 text-rose-700">{saveErr}</div>}
               </div>
             )}
             {existing && !isEdit && (
@@ -978,6 +996,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
 
         {/* Alt çubuk */}
         <div className="px-3 py-2 bg-white border-t border-slate-200 flex items-center justify-end gap-2 pb-safe flex-wrap">
+          {saveErr && <div role="alert" className="w-full text-xs font-semibold text-rose-700">{saveErr}</div>}
           {requireCheck && (
             <label className={`mr-auto flex items-center gap-2 px-3 py-2 rounded-md border text-sm font-bold cursor-pointer select-none ${checked ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : checkWarn ? 'border-rose-300 bg-rose-50 text-rose-700' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
               <input type="checkbox" checked={checked} onChange={e => { setChecked(e.target.checked); setCheckWarn(false); }} className="w-4 h-4 accent-emerald-600" />
@@ -990,11 +1009,11 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
           </button>
           <button
             type="button"
-            disabled={saving || (requireCheck && !checked)}
+            disabled={saving || pdfBusy || (requireCheck && !checked)}
             onClick={() => (document.getElementById('newQuoteForm') as HTMLFormElement | null)?.requestSubmit()}
             className="px-5 py-2.5 rounded-xl bg-[#006DBB] hover:bg-[#005A9C] disabled:opacity-60 text-white font-bold text-sm shadow-sm transition-colors"
           >
-            {saving ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri Kaydet' : (remoteDup || localDup) ? 'Mevcut Teklifi Güncelle' : 'Teklifi Kaydet'}
+            {pdfBusy ? <span className="inline-flex items-center gap-1.5"><Loader2 className="w-4 h-4 animate-spin" /> Kontrol ediliyor…</span> : saving ? 'Kaydediliyor…' : isEdit ? 'Değişiklikleri Kaydet' : (remoteDup || localDup) ? 'Mevcut Teklifi Güncelle' : 'Teklifi Kaydet'}
           </button>
         </div>
       </div>
