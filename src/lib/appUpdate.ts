@@ -11,16 +11,20 @@ const set = (p: Partial<State>) => { state = { ...state, ...p }; subs.forEach(f 
 export const getUpdateState = () => state;
 export function subscribeUpdate(f: (s: State) => void) { subs.add(f); return () => { subs.delete(f); }; }
 
+type Release = { version: string; commit: string };
+/** Numara aynı olsa da yayın (commit) farklıysa yenidir: aynı numarayla iki yayın çıkınca ilkini alan cihaz eskide kalıyordu */
+const isNewer = (r: Release) => r.version !== __APP_VERSION__ || (!!r.commit && !!__APP_COMMIT__ && r.commit !== __APP_COMMIT__);
+
 /** Yayındaki sürüm (okunamazsa null) */
-async function fetchLatest(): Promise<string | null> {
+async function fetchLatest(): Promise<Release | null> {
   // Yanıtsız kalan istek sonraki kontrolleri kilitlemesin
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), 8000);
   try {
     const res = await fetch('/version.json?v=' + Date.now(), { cache: 'no-store', signal: ctl.signal });
     if (!res.ok) return null;
-    const v = (await res.json())?.version;
-    return typeof v === 'string' && v ? v : null;
+    const j = await res.json();
+    return typeof j?.version === 'string' && j.version ? { version: j.version, commit: typeof j.commit === 'string' ? j.commit : '' } : null;
   } catch {
     return null;
   } finally {
@@ -81,16 +85,17 @@ export async function hardReload() {
 }
 
 let checking = false;
+let shown = ''; // şeridi gösterilen yayın
 /** Arka plan kontrolü: yeni sürüm varsa indirir, hazır olunca şeridi gösterir */
 export async function checkForUpdate(): Promise<void> {
   if (!navigator.onLine || checking || state.busy) return;
   checking = true;
   try {
     const v = await fetchLatest();
-    if (!v || v === __APP_VERSION__ || state.latest === v) return;
+    if (!v || !isNewer(v) || (state.latest && shown === v.version + v.commit)) return;
     const reg = await registration();
     const r = reg?.active ? await download(reg, 120000) : 'none';
-    if (r === 'ready' || r === 'none') set({ latest: v });
+    if (r === 'ready' || r === 'none') { shown = v.version + v.commit; set({ latest: v.version }); }
   } finally {
     checking = false;
   }
@@ -123,8 +128,8 @@ async function applyWaitingAtStart() {
   const reg = await registration();
   if (!reg?.waiting || !reg.active) { sessionStorage.removeItem(KEY); return; }
   // Aynı sürümden ikinci kez denenmez (geçiş olmazsa yenileme döngüsüne girmesin)
-  if (opened || sessionStorage.getItem(KEY) === __APP_VERSION__) return;
-  sessionStorage.setItem(KEY, __APP_VERSION__);
+  if (opened || sessionStorage.getItem(KEY) === __APP_VERSION__ + __APP_COMMIT__) return;
+  sessionStorage.setItem(KEY, __APP_VERSION__ + __APP_COMMIT__);
   await activate(reg, 3000); // geçiş uzarsa kullanıcı çalışırken yenilenmez
 }
 
@@ -133,7 +138,7 @@ export async function checkNow() {
   if (state.busy) return;
   set({ busy: true, message: 'Kontrol ediliyor…' });
   const v = await fetchLatest();
-  if (v && v !== __APP_VERSION__) { set({ latest: v }); await applyUpdate(); return; }
+  if (v && isNewer(v)) { set({ latest: v.version }); await applyUpdate(); return; }
   set({ busy: false, message: v ? `Güncelsiniz · v${__APP_VERSION__}` : 'Sürüm kontrol edilemedi (bağlantı yok?)' });
   setTimeout(() => { if (!state.busy) set({ message: null }); }, 3000);
 }
