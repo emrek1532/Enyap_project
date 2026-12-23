@@ -225,6 +225,9 @@ const seed: any[] = [
   jm('m6', ME, 30, 'Adres değişti mi?', { thread: 'cari:x1', quoteId: 'cari:x1', requestId: null, title: 'Isparta Tesisat', isQuestion: true, doneAt: ago(29) }), jm('m7', SILA, 29, 'Evet, yeni adresi karta yazdım.', { thread: 'cari:x1', quoteId: 'cari:x1', requestId: null, title: 'Isparta Tesisat', replyTo: 'm6' }),
   jm('m5', SILA, 0.7, 'Kolektör dolaplı mı olacak?', { thread: 'r3', quoteId: null, requestId: 'r3', isQuestion: true, readAt: null, title: 'Burdur Termo' }),
 ];
+const gen = (id: string, by: string, hh: number, body: string, th: string, x: any = {}) => jm(id, by, hh, body, { thread: th, quoteId: th, requestId: null, src: 'teklif', title: 'Genel', ...x });
+seed.push(gen('g1', ME, 26, 'Merhaba Sıla Hanım', 'genel:a'), gen('g2', SILA, 25.9, 'Merhaba Emre Bey', 'genel:b'), gen('g3', SILA, 25.8, 'Afyon Mekanik teklifini hazırlıyorum.', 'genel:b'), gen('g4', ME, 1, 'Tamam, bitince haber verin.', 'genel:a'));
+if (q.get('yeni')) seed.push(gen('g5', SILA, 0.2, 'Bitti, bakabilirsiniz.', 'genel:b', { readAt: null }));
 const ChatDemo = () => {
   const [l, setL] = React.useState(seed), [focus, setFocus] = React.useState<string | null>(q.get('chat') ? 'qdemo' : null);
   addMsg = m => setL(x => [...x, m]);

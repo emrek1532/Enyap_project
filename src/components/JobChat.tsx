@@ -144,7 +144,8 @@ export const RemoveAsk: React.FC<{ text: string; onYes: () => Promise<void>; onN
 };
 
 /** Tek mesaj balonu (iş pencereleri ve Mesajlar sayfası) */
-export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: boolean; first?: boolean; answering?: boolean; onAnswer?: () => void; onError: (s: string) => void }> = ({ m, list, showSeen, first, answering, onAnswer, onError }) => {
+export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; /** Düz sohbet: 'adsiz' aynı kişinin art arda mesajı; çöp kutusu mesaja dokununca çıkar */
+  plain?: 'ad' | 'adsiz'; showSeen?: boolean; first?: boolean; answering?: boolean; onAnswer?: () => void; onError: (s: string) => void }> = ({ m, list, plain, showSeen, first, answering, onAnswer, onError }) => {
   const chat = useJobChat()!;
   const me = m.createdBy === chat.meId, q = m.replyTo ? list.find(x => x.id === m.replyTo) : undefined, open = m.isQuestion && !m.doneAt, rev = isRevise(m);
   const got = open && !rev && isAnswered(list, m);
@@ -152,10 +153,11 @@ export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: bo
   const decide = !me && !!q && !q.doneAt && q.createdBy === chat.meId && lastReply(list, q) === m;
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
+  const [tap, setTap] = useState(false);
   const act = async (f: () => Promise<unknown>) => { if (busy) return; setBusy(true); try { await f(); } catch { onError('Olmadı, internet bağlantınızı kontrol edip tekrar deneyin.'); } finally { setBusy(false); } };
   return (
-    <div className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${first ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white border border-slate-100 rounded-bl-md'}`}>
-      {!me && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
+    <div onClick={plain && chat.remove ? () => setTap(!tap) : undefined} className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${first ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white border border-slate-100 rounded-bl-md'}`}>
+      {!me && plain !== 'adsiz' && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
       {rev && <div className="text-[12px] font-extrabold text-rose-700 flex items-center gap-1"><RotateCcw className="w-3 h-3" />{m.isQuestion ? 'Revize istendi' : 'Revize'}</div>}
       {m.item && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">Kalem: {m.item}</div>}
       {q && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">{q.createdBy === m.createdBy ? 'Soru' : 'Cevap'}: {q.item ? `${q.item} · ` : ''}{q.body}</div>}
@@ -176,7 +178,7 @@ export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: bo
         </div>
       )}
       {del && chat.remove && <RemoveAsk text="Bu mesaj herkesten silinsin mi?" onYes={() => chat.remove!({ id: m.id })} onNo={() => setDel(false)} onError={onError} />}
-      <div className="text-[11px] text-slate-500 text-right mt-0.5">{srcLabel(m)} · {at(m.createdAt)}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}{chat.remove && !del && <button type="button" onClick={e => { e.stopPropagation(); setDel(true); }} aria-label="Mesajı sil" title="Mesajı sil" className="inline-flex items-center justify-center align-middle w-8 h-8 -my-1.5 -mr-1.5 ml-0.5 rounded-lg text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>}</div>
+      <div className="text-[11px] text-slate-500 text-right mt-0.5">{plain ? new Date(m.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : `${srcLabel(m)} · ${at(m.createdAt)}`}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}{chat.remove && !del && (!plain || tap) && <button type="button" onClick={e => { e.stopPropagation(); setDel(true); }} aria-label="Mesajı sil" title="Mesajı sil" className="inline-flex items-center justify-center align-middle w-8 h-8 -my-1.5 -mr-1.5 ml-0.5 rounded-lg text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>}</div>
     </div>
   );
 };
@@ -196,7 +198,9 @@ export const Composer: React.FC<{
   const [busy, setBusy] = useState(false);
   const [rev, setRev] = useState(false);
   const ta = useRef<HTMLTextAreaElement>(null);
-  const asks = openAsk(list, chat.meId);
+  // Düz sohbet: soru/cevap takibi yok, yazılan düz mesajdır
+  const plain = isGenel(job.quoteId);
+  const asks = plain ? [] : openAsk(list, chat.meId);
   const target = item || rev || reply === 'yeni' ? null : asks.find(m => m.id === reply) || asks[0] || null;
   const topic = !!cariId(job.quoteId) || isGenel(job.quoteId);
   const kinds = topic ? [] : item ? ['termin', 'stok', 'muadil', 'fiyat'] : job.src === 'siparis' ? ['yol', 'termin'] : job.quoteId ? ['termin', 'stok', 'fiyat'] : ['ne_zaman', 'termin', 'stok'];
@@ -212,9 +216,9 @@ export const Composer: React.FC<{
     setBusy(true); setErr('');
     try {
       if (rev && revise && !extra.file) { await revise.run(b); done(body); return; }
-      const quick = !!extra.qkind, isAsk = !target && (quick || b.includes('?'));
+      const quick = !!extra.qkind, isAsk = !plain && !target && (quick || b.includes('?'));
       // Cevabı yazılmış ama soranın henüz kapatmadığı soru: sonradan yazılan da o soruya cevaptır
-      const to = target || (isAsk || item || reply === 'yeni' ? null : [...list].reverse().find(q => q.isQuestion && !q.doneAt && !isRevise(q) && q.toUser === chat.meId) || null);
+      const to = target || (plain || isAsk || item || reply === 'yeni' ? null : [...list].reverse().find(q => q.isQuestion && !q.doneAt && !isRevise(q) && q.toUser === chat.meId) || null);
       const m = await chat.send(job, { body: b || extra.file!.name, item: target ? undefined : item || undefined, replyTo: to?.id, isQuestion: isAsk, due: to?.qkind === 'termin' ? dueOf(b) : undefined, ...extra });
       done(body); onSent?.(m);
     } catch (e) { setErr(`Gönderilemedi: ${(e as Error)?.message || 'tekrar deneyin'}`); } finally { setBusy(false); }
