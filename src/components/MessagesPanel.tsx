@@ -10,7 +10,7 @@ import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobMessage, type JobRef, type Thread, cariId, isGenel, isSettled, openRevise, useJobChat } from '../lib/jobChat';
-import { Bubble, Composer, RemoveAsk, TypingOr, pill, replyTarget, typingKeys, useWide } from './JobChat';
+import { Bubble, Composer, RemoveAsk, TypingBubble, TypingOr, pill, replyTarget, typingKeys, useWide } from './JobChat';
 import { Ticks, TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
@@ -327,7 +327,7 @@ const Room: React.FC<{
           {icon}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap"><h3 className="text-[14.5px] font-black text-slate-900 leading-snug break-words">{title}</h3>{status}</div>
-            <div className="text-[12px] text-slate-500 truncate empty:hidden"><TypingOr keys={typing}>{sub}</TypingOr></div>
+            {sub && <div className="text-[12px] text-slate-500 truncate">{sub}</div>}
           </div>
           {onOpen && <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel} className={`${icoBtn} text-[#025295]`}><ExternalLink className="w-[18px] h-[18px]" /></button>}
           {(onClose || onRemove) && <button type="button" onClick={() => { setMenu(!menu); setDel(false); }} aria-expanded={menu} aria-label="Konuşma işlemleri" className={`${icoBtn} text-slate-600`}><MoreVertical className="w-5 h-5" /></button>}
@@ -357,6 +357,7 @@ const Room: React.FC<{
             </React.Fragment>
           );
         })}
+        <TypingBubble keys={typing} />
       </div>
       <div className={`shrink-0 bg-white border-t border-slate-200 ${wide ? '' : 'pb-safe'}`}>{children}</div>
     </section>
