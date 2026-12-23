@@ -79,18 +79,23 @@ export interface JobChatValue {
 export const JobChatContext = createContext<JobChatValue | null>(null);
 export const useJobChat = () => useContext(JobChatContext);
 
-export interface Thread { key: string; title: string; msgs: JobMessage[]; last: JobMessage; ask: JobMessage[]; wait: JobMessage[]; unread: number }
+export interface Thread { key: string; title: string; msgs: JobMessage[]; last: JobMessage; ask: JobMessage[]; wait: JobMessage[]; got: JobMessage[]; unread: number }
 
 /** Revize kaydı (veritabanı yazar): cevapla değil, teklif düzeltilince kapanır; soru sayılarına girmez */
 export const isRevise = (m: JobMessage) => m.qkind === 'revize';
 export const openRevise = (l: JobMessage[]) => l.find(m => isRevise(m) && m.isQuestion && !m.doneAt);
+/** Soruya yazılan son söz: karşı taraftansa "Cevap geldi" (kapatmaya soran karar verir), soransa ("Hâlâ bekliyorum") yeniden cevap bekler */
+export const lastReply = (l: JobMessage[], q: JobMessage) => { for (let i = l.length - 1; i >= 0; i--) if (l[i].replyTo === q.id) return l[i]; return undefined; };
+export const isAnswered = (l: JobMessage[], q: JobMessage) => { const r = lastReply(l, q); return !!r && r.createdBy !== q.createdBy; };
+/** Cevabı gelmiş, "Tamam, bitti" demem beklenen sorularım */
+export const openGot = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy === me && isAnswered(l, m));
 /** Bana sorulan açık sorular (ask) ve benim cevap beklediklerim (wait) */
-export const openAsk = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy !== me && (!m.toUser || m.toUser === me));
-export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy === me);
-/** İşin son termini: kalemsiz "Termin ne?" sorusunun en yeni cevabı */
+export const openAsk = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy !== me && (!m.toUser || m.toUser === me) && !isAnswered(l, m));
+export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy === me && !isAnswered(l, m));
+/** İşin son termini: kalemsiz "Termin ne?" sorusunun en yeni cevabı (süre yazılmış ya da soran "Tamam, bitti" demiş; "bakıyorum" termin sayılmaz) */
 export const lastTermin = (l: JobMessage[]) => {
-  const q = new Set(l.filter(m => m.qkind === 'termin' && !m.item).map(m => m.id));
-  return [...l].reverse().find(m => m.replyTo && q.has(m.replyTo)) || null;
+  const q = new Map(l.filter(m => m.qkind === 'termin' && !m.item).map(m => [m.id, m]));
+  return [...l].reverse().find(m => { const x = m.replyTo && q.get(m.replyTo); return !!x && m.createdBy !== x.createdBy && (!!m.due || (!!x.doneAt && lastReply(l, x) === m)); }) || null;
 };
 
 export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & { setFocus: (t: string | null) => void } {
@@ -117,7 +122,7 @@ export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & 
     for (const m of list) { const l = by.get(m.thread); if (l) l.push(m); else by.set(m.thread, [m]); }
     return [...by.entries()].map(([key, msgs]): Thread => {
       const last = msgs[msgs.length - 1];
-      return { key, title: last.title, msgs, last, ask: openAsk(msgs, meId), wait: openWait(msgs, meId), unread: msgs.filter(m => m.toUser === meId && !m.readAt).length };
+      return { key, title: last.title, msgs, last, ask: openAsk(msgs, meId), wait: openWait(msgs, meId), got: openGot(msgs, meId), unread: msgs.filter(m => m.toUser === meId && !m.readAt).length };
     }).sort((a, b) => b.last.createdAt.localeCompare(a.last.createdAt));
   }, [list, meId]);
 
@@ -135,8 +140,6 @@ export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & 
     }).select('*').single());
     const sent = fromRow(row);
     put([sent]);
-    // Cevaplanan soru sunucuda kapanır; canlı bağlantıyı beklemeden ekranda da kapansın
-    if (m.replyTo) setMap(old => { const q = old.get(m.replyTo!); return q && !q.doneAt ? new Map(old).set(q.id, { ...q, doneAt: new Date().toISOString() }) : old; });
     return sent;
   }, [put]);
   const oldest = useRef<string | null>(null);
