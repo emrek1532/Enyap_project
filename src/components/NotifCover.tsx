@@ -1,6 +1,7 @@
 import React from 'react';
 
-/** Bildirimle açılışta kayıt gelene kadar: ana sayfa yerine kaydın boş penceresi (aynı koyu başlık) */
+/** Bildirimle açılışta kayıt gelene kadar: ana sayfa yerine kaydın boş penceresi (aynı koyu başlık).
+ *  Uygulama inerken aynısını index.html çizer; görünüm değişirse orada da değişmeli. */
 export const NotifCover: React.FC<{ label: string }> = ({ label }) => (
   <div className="fixed inset-x-0 inset-y-0 z-[45] bg-white flex flex-col" role="status" aria-label={`${label} açılıyor`}>
     <div className="shrink-0 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white">

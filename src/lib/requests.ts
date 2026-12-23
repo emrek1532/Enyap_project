@@ -51,7 +51,7 @@ export type CheckState = 'bekliyor' | 'revize' | 'onaylandi';
 export const isHeld = (r: Pick<QuoteRequest, 'checkState' | 'status'>) => (r.checkState === 'bekliyor' || r.checkState === 'revize') && r.status !== 'yuklendi' && r.status !== 'iptal';
 
 type Row = Record<string, any>;
-const fromRow = (r: Row): QuoteRequest => ({
+export const fromRow = (r: Row): QuoteRequest => ({
   id: r.id, customerName: r.customer_name, note: r.note ?? undefined, rawText: r.raw_text ?? undefined,
   files: r.files || [], lines: r.lines ?? null, status: r.status, assignedTo: r.assigned_to, createdBy: r.created_by,
   quoteId: r.quote_id, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at ?? null,
