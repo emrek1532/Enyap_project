@@ -25,16 +25,69 @@ function pdfjsAssets(): Plugin {
   };
 }
 
+// OCR (tesseract) dosyaları: eski resim teklif PDF'ini okumak için, yalnız gerektiğinde /ocr/ altından iner
+function ocrAssets(): Plugin {
+  const nm = path.resolve(__dirname, 'node_modules');
+  const files: Record<string, string> = {
+    'worker.min.js': 'tesseract.js/dist/worker.min.js',
+    'tesseract-core-simd-lstm.wasm.js': 'tesseract.js-core/tesseract-core-simd-lstm.wasm.js',
+    'tesseract-core-lstm.wasm.js': 'tesseract.js-core/tesseract-core-lstm.wasm.js',
+    'tur.traineddata.gz': '@tesseract.js-data/tur/4.0.0_best_int/tur.traineddata.gz',
+  };
+  return {
+    name: 'ocr-assets',
+    configureServer(server) {
+      server.middlewares.use('/ocr', (req, res, next) => {
+        const f = files[(req.url || '').split('?')[0].slice(1)];
+        if (!f) return next();
+        if (f.endsWith('.js')) res.setHeader('content-type', 'text/javascript');
+        fs.createReadStream(path.join(nm, f)).pipe(res);
+      });
+    },
+    writeBundle(opts) {
+      const out = path.join(opts.dir || path.resolve(__dirname, 'dist'), 'ocr');
+      fs.mkdirSync(out, {recursive: true});
+      for (const [name, f] of Object.entries(files)) fs.copyFileSync(path.join(nm, f), path.join(out, name));
+    },
+  };
+}
+
 // Yayındaki sürüm: uygulama /version.json'u okuyup yeni sürüm var mı bakar
 function versionFile(version: string): Plugin {
   return {
     name: 'version-file',
-    writeBundle(opts) {
+    writeBundle(opts, bundle) {
       const out = opts.dir || path.resolve(__dirname, 'dist');
       fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({version}));
-      // Önbellek adı sürüme bağlanır: her yayında telefondaki eski sürüm dosyaları silinir (birikmez)
+      // Önbellek adı sürüme bağlanır; service worker sürümün bütün ekran dosyalarını listeden önceden indirir
       const sw = path.join(out, 'sw.js');
-      if (fs.existsSync(sw)) fs.writeFileSync(sw, fs.readFileSync(sw, 'utf8').replace("'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version)));
+      if (!fs.existsSync(sw)) return;
+      const assets = Object.keys(bundle).filter(f => /^assets\/.+\.(js|css)$/.test(f)).sort().map(f => '/' + f);
+      const entry = Object.values(bundle).find(f => f.type === 'chunk' && f.isEntry)?.fileName || '';
+      let code = fs.readFileSync(sw, 'utf8');
+      for (const [from, to] of [
+        ["'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version)],
+        ['const ASSETS = [];', `const ASSETS = ${JSON.stringify(assets)};`],
+        ["const ENTRY = '';", `const ENTRY = ${JSON.stringify(entry)};`],
+      ]) {
+        if (!code.includes(from)) throw new Error('sw.js içinde bulunamadı: ' + from);
+        code = code.replace(from, () => to);
+      }
+      fs.writeFileSync(sw, code);
+    },
+  };
+}
+
+/** index.html'deki erken istek (bildirimle açılış) sunucu adresini uygulamayla aynı yerden alır */
+function earlyRecord(): Plugin {
+  return {
+    name: 'early-record',
+    transformIndexHtml(html) {
+      const src = fs.readFileSync(path.resolve(__dirname, 'src/lib/supabase.ts'), 'utf8');
+      const get = (env: string) => process.env[env] || new RegExp(env + " \\|\\| '([^']+)'").exec(src)?.[1];
+      const url = get('VITE_SUPABASE_URL'), key = get('VITE_SUPABASE_PUBLISHABLE_KEY');
+      if (!url || !key) throw new Error('index.html: Supabase adresi bulunamadı');
+      return html.replaceAll('%SB_URL%', url).replaceAll('%SB_KEY%', key).replaceAll('%SB_REF%', new URL(url).hostname.split('.')[0]);
     },
   };
 }
@@ -50,7 +103,7 @@ export default defineConfig(() => {
       // Uygulama sürümü (sağ üstte): her güncellemede package.json'daki "version" artırılır
       __APP_VERSION__: JSON.stringify(version),
     },
-    plugins: [react(), tailwindcss(), pdfjsAssets(), versionFile(version)],
+    plugins: [react(), tailwindcss(), pdfjsAssets(), ocrAssets(), versionFile(version), earlyRecord()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

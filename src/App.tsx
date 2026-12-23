@@ -1,9 +1,12 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { navTransition, navDir } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
+import { NotifCover } from './components/NotifCover';
+import { page, preloadPages } from './lib/page';
+import { START_LABEL, knownRequest, openedPurchase, openedQuote, openedRequest, takeStartUrl } from './lib/startRecord';
 import { leaveModalEntry } from './lib/modalBack';
 import type { Session } from '@supabase/supabase-js';
-import { Loader2, Plus } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import {
   AppData,
   Customer,
@@ -22,9 +25,10 @@ import {
   loadOutbox,
   saveOutbox,
   clearLocalCache,
+  saveLocalRequests,
   localDataReady
 } from './lib/storage';
-import { supabase } from './lib/supabase';
+import { supabase, storedSession } from './lib/supabase';
 import { DeviceStatus, registerDevice } from './lib/devices';
 import {
   fetchAllData,
@@ -47,21 +51,27 @@ import { isOrderWaiting, nextRev, quoteNo, supersededMap } from './lib/quoteRule
 import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
-import { RequestsPanel, SharedRequestInput } from './components/RequestsPanel';
-import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
-import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequests, patchRequest, subscribeRequests, addRequestFile } from './lib/requests';
-import { useSetting } from './lib/settings';
-import { BottomNav } from './components/BottomNav';
+import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
+import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
+import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
+import { useLiveList } from './lib/liveList';
+import { ChatProvider, type ChatCounts } from './components/ChatProvider';
+import { MessagesPanel } from './components/MessagesPanel';
+import { BottomNav, notifApp } from './components/BottomNav';
+import { NOTIFS } from './lib/homeDock';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
-import { readQuotePdf } from './lib/pdfQuote';
-import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
+import { markRequestSeen, useRequestNews } from './lib/requestNews';
+import { markQuoteSeen, useQuoteNews } from './lib/quoteNews';
+import { useSeenSync } from './lib/seenMarks';
+import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
+import { AccessContext, Module, Profile, allowed, can, cachedProfile, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
 import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
 import { companyExpenses } from './lib/constants';
 import { UpdateBanner } from './components/UpdateBanner';
-import { releasePushOwner, syncPushOwner } from './lib/push';
+import { answerChatOpen, listenNotificationOpen, releasePushOwner, syncPushOwner } from './lib/push';
 
 // Ekranlar ihtiyaç anında yüklenir (ilk açılış hızlı); açıldıktan sonra boşta hepsi önceden indirilir
 const loaders = {
@@ -76,42 +86,55 @@ const loaders = {
   purchases: () => import('./components/PurchasesPanel'),
   receipts: () => import('./components/ReceiptsPanel'),
 };
-const QuoteManager = lazy(() => loaders.quotes().then(m => ({ default: m.QuoteManager })));
-const QuickNotesPanel = lazy(() => loaders.notes().then(m => ({ default: m.QuickNotesPanel })));
+const QuoteManager = page(() => loaders.quotes().then(m => m.QuoteManager));
+const QuickNotesPanel = page(() => loaders.notes().then(m => m.QuickNotesPanel));
 // Dosya adından Mikro cari bakiye listesi tahmini (paylaşımda önerilen seçenek)
 const MIKRO_NAME = /bakiye|mizan|cari|mikro|ekstre/i;
-const PrintableQuoteModal = lazy(() => loaders.print().then(m => ({ default: m.PrintableQuoteModal })));
-const LedgerPanel = lazy(() => loaders.ledger().then(m => ({ default: m.LedgerPanel })));
-const MaterialsPanel = lazy(() => loaders.materials().then(m => ({ default: m.MaterialsPanel })));
-const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.ReportsPanel })));
-const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
-const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
-const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
-const ReceiptsPanel = lazy(() => loaders.receipts().then(m => ({ default: m.ReceiptsPanel })));
-const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
-const ReturnsPanel = lazy(() => import('./components/ReturnsPanel').then(m => ({ default: m.ReturnsPanel })));
-const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
+const PrintableQuoteModal = page(() => loaders.print().then(m => m.PrintableQuoteModal));
+const LedgerPanel = page(() => loaders.ledger().then(m => m.LedgerPanel));
+const MaterialsPanel = page(() => loaders.materials().then(m => m.MaterialsPanel));
+const ReportsPanel = page(() => loaders.reports().then(m => m.ReportsPanel));
+const NewQuoteModal = page(() => loaders.newQuote().then(m => m.NewQuoteModal));
+const QuoteDetailModal = page(() => import('./components/QuoteDetailModal').then(m => m.QuoteDetailModal));
+const CustomersPanel = page(() => loaders.customers().then(m => m.CustomersPanel));
+const PurchasesPanel = page(() => loaders.purchases().then(m => m.PurchasesPanel));
+const ReceiptsPanel = page(() => loaders.receipts().then(m => m.ReceiptsPanel));
+const PoSuppliersPanel = page(() => loaders.purchases().then(m => m.PoSuppliersPanel));
+const PurchaseOverlay = page(() => loaders.purchases().then(m => m.PurchaseOverlay));
+const DayReportModal = page(() => import('./components/DayReportModal').then(m => m.DayReportModal));
+const NoteOverlay = page(() => loaders.notes().then(m => m.NoteOverlay));
+// Bildirimle açılışta gereken pencerenin dosyası, veri beklenirken iner
+if (/[?&](open-|day-report)/.test(window.location.search)) {
+  const win = { Teklif: QuoteDetailModal, Sipariş: PurchaseOverlay, Not: NoteOverlay, 'Gün sonu raporu': DayReportModal }[START_LABEL];
+  win?.preload().catch(() => undefined);
+}
+const ReturnsPanel = page(() => import('./components/ReturnsPanel').then(m => m.ReturnsPanel));
+const AdminPanel = page(() => import('./components/AdminPanel').then(m => m.AdminPanel));
+// Bildirimle açılışta gereken pencere hemen indirilir
+if (window.location.search) ({ Teklif: QuoteDetailModal, Sipariş: PurchaseOverlay, Not: NoteOverlay, 'Gün sonu raporu': DayReportModal } as Record<string, { preload: () => Promise<unknown> }>)[START_LABEL]?.preload().catch(() => undefined);
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  // Cihazdaki oturumla hemen açılır (veri sunucuda yine kilitli); sunucu arkadan doğrular, oturum bitmişse girişe döner
+  const [session, setSession] = useState<Session | null>(storedSession);
+  const [authReady, setAuthReady] = useState(!!session);
 
   // Teklif PDF'i (Gönder) için gereken kütüphaneler uygulama açıldıktan sonra arka planda indirilir
   useEffect(() => {
     // Ekran dosyaları hemen ardından (sekme değişimi beklemesiz olsun), PDF kütüphaneleri biraz sonra
-    const t0 = window.setTimeout(() => { Object.values(loaders).forEach(f => { f().catch(() => {}); }); }, 1500);
-    const t = window.setTimeout(() => { import('html2canvas-pro'); import('jspdf'); }, 4000);
+    const t0 = window.setTimeout(preloadPages, 1500);
+    const t = window.setTimeout(() => { import('html2canvas-pro').catch(() => {}); import('jspdf').catch(() => {}); }, 4000);
     return () => { window.clearTimeout(t0); window.clearTimeout(t); };
   }, []);
 
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => {
-      setSession(data.session);
-      setAuthReady(true);
-    });
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => setSession(s));
-    return () => sub.subscription.unsubscribe();
+    // Oturum süresi dolmuşsa getSession sunucudan yenisini bekler; sunucu yavaş/erişilemezse açılış takılmasın:
+    // cihazdaki oturumla açılır (veri sunucuda yine kilitli). Çıkış yapılmışsa cihazda kayıt zaten yoktur.
+    const open = (s: Session | null) => { setSession(s ?? storedSession()); setAuthReady(true); };
+    const t = window.setTimeout(() => { if (storedSession()) open(null); }, 4000);
+    supabase.auth.getSession().then(({ data }) => data.session, () => null).then(s => { window.clearTimeout(t); open(s); });
+    const { data: sub } = supabase.auth.onAuthStateChange((event, s) => setSession(s ?? (event === 'INITIAL_SESSION' ? storedSession() : null)));
+    return () => { window.clearTimeout(t); sub.subscription.unsubscribe(); };
   }, []);
 
   if (!authReady) {
@@ -129,13 +152,22 @@ export default function App() {
 
 /** Profili yükler: onaylanmamış / askıdaki kullanıcı veriye ulaşamaz */
 function Gate({ session }: { session: Session }) {
-  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  const [profile, setProfile] = useState<Profile | null | undefined>(() => {
+    // Son bilinen etkin profil hemen açar, sunucu cevabı arkadan düzeltir
+    const c = cachedProfile(session.user.id);
+    return c?.status === 'active' ? c : undefined;
+  });
   // Cihaz onayı: son bilinen onay hemen açar, sunucu cevabı arkadan düzeltir (veri sunucuda yine kilitli)
   const [device, setDevice] = useState<DeviceStatus | undefined>(() => {
     try { return localStorage.getItem(`enyap-device-status-${session.user.id}`) === 'approved' ? 'approved' : undefined; } catch { return undefined; }
   });
   const checkDevice = useCallback(() => { registerDevice(session.user.id).then(setDevice); }, [session.user.id]);
   const load = useCallback(() => { fetchMyProfile(session.user.id).then(setProfile); checkDevice(); }, [session.user.id, checkDevice]);
+  // Sunucu 4 sn'de cevap vermezse cihazdaki son profil ile açılır; cevap gelince düzeltilir
+  useEffect(() => {
+    const t = window.setTimeout(() => setProfile(p => p === undefined ? cachedProfile(session.user.id) ?? undefined : p), 4000);
+    return () => window.clearTimeout(t);
+  }, [session.user.id]);
   // Onay beklerken 20 sn'de bir sorar (yalnız bu ekranda)
   useEffect(() => {
     if (device !== 'pending') return;
@@ -186,7 +218,7 @@ function Gate({ session }: { session: Session }) {
 }
 
 // Üstteki "Menü" sırası
-const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'materials', 'customers', 'collections', 'receipts', 'expenses', 'returns', 'notes', 'reports', 'admin'];
+const MENU_ORDER: Exclude<ActiveTab, 'home'>[] = ['purchases', 'posuppliers', 'quotes', 'requests', 'messages', 'materials', 'customers', 'collections', 'receipts', 'expenses', 'returns', 'notes', 'reports', 'admin'];
 const MENU_TITLE: Partial<Record<ActiveTab, string>> = { collections: 'Tahsilat', expenses: 'Harcama' };
 
 // Kayıt türü → yetki bölümü (müşteriler ve hareketler tüm aktif kullanıcılara açık)
@@ -209,6 +241,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       case 'customers': return can(profile, 'customers');
       case 'quotes': return can(profile, 'quotes');
       case 'requests': return can(profile, 'quotes');
+      case 'messages': return can(profile, 'quotes') || can(profile, 'purchases');
       case 'reports': return can(profile, 'reports');
       case 'materials': return can(profile, 'materials') || can(profile, 'suppliers');
       case 'admin': return profile.isAdmin;
@@ -268,7 +301,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
   // Ana sayfaya dönüş: geçmişte sayfa kaydı geri alınır (ana sayfa kaydı hep altta durur)
   const goHome = () => {
-    if (activeTabRef.current === 'home') return;
+    // Zaten ana sayfadaysa (aşağı kaydırılmışken logo / Ana Sayfa) en üste döner
+    if (activeTabRef.current === 'home') { window.scrollTo({ top: 0 }); return; }
     activeTabRef.current = 'home';
     leaveModalEntry(() => {
       if (window.history.state?.tab && window.history.state.tab !== 'home') window.history.back();
@@ -280,7 +314,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Teklif listesinin durum filtresi; üstteki kutucuklar da bunu ayarlar
   const [quoteFilter, setQuoteFilter] = useState('all');
   // Ana sayfadan süzülmüş açılış (durum + tarih aralığı); teklifler sayfasından çıkınca unutulur
-  const [quoteRange, setQuoteRange] = useState<{ from?: string; to?: string } | null>(null);
+  const [quoteRange, setQuoteRange] = useState<{ from?: string; to?: string; by?: 'approved' } | null>(null);
   useEffect(() => { if (activeTab !== 'quotes') setQuoteRange(null); }, [activeTab]);
 
   // App Data State (Offline-first initialized)
@@ -314,6 +348,13 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [ledgerDraft, setLedgerDraft] = useState<Partial<Collection & Expense> | null>(null);
   const [printableQuote, setPrintableQuote] = useState<Quote | null>(null);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
+  // Satın Alma'dan açılan teklif: sayfa değişmez, teklif siparişin üstünde açılır; kapatınca sipariş yerinde kalır
+  const [quoteRaised, setQuoteRaised] = useState(false);
+  // Teklif no'ya nereden basılırsa basılsın aynı teklif detay penceresi açılır (QuoteDetailModal);
+  // bulunulan sayfanın / pencerenin üstünde açılır, kapatınca her şey yerinde kalır
+  const [detailQuote, setDetailQuote] = useState<Quote | null>(null);
+  const showQuote = (x: Quote | string) => { const q = typeof x === 'string' ? data.quotes.find(y => y.id === x) : x; if (q) setDetailQuote(q); };
+  const openQuoteOverPanel = (id: string) => showQuote(id);
   // WhatsApp vb. uygulamadan "Paylaş" ile gelen teklif PDF'i: forma otomatik doldurulur
   const [sharedPdf, setSharedPdf] = useState<File | null>(null);
   const [shareError, setShareError] = useState('');
@@ -579,16 +620,38 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
 
   // Save new quote
-  // Not bildirimine dokunulduysa (/?open-note=ID) notlar açılır ve not vurgulanır
-  const [highlightNote, setHighlightNote] = useState<string | null>(null);
+  const openPushRef = useRef<(url: string) => void>(() => undefined);
+  // Sayfa bildirim adresiyle mi açıldı (adres birazdan temizlenir)
+  const [startUrl] = useState(takeStartUrl);
   useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('open-note');
-    if (!id) return;
+    // Bildirimle açılış: talep, sipariş ve not ana sayfanın üstünde pencerede açılır (teklif, mesaj, rapor aşağıda)
+    if (!startUrl || !/[?&]open-(request|purchase|note)=/.test(startUrl)) return;
     window.history.replaceState(window.history.state, '', '/');
-    setActiveTab('notes');
-    setHighlightNote(id);
-  }, []);
+    openPushRef.current(startUrl);
+  }, [startUrl]);
 
+  const startedFromNotif = !!startUrl;
+  // Bildirimle açılış: kayıt ekrana gelene kadar ana sayfa hiç çizilmez, yerinde NotifCover durur (en çok 6 sn)
+  const [opening, setOpening] = useState(startedFromNotif);
+  const [homeReady, setHomeReady] = useState(!startedFromNotif);
+  useEffect(() => {
+    if (!opening) return;
+    const until = performance.now() + 6000;
+    let raf = requestAnimationFrame(function look() {
+      const win = document.querySelector<HTMLElement>('.fixed.inset-0');
+      // İlk pencere animasyonsuz: boş pencerenin yerine geçer (kapanışta modalClose bu ayarı kaldırır)
+      if (win) [win, ...win.children].forEach(el => { (el as HTMLElement).style.animation = 'none'; });
+      if (win || activeTabRef.current !== 'home' || performance.now() > until) setOpening(false);
+      else raf = requestAnimationFrame(look);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [opening]);
+  // Ana sayfa kaydın arkasında, kayıt göründükten sonra kurulur
+  useEffect(() => {
+    if (opening || homeReady) return;
+    const t = window.setTimeout(() => setHomeReady(true), document.querySelector('.fixed.inset-0') ? 500 : 0);
+    return () => window.clearTimeout(t);
+  }, [opening, homeReady]);
   // Bildirime dokunulduysa (/?open-quote=ID) o teklifi aç
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-quote'));
   useEffect(() => {
@@ -597,10 +660,23 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     if (!q) return;
     window.history.replaceState(window.history.state, '', '/');
     // Kontrol bekleyen teklif: detayı açılır (kontrol et → Yazdır / PDF ile gönder)
-    if (q.reviewPending) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }
-    else { setActiveTab('quotes'); setEditingQuote(q); }
+    showQuote(q);
     setOpenQuoteId(null);
   }, [openQuoteId, data.quotes]);
+  // Bildirimle açılan teklif eşitleme beklenmeden gelir; cihazdaki kopyası eskiyse (revize) yenisi gösterilir
+  const startQuote = useRef(openQuoteId);
+  useEffect(() => {
+    const id = startQuote.current;
+    startQuote.current = null;
+    if (!id) return;
+    openedQuote(id).then(q => {
+      if (!q) return;
+      if (quotesRef.current.some(x => x.id === id)) { setDetailQuote(d => (d?.id === id ? q : d)); return; }
+      window.history.replaceState(window.history.state, '', '/');
+      setOpenQuoteId(o => (o === id ? null : o));
+      setDetailQuote(q);
+    }).catch(() => undefined);
+  }, []);
 
   // Paylaş menüsünden açıldıysa (/?shared-pdf=1) PDF'i al: teklif no sistemde varsa o teklifi, yoksa yeni teklifi aç
   const quotesRef = useRef(data.quotes);
@@ -636,12 +712,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         const name = decodeURIComponent(res.headers.get('x-file-name') || 'teklif.pdf');
         const file = new File([await res.blob()], name, { type: 'application/pdf' });
         const pdf = await readQuotePdf(file, { ai: false }).catch(() => null);
-        const no = (s?: string) => (s || '').trim().toLocaleUpperCase('tr');
-        const existing = pdf?.quoteNumber ? quotesRef.current.find(q => no(q.quoteNumber) === no(pdf.quoteNumber)) : undefined;
+        const existing = pdf ? findPdfQuote(pdf, quotesRef.current) : undefined;
         // Sistemdeki bir teklifin PDF'i: soru sormadan o teklif açılır (revize)
         if (existing) { setSharedPdf(file); setEditingQuote(existing); return; }
         // Değilse sor: müşteri talebi mi, teklif mi? Kalemleri okunabilen PDF'te "Teklif" önerilir
-        setShareAsk({ file, pdf: true, guess: pdf?.items?.length ? 'quote' : MIKRO_NAME.test(name) ? 'mikro' : 'request' });
+        setShareAsk({ file, pdf: true, guess: pdf?.items?.length || pdf?.own ? 'quote' : MIKRO_NAME.test(name) ? 'mikro' : 'request' });
       } catch {
         setShareError('Paylaşılan PDF açılamadı.');
       }
@@ -649,7 +724,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   }, []);
 
   // PDF ile revize edilen teklifi göster: Teklifler sayfası, teklif detayı ve PDF önizlemesi
-  const [focusQuote, setFocusQuote] = useState<{ id: string; n: number } | null>(null);
+  const [focusQuote, setFocusQuote] = useState<{ id: string; n: number; back?: 'home' } | null>(null);
   // Teklifler sayfasından çıkınca odak temizlenir; yoksa sekmeye her girişte aynı teklif yeniden açılır
   useEffect(() => { if (activeTab !== 'quotes') setFocusQuote(null); }, [activeTab]);
   const showSavedQuote = (q: Quote) => {
@@ -663,18 +738,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const canReq = can(profile, 'quotes');
   const [requests, setRequests] = useState<QuoteRequest[]>([]);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
-  const [openRequestId, setOpenRequestId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-request'));
+  const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   const [sharedReq, setSharedReq] = useState<SharedRequestInput | null>(null);
   const linkReqRef = useRef<string | null>(null);
   const upsertReq = useCallback((r: QuoteRequest) => setRequests(list => [...(r.deletedAt ? [] : [r]), ...list.filter(x => x.id !== r.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
+  const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq });
+  useEffect(() => { if (requests.length > 1) saveLocalRequests(profile.id, requests); }, [requests, profile.id]);
   useEffect(() => {
-    if (!canReq) return;
-    let off = false;
-    fetchRequests().then(r => { if (!off) setRequests(r); }).catch(() => undefined);
-    fetchAssignees().then(a => { if (!off) setAssignees(a); }).catch(() => undefined);
-    const unsub = subscribeRequests(id => { if (id) fetchRequest(id).then(r => { if (r && !off) upsertReq(r); }).catch(() => undefined); });
-    return () => { off = true; unsub(); };
-  }, [canReq, upsertReq]);
+    if (canReq) fetchAssignees().then(setAssignees).catch(() => undefined);
+  }, [canReq]);
   // Bildirimden açılan talep: Talepler sayfası (listede yoksa tek kayıt getirilir)
   useEffect(() => {
     if (!openRequestId || !canReq) return;
@@ -686,16 +758,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const canPo = can(profile, 'purchases');
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [poPeople, setPoPeople] = useState<PoPerson[]>([]);
-  const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-purchase'));
+  const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(null);
   const upsertPo = useCallback((p: PurchaseOrder) => setPurchases(list => [...(p.deletedAt ? [] : [p]), ...list.filter(x => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
+  const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo });
   useEffect(() => {
-    if (!canPo) return;
-    let off = false;
-    fetchPurchases().then(r => { if (!off) setPurchases(r); }).catch(() => undefined);
-    fetchPurchaseAssignees().then(a => { if (!off) setPoPeople(a); }).catch(() => undefined);
-    const unsub = subscribePurchases(id => { if (id) fetchPurchase(id).then(r => { if (r && !off) upsertPo(r); }).catch(() => undefined); });
-    return () => { off = true; unsub(); };
-  }, [canPo, upsertPo]);
+    if (canPo) fetchPurchaseAssignees().then(setPoPeople).catch(() => undefined);
+  }, [canPo]);
   // Bildirimden açılan sipariş (listede yoksa tek kayıt getirilir)
   useEffect(() => {
     if (!openPurchaseId || !canPo) return;
@@ -703,6 +771,26 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setActiveTab('purchases');
     fetchPurchase(openPurchaseId).then(r => r && upsertPo(r)).catch(() => undefined);
   }, [openPurchaseId, canPo, upsertPo, setActiveTab]);
+  // Teklifler'de "Talep" rozeti: teklife bağlı talep sayfanın üstünde pencerede açılır (bellekte yoksa tek kayıt getirilir)
+  // Bildirimle açılışta cihazdaki son hâl ilk çizimde gelir
+  const [overReq, setOverReq] = useState<QuoteRequest | null>(() => (startUrl && canReq ? knownRequest(new URLSearchParams(startUrl.split('?')[1]).get('open-request') || '') : null));
+  const openRequestOf = (quoteId: string) => {
+    const r = requests.find(x => x.quoteId === quoteId && !x.deletedAt);
+    if (r) { setOverReq(r); return; }
+    fetchRequestByQuote(quoteId).then(x => { if (x) { upsertReq(x); setOverReq(x); } }).catch(() => undefined);
+  };
+  const overReqLive = overReq ? requests.find(x => x.id === overReq.id) || overReq : null;
+  // ---- İş üzerinden soru-cevap: talep, teklif ve sipariş pencerelerindeki konuşma + Mesajlar sayfası ----
+  // Mesajlar ChatProvider'da durur; burada yalnız rozet sayıları
+  const [chatCounts, setChatCounts] = useState<ChatCounts>({ waiting: 0, badge: 0 });
+  // Bildirimden (/?open-chat=konuşma): Mesajlar sayfası o konuşma öne gelmiş açılır
+  const [openChatId, setOpenChatId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-chat'));
+  useEffect(() => {
+    if (!openChatId) return;
+    if (new URLSearchParams(window.location.search).has('open-chat')) window.history.replaceState(window.history.state, '', '/');
+    setActiveTab('messages');
+    setOpenChatId(null);
+  }, [openChatId]); // eslint-disable-line react-hooks/exhaustive-deps
   const openDraftFromRequest = (draft: Partial<Quote>, req: QuoteRequest) => {
     linkReqRef.current = req.id;
     setQuoteDraft(draft);
@@ -733,11 +821,22 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     // Mevcut teklifin üstüne yazıldıysa revizyon sayısı hemen artar (veritabanı da aynısını yapar)
     const prevQ = data.quotes.find(q => q.id === saved.id);
     const newQuote = prevQ ? { ...saved, rev: nextRev(prevQ, saved) } : saved;
-    // Talepten hazırlandıysa talep "Teklif yüklendi" olur ve teklife bağlanır
+    // Talepten hazırlandıysa talep "Teklif yüklendi" olur ve teklife bağlanır.
+    // Yönetici olmayan hazırladıysa teklif önce onaya gider (talep "Onay bekliyor"; teklif onaylanana dek Teklifler'de görünmez)
+    let held = false;
+    // Talebe bağlama bitmeden teklif sunucuya yazılmaz: sunucu talepten gelen teklifi "Kontrol bekliyor" yapmasın
+    // (talepten gelen teklif talepteki "Onayla" ile kontrol edilir; çift kontrol olmasın). En çok 5 sn beklenir.
+    let linked: Promise<unknown> = Promise.resolve();
     if (linkReqRef.current) {
       const rid = linkReqRef.current;
       linkReqRef.current = null;
-      patchRequest(rid, { status: 'yuklendi', quoteId: newQuote.id }).then(upsertReq).catch(() => undefined);
+      held = !profile.isAdmin;
+      const req = requests.find(r => r.id === rid);
+      if (held && req) upsertReq({ ...req, status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null });
+      const patch = patchRequest(rid, held ? { status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null } : { status: 'yuklendi', quoteId: newQuote.id })
+        .then(r => { markRequestSeen(r, profile.id, profile.isAdmin); upsertReq(r); }).catch(() => undefined);
+      linked = Promise.race([patch, new Promise(r => setTimeout(r, 5000))]);
+      if (held) setOpenRequestId(rid);
     }
     const activity = logActivity(
       'Yeni Teklif Talebi Açıldı',
@@ -751,11 +850,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       quotes: [newQuote, ...d.quotes.filter(q => q.id !== newQuote.id)],
       activities: [activity, ...(d.activities || [])],
     }));
-    persist([
+    const ops: PendingOp[] = [
       ...(customer ? [{ kind: 'upsert', entity: 'customers', record: customer } as PendingOp] : []),
       { kind: 'upsert', entity: 'quotes', record: newQuote },
       { kind: 'upsert', entity: 'activities', record: activity },
-    ]);
+    ];
+    linked.then(() => persist(ops));
+    // Onaya giden teklif: Talepler'de kalınır, talep detayı açılır
+    if (held) { setActiveTab('requests'); return; }
     // Kaydettikten sonra Teklifler sayfasına geç: yeni teklif en üstte görünsün
     setQuoteFilter('all');
     setActiveTab('quotes');
@@ -818,7 +920,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       { kind: 'upsert', entity: 'quotes', record: updated },
       { kind: 'upsert', entity: 'activities', record: activity },
     ]);
-    if (opts?.fromPdf) showSavedQuote(updated);
+    // Revize istenen teklif düzeltildi: talep yeniden onaya gider (teklif onaylanana dek Teklifler'de görünmez; talep açılır)
+    const revReq = !profile.isAdmin && requests.find(r => r.quoteId === updated.id && r.checkState === 'revize');
+    if (revReq) {
+      upsertReq({ ...revReq, checkState: 'bekliyor' });
+      patchRequest(revReq.id, { checkState: 'bekliyor' }).then(upsertReq).catch(() => undefined);
+      setActiveTab('requests');
+      setOpenRequestId(revReq.id);
+    } else if (opts?.fromPdf) showSavedQuote(updated);
     markReviewed(updated);
   };
 
@@ -835,17 +944,19 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const handleUpdateQuoteStatus = (id: string, status: QuoteStatus, lostReason?: string) => {
     const target = data.quotes.find(q => q.id === id);
     if (!target) return;
-    // Bekleme nedeni: onaylanınca silinir, diğer durumlarda (ve iptalde) kalır
+    // İptal = siparişe alınıp sonra iptal; nedensiz iptal edilmez
+    if (status === 'iptal' && !lostReason?.trim()) return;
+    // lostReason bekleyende "neden bekliyor", iptalde "iptal nedeni": durum değişince eskisi taşınmaz (yoksa iptalden dönen teklif Pasif olurdu)
     const now = new Date().toISOString();
     // Onaylayan/zaman sunucuda yazılır; ekranda hemen görünsün diye burada da doldurulur
     const approval = status === 'onaylandi' && target.status !== 'onaylandi'
       ? { approvedAt: now, approvedBy: profile.fullName || session.user.email || null }
       : status === 'gonderildi' ? { approvedAt: null, approvedBy: null } : {};
     if (status === 'onaylandi' && target.status !== 'onaylandi' || status === 'gonderildi') Object.assign(approval, { processedAt: null, processedBy: null });
-    const updated: Quote = { ...target, ...approval, status, lostReason: lostReason !== undefined ? (lostReason || undefined) : status === 'onaylandi' ? undefined : target.lostReason, updatedAt: now };
+    const updated: Quote = { ...target, ...approval, status, lostReason: lostReason !== undefined ? (lostReason || undefined) : status === target.status ? target.lostReason : undefined, updatedAt: now };
     const activity = logActivity(
       'Teklif Durumu Değişti',
-      `${target.customerName} teklifi "${status}" durumuna alındı.`,
+      `${target.customerName} teklifi "${status}" durumuna alındı.${status === 'iptal' ? ` Neden: ${lostReason}` : ''}`,
       'indigo'
     );
     mutate(d => ({
@@ -942,39 +1053,105 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
 
 
+  // Ayrı kayıt olarak girilmiş eski revizyonlar ("63470" → "63470-R1"): listelerde, bekleyenlerde ve raporlarda sayılmaz
+  const superseded = useMemo(() => supersededMap(data.quotes), [data.quotes]);
+  // Onay bekleyen / revize istenen talep teklifleri onaylanana dek Teklifler'de ve özetlerde görünmez
+  const heldQuotes = useMemo(() => new Set(requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!)), [requests]);
+  const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   // Bekleyen işler: bana atanan açık talepler, (yöneticiyse) kontrol bekleyen teklifler → menüde ve uygulama simgesinde sayı
-  const myOpenRequests = requests.filter(r => r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor')).length;
-  const reviewCount = profile.isAdmin ? data.quotes.filter(q => q.reviewPending).length : 0;
+  // Talepler rozeti: bana atanan açık talepler + bakılmamış yeni talep / gelen teklif / istenen revize (her talep bir kez)
+  useSeenSync(profile.id);
+  const reqNews = useRequestNews(requests, profile.id, profile.isAdmin);
+  // Bakılmamış revize: talebe bağlıysa Talepler'de, değilse Teklifler'de sayılır
+  const quoteNews = useQuoteNews(data.quotes, profile.id, profile.isAdmin);
+  const myOpenRequests = requests.filter(r => reqNews.has(r.id) || (r.status !== 'iptal' && !!r.quoteId && quoteNews.has(r.quoteId)) || (r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))).length;
+  // Talebin teklifi teklif penceresinden açıldıysa (ör. bildirimden) talebe de bakılmış sayılır
+  const seenByQuote = detailQuote ? requests.find(r => r.quoteId === detailQuote.id) : undefined;
+  useEffect(() => { if (seenByQuote) markRequestSeen(seenByQuote, profile.id, profile.isAdmin); }, [seenByQuote, profile.id, profile.isAdmin]);
+  // Düzenleme ya da resmi teklif penceresinden bakıldıysa da söner (detay penceresi kendisi söndürür)
+  const viewedId = editingQuote?.id || printableQuote?.id;
+  const viewed = viewedId ? data.quotes.find(q => q.id === viewedId) : undefined;
+  useEffect(() => { markQuoteSeen(viewed); }, [viewed?.id, viewed?.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
+  const linkedIds = new Set(requests.map(r => r.quoteId));
+  const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending || (quoteNews.has(q.id) && !linkedIds.has(q.id))).length : 0;
   const myOpenTasks = data.notes.filter(n => !n.done && n.assignedTo === profile.id).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
-  const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? data.quotes.filter(isOrderWaiting).length : 0;
+  const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).length : 0;
   // Satın alma: takibi bende olan, termini bugün ya da geçmiş açık siparişler
   const myUrgentPo = purchases.filter(p => isUrgentFor(p, profile.id)).length;
-  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo };
+  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo, messages: chatCounts.badge };
   const navSections = MENU_ORDER.filter(tabAllowed).map(id => ({ id, ...SECTION_META[id], title: MENU_TITLE[id] || SECTION_META[id].title, badge: navBadge[id] || 0 }));
   // Bildirim kutusu: gönderilen bildirimlerin kaydı; dokununca bildirimdeki adres uygulama içinde açılır
   const inbox = useInbox(profile.id);
   const [notifOpen, setNotifOpen] = useState(false);
   const openNotif = (n: HomeNotif) => {
     const p = new URLSearchParams((n.url || '').split('?')[1] || '');
-    const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note');
-    if (!q && !r && !nt) return;
-    setNotifOpen(false);
+    const ch = p.get('open-chat');
+    if (ch) { setNotifOpen(false); setOpenChatId(ch); return; }
+    const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note'), po = p.get('open-purchase');
+    // Gün sonu raporu (eski bildirimlerde adres yok: başlıktan ve bildirim gününden)
+    const dr = p.get('day-report') || (/Bugün ekip/.test(n.title) ? new Date(n.at).toLocaleDateString('sv-SE') : null);
+    if (dr && profile.isAdmin) { setDayReport(dr); return; }
+    // Bildirim kutusu açık kalır; ilgili kayıt üstünde geniş pencerede açılır, kapatınca bildirimlere dönülür
     if (q) setOpenQuoteId(q);
-    else if (r) { setActiveTab('requests'); setOpenRequestId(r); }
-    else if (nt) { setActiveTab('notes'); setHighlightNote(nt); }
+    else if (r) {
+      const x = requests.find(y => y.id === r);
+      if (x) setOverReq(x);
+      // Uygulama kapalıyken bildirimle açılış: cihazdaki son hâli hemen, güncel hâli gelince yerine geçer
+      const shown = x ? null : knownRequest(r);
+      if (shown) setOverReq(shown);
+      // Bellekteki talep eski olabilir (bildirim ondan yeni): her zaman güncel hali okunur; teklifi cihazda yoksa indirilir
+      openedRequest(r).then(y => {
+        // Sunucuda artık yoksa cihazdaki eski hâli de kapanır
+        if (!y) { if (!x) setOverReq(o => (o?.id === r ? null : o)); return; }
+        upsertReq(y);
+        // Bu arada kapatıldıysa yeniden açılmaz
+        if (!x) setOverReq(o => (o ? (o.id !== r ? o : y) : shown ? null : y));
+        if (y.quoteId && !data.quotes.some(z => z.id === y.quoteId)) performSync();
+      }).catch(() => undefined);
+    } else if (po && canPo) {
+      if (purchases.some(y => y.id === po)) setNotifPo(po);
+      else openedPurchase(po).then(y => { if (y) { upsertPo(y); setNotifPo(po); } }).catch(() => undefined);
+    } else if (nt) setNotifNote(nt);
   };
+  // Kutu açılınca liste de bildirimlerle aynı ana getirilir
+  const openNotifs = () => { inbox.refresh(); refreshRequests(); refreshPurchases(); setNotifOpen(true); };
+  // Telefondaki simgeler: bölümler + Bildirimler (sayfa değil, pencere açar)
+  const phoneApps = [...navSections, notifApp(inbox.unread)];
+  const openApp = (id: string) => (id === NOTIFS ? openNotifs() : setActiveTab(id as ActiveTab));
+  const [notifPo, setNotifPo] = useState<string | null>(null);
+  // Gün sonu raporundaki kayda dokununca: raporun üstünde açılır (sayfa değişmez)
+  const openDayRecord = (e: 'quotes' | 'quote_requests' | 'purchase_orders', id: string) => {
+    if (e === 'quotes') showQuote(id);
+    else if (e === 'quote_requests') openNotif({ id: '', title: '', at: '', read: true, kind: 'request', url: `/?open-request=${id}` });
+    else openNotif({ id: '', title: '', at: '', read: true, kind: 'po', url: `/?open-purchase=${id}` });
+  };
+  // Gün sonu raporu: bildirimden (/?day-report=YYYY-MM-DD) ya da bildirim kutusundan açılır (yalnız yönetici)
+  const [dayReport, setDayReport] = useState<string | null>(() => profile.isAdmin ? new URLSearchParams(window.location.search).get('day-report') : null);
+  useEffect(() => { if (new URLSearchParams(window.location.search).has('day-report')) window.history.replaceState(window.history.state, '', '/'); }, []);
+  const [notifNote, setNotifNote] = useState<string | null>(null);
+  const notifPoLive = notifPo ? purchases.find(x => x.id === notifPo) || null : null;
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo;
+    const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo + chatCounts.waiting;
     if (!nav.setAppBadge) return;
     (total > 0 ? nav.setAppBadge(total) : nav.clearAppBadge?.())?.catch(() => undefined);
-  }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting, myUrgentPo]);
+  }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting, myUrgentPo, chatCounts.waiting]);
   const userEmail = session.user.email || '';
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
+  useEffect(answerChatOpen, []);
+  // Uygulama açıkken telefonun bildirimine dokunulursa kayıt bulunulan sayfanın üstünde açılır
+  openPushRef.current = url => {
+    const p = new URLSearchParams(url.split('?')[1] || '');
+    const q = p.get('open-quote'), nt = p.get('open-note');
+    // Kayıt bildirimden yeni olabilir: cihazda yoksa değişenler indirilir, gelince açılır
+    if ((q && !data.quotes.some(x => x.id === q)) || (nt && !data.notes.some(x => x.id === nt))) performSync();
+    openNotif({ id: '', title: '', at: new Date().toISOString(), read: true, kind: 'other', url });
+  };
+  useEffect(() => listenNotificationOpen(url => openPushRef.current(url), startedFromNotif), [startedFromNotif]);
   useEffect(() => { syncPushOwner(userEmail).catch(() => {}); }, [userEmail]);
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
-  const roleLabel = profile.isAdmin ? 'Yönetici' : currentRole === 'istanbul' ? 'İstanbul ekibi' : 'Isparta ekibi';
+  const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';
   const toolAllow = { quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') };
   const tools = toolList(tabAllowed('quotes'), toolAllow, allowed(profile, 'ai'));
   const canRemove = allowed(profile, 'remove');
@@ -985,10 +1162,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setLedgerStartNew(r.kind === 'collection' ? 'collections' : 'expenses');
     setActiveTab(r.kind === 'collection' ? 'collections' : 'expenses');
   };
-  // "Yeni …" düğmesi sayacı yalnız basıldığı sayfaya gider (başka sayfaya geçince form kendiliğinden açılmasın)
-  const [newReq, setNewReq] = useState<{ tab: ActiveTab; n: number }>({ tab: 'home', n: 0 });
-  const newRequest = newReq.tab === activeTab ? newReq.n : 0;
-  const bumpNew = () => setNewReq(r => ({ tab: activeTab, n: r.n + 1 }));
   const noRemove = () => setShareError('Kayıt silme yetkiniz yok. Yöneticinizden isteyin.');
   const openTool = (m: ToolMode) => { setToolMode(m); try { localStorage.setItem('home-assistant', m); } catch { /* */ } };
 
@@ -1008,9 +1181,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     return () => window.removeEventListener('keydown', on);
   }, []);
   // Sayfa başlığı bandındaki özet rakamlar (cihazdaki veriden)
-  // Ayrı kayıt olarak girilmiş eski revizyonlar ("63470" → "63470-R1"): listelerde, bekleyenlerde ve raporlarda sayılmaz
-  const superseded = useMemo(() => supersededMap(data.quotes), [data.quotes]);
-  const liveQuotes = useMemo(() => (superseded.size ? data.quotes.filter(q => !superseded.has(q.id)) : data.quotes), [data.quotes, superseded]);
   const olderVersions = useMemo(() => {
     const m = new Map<string, Quote[]>();
     data.quotes.forEach(q => { const live = superseded.get(q.id); if (live) m.set(live.id, [...(m.get(live.id) || []), q]); });
@@ -1028,6 +1198,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // "Yeni …" düğmeleri bandın altında değil, her listenin arama kutusunun yanında (NewButton)
 
   return (
+    <ChatProvider meId={profile.id} name={userName.split(' ')[0]} enabled={tabAllowed('messages')} isAdmin={profile.isAdmin} openId={openChatId} onCounts={setChatCounts}>
     <div className="min-h-screen bg-gradient-to-br from-[#eef4fb] via-[#F1F6FC] to-[#eaf1fa] text-slate-900 flex flex-col pb-[calc(96px+env(safe-area-inset-bottom,0px))] md:pb-8 md:pl-60">
 
       <Sidebar
@@ -1070,7 +1241,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
         {/* Ana sayfa: bir kez kurulur, başka sayfadayken gizlenir (silinmez) ve yeniden çizilmez (KeepAlive);
             dönüşte sıfırdan kurulmadığı için hemen gelir, seçili dönem korunur */}
-        {(
+        {opening && <NotifCover label={START_LABEL} />}
+        {homeReady && (
           <div className={activeTab === 'home' ? undefined : 'hidden'}>
           <KeepAlive active={activeTab === 'home'}>
           <SimpleHome
@@ -1080,9 +1252,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               expenses={companyExp}
               sections={MENU_ORDER.filter(tabAllowed)}
               onOpen={setActiveTab}
-              onOpenQuotes={v => { setQuoteFilter(v.status); setQuoteRange(v.from || v.to ? { from: v.from, to: v.to } : null); setActiveTab('quotes'); }}
-              onOpenQuote={setEditingQuote}
-              onShowQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }}
+              onOpenQuotes={v => { setQuoteFilter(v.status); setQuoteRange(v.from || v.to ? { from: v.from, to: v.to, by: v.by } : null); setActiveTab('quotes'); }}
+              onOpenQuote={showQuote}
+              onOpenQuoteOver={showQuote}
+              onShowQuote={showQuote}
               canAdd={{ quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') }}
               onNewQuote={() => setIsNewQuoteOpen(true)}
               onNewCollection={() => { setLedgerStartNew('collections'); setActiveTab('collections'); }}
@@ -1104,8 +1277,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSync={() => performSync(true)}
               onSignOut={handleSignOut}
               userEmail={userEmail}
-              launcher={{ apps: navSections, onOpenApp: id => setActiveTab(id as ActiveTab), notifs: inbox.items, onOpenNotifs: () => { inbox.refresh(); setNotifOpen(true); },
-                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [] } }}
+              launcher={{ apps: phoneApps, onOpenApp: openApp, notifs: inbox.items, onOpenNotifs: openNotifs,
+                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [], onDayReport: profile.isAdmin ? () => setDayReport(new Date().toLocaleDateString('sv-SE')) : undefined } }}
             />
           </KeepAlive>
           </div>
@@ -1133,19 +1306,22 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {activeTab === 'requests' && (
           <RequestsPanel
             canDelete={profile.isAdmin}
+            isAdmin={profile.isAdmin}
+            onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
+            onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
             requests={requests}
             customers={data.customers || []}
             quotes={data.quotes}
+            purchases={purchases}
             meId={profile.id}
             assignees={assignees}
             canEdit={can(profile, 'quotes', 'edit')}
             onSaved={r => upsertReq(r)}
             onDraft={openDraftFromRequest}
             onExcelQuote={handleExcelQuote}
-            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
+            onOpenQuote={showQuote}
             openId={openRequestId}
             onOpenedId={() => setOpenRequestId(null)}
-            newRequest={newRequest}
             shared={sharedReq}
             onSharedUsed={() => setSharedReq(null)}
           />
@@ -1161,10 +1337,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             canEdit={can(profile, 'purchases', 'edit')}
             canDelete={profile.isAdmin}
             onSaved={upsertPo}
-            onOpenQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); } }}
+            onOpenQuote={openQuoteOverPanel}
             openId={openPurchaseId}
             onOpenedId={() => setOpenPurchaseId(null)}
-            newRequest={newRequest}
           />
         )}
 
@@ -1177,7 +1352,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             orders={purchases}
             canEdit={can(profile, 'purchases', 'edit')}
             onOpenOrder={id => { setActiveTab('purchases'); setOpenPurchaseId(id); }}
-            newRequest={newRequest}
+            quotes={data.quotes}
+            meId={profile.id}
+            people={poPeople}
+            canDelete={profile.isAdmin}
+            onSaved={upsertPo}
+            onOpenQuote={openQuoteOverPanel}
           />
         )}
 
@@ -1185,7 +1365,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {activeTab === 'quotes' && (
           <QuoteManager
             quotes={liveQuotes}
+            revised={quoteNews}
             requests={requests}
+            onOpenRequestOf={canReq ? openRequestOf : undefined}
             currentRole={currentRole}
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
@@ -1201,6 +1383,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             statusFilter={quoteFilter}
             onStatusFilterChange={setQuoteFilter}
             focusQuote={focusQuote}
+            onFocusBack={goHome}
             initialRange={quoteRange}
             onViewChange={setQuoteView}
           />
@@ -1214,7 +1397,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             showCollections={can(profile, 'collections') && allowed(profile, 'balances')}
             canEdit={canCustomers}
             canRemove={canRemove}
-            onOpenQuote={can(profile, 'quotes') ? setEditingQuote : undefined}
+            onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
             onSaveCollection={can(profile, 'collections', 'edit') ? handleSaveCollection : undefined}
             currentRole={currentRole}
             quotes={liveQuotes}
@@ -1224,7 +1407,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onFocusHandled={() => setFocusCustomer(null)}
             openMikro={openMikro}
             onMikroHandled={() => setOpenMikro(false)}
-            newRequest={newRequest}
             onCreateQuoteForCustomer={(customer) => {
               setQuoteCustomer(customer);
               setIsNewQuoteOpen(true);
@@ -1232,15 +1414,23 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           />
         )}
 
-        {/* Tab 4: Notlar & Akış */}
+        {activeTab === 'messages' && (
+          <MessagesPanel requests={requests} quotes={data.quotes} customers={data.customers || []} purchases={purchases}
+            meId={profile.id} isAdmin={profile.isAdmin} canEdit={can(profile, 'quotes', 'edit')}
+            onOpenRequest={r => setOverReq(r)} onOpenQuote={showQuote} onOpenPurchase={setNotifPo}
+            onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
+            onRevise={async (r, note) => upsertReq(await patchRequest(r.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note }))}
+            onApprove={async r => { upsertReq(await patchRequest(r.id, { status: 'yuklendi', checkState: 'onaylandi' })); const q = data.quotes.find(x => x.id === r.quoteId); if (q) markReviewed(q); }}
+            onFixQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }} />
+        )}
+
+        {/* Tab 4: Notlar */}
         {activeTab === 'notes' && (
           <QuickNotesPanel
             notes={data.notes}
-            activities={data.activities}
             currentRole={currentRole}
             onSaveNote={handleSaveNote}
             onDeleteNote={canRemove ? handleDeleteNote : noRemove}
-            highlightId={highlightNote}
             meId={profile.id}
           />
         )}
@@ -1274,7 +1464,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             currentRole={currentRole}
             canEdit={toolAllow.collection}
             onLocalAdd={addLocalCollection}
-            newRequest={newRequest}
           />
         )}
 
@@ -1294,9 +1483,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         )}
 
         {/* Malzemeler (fiyat kataloğu) */}
-        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? setEditingQuote : undefined} />}
+        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
+          purchases={canPo ? purchases : undefined} onOpenPurchase={setNotifPo} />}
 
-        {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} newRequest={newRequest} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
+        {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
 
         {/* Rapor */}
         {activeTab === 'reports' && (
@@ -1305,7 +1495,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             collections={data.collections || []}
             expenses={companyExp}
             customers={data.customers || []}
-            onOpenQuote={q => { setQuoteFilter('all'); setQuoteRange(null); setActiveTab('quotes'); setFocusQuote({ id: q.id, n: Date.now() }); }}
+            onOpenQuote={showQuote}
             onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
           />
         )}
@@ -1314,19 +1504,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       </main>
 
       <BottomNav
-        sections={navSections}
-        primary={['quotes', 'customers'].filter(id => tabAllowed(id as ActiveTab))}
-        notifCount={inbox.unread}
-        onNotifs={() => { inbox.refresh(); setNotifOpen(true); }}
-        onSearch={() => openTool('search')}
+        sections={phoneApps}
+        primary={['quotes', 'customers', 'requests', 'messages'].filter(id => tabAllowed(id as ActiveTab))}
         active={activeTab}
-        onOpen={id => setActiveTab(id as ActiveTab)}
+        onOpen={openApp}
         onHome={goHome}
-        onSignOut={handleSignOut}
-        userEmail={userEmail}
       />
 
-      {notifOpen && <NotificationsModal items={inbox.items} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
+      {notifOpen && <NotificationsModal items={inbox.items} ctx={{ meId: profile.id, isAdmin: profile.isAdmin, requests, quotes: data.quotes, purchases, notes: data.notes }} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
+      {dayReport && <Suspense fallback={null}><DayReportModal day={dayReport} onClose={() => setDayReport(null)} onOpenRecord={openDayRecord} /></Suspense>}
       {toolMode && (
         <QuickToolsModal
           mode={toolMode}
@@ -1337,7 +1523,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           customers={data.customers || []}
           allow={toolAllow}
           onVoice={handleVoice}
-          onOpenQuote={setEditingQuote}
+          onOpenQuote={showQuote}
           onOpenCustomer={name => { setFocusCustomer(name); setActiveTab('customers'); }}
           ai={allowed(profile, 'ai')}
         />
@@ -1424,6 +1610,58 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         </div>
       )}
 
+      {/* Teklif detay penceresi: her yerden aynı (Teklifler sayfası kendi içinde de aynısını açar) */}
+      {overReqLive && (
+        <RequestOverlay
+          req={overReqLive}
+          quotes={data.quotes}
+          purchases={purchases}
+          customers={data.customers || []}
+          meId={profile.id}
+          assignees={assignees}
+          canEdit={can(profile, 'quotes', 'edit')}
+          canDelete={profile.isAdmin}
+          isAdmin={profile.isAdmin}
+          onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
+          onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
+          onSaved={r => { upsertReq(r); if (r.deletedAt) setOverReq(null); }}
+          onDraft={openDraftFromRequest}
+          onExcelQuote={handleExcelQuote}
+          onOpenQuote={showQuote}
+          onClose={() => setOverReq(null)}
+          wide
+        />
+      )}
+      {/* Bildirimden açılan sipariş / not (bildirim kutusunun üstünde) */}
+      {notifPoLive && (
+        <PurchaseOverlay o={notifPoLive} orders={purchases} quotes={data.quotes} meId={profile.id} people={poPeople}
+          canEdit={can(profile, 'purchases', 'edit')} canDelete={profile.isAdmin} onSaved={upsertPo} onOpenQuote={openQuoteOverPanel} onClose={() => setNotifPo(null)} />
+      )}
+      {notifNote && (
+        <NoteOverlay notes={data.notes} currentRole={currentRole} onSaveNote={handleSaveNote} onDeleteNote={canRemove ? handleDeleteNote : noRemove}
+          highlightId={notifNote} meId={profile.id} onClose={() => setNotifNote(null)} />
+      )}
+      {detailQuote && (
+        <QuoteDetailModal
+          key={detailQuote.id}
+          quote={detailQuote}
+          quotes={liveQuotes}
+          requests={requests}
+          raised
+          readOnly={!can(profile, 'quotes', 'edit')}
+          older={olderVersions.get(detailQuote.id)}
+          onClose={() => setDetailQuote(null)}
+          onUpdateQuoteStatus={handleUpdateQuoteStatus}
+          onPatchQuote={handlePatchQuote}
+          onDeleteQuote={canRemove ? handleDeleteQuote : noRemove}
+          onPrintQuote={printQuote}
+          onEditQuote={q => { setQuoteRaised(true); setEditingQuote(q); }}
+          onMarkReviewed={markReviewed}
+          onMarkProcessed={markProcessed}
+          onOpenCustomer={name => { setDetailQuote(null); setFocusCustomer(name); setActiveTab('customers'); }}
+        />
+      )}
+
       {/* Teklif düzenleme / revize */}
       {editingQuote && (
         <NewQuoteModal
@@ -1431,11 +1669,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           currentRole={currentRole}
           customers={data.customers || []}
           editQuote={editingQuote}
+          raised={quoteRaised}
           quotes={data.quotes}
           initialPdf={sharedPdf}
           onSaveQuote={handleUpdateQuote}
           onPrint={() => printQuote(data.quotes.find(x => x.id === editingQuote.id) || editingQuote)}
-          onClose={() => { setEditingQuote(null); setSharedPdf(null); }}
+          onClose={() => { setEditingQuote(null); setQuoteRaised(false); setSharedPdf(null); }}
         />
       )}
 
@@ -1451,5 +1690,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       </Suspense>
 
     </div>
+    </ChatProvider>
   );
 }

@@ -70,7 +70,8 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
   }
   if (tab === 'customers') {
     const custs = d.customers || [];
-    const key = (s: string) => s.trim().toLocaleUpperCase('tr-TR');
+    const keys = new Map<string, string>();
+    const key = (s: string) => { let v = keys.get(s); if (v === undefined) { v = s.trim().toLocaleUpperCase('tr-TR'); keys.set(s, v); } return v; };
     const month = new Set(quotes.filter(q => inR(q.createdAt, mFrom)).map(q => key(q.customerName || '')));
     const pend = new Set(quotes.filter(q => isPendingQuote(q)).map(q => key(q.customerName || '')));
     const six = ymd(new Date(now.getFullYear(), now.getMonth() - 6, now.getDate()));

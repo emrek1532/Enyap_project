@@ -1,7 +1,8 @@
 {
   "permissions": {
     "allow": [
-      "mcp__Supabase__execute_sql"
+      "mcp__Supabase__execute_sql",
+      "Bash(gh api -X PUT repos/emrek1532/enyap_project/pulls/*/merge *)"
     ]
   }
 }

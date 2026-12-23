@@ -1,13 +1,12 @@
-import { viewStatus } from '../lib/quoteRules';
 import { trNum, trMoney } from '../lib/num';
-import React, { useEffect, useRef, useState } from 'react';
-import { Eye, FileSpreadsheet, Loader2, Package, PackageSearch, Pencil, Plus, Trash2, Wallet, Warehouse, X } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronRight, FileSpreadsheet, Loader2, Package, PackageSearch, Plus, SlidersHorizontal, Wallet, Warehouse, X } from 'lucide-react';
 import { MaterialImport } from './MaterialImport';
 import { LastImport, fetchLastImport } from '../lib/materialImport';
-import { listCard, ctrl, theadCls, SearchBox, IconBtn, Pager, WideOnly, NarrowOnly, LastEdit } from './ListUI';
+import { listCard, ctrl, theadCls, SearchBox, Pager, WideOnly, NarrowOnly, LastEdit } from './ListUI';
 import { CURRENCY_LABEL, Currency } from '../lib/money';
 import { parseDecimal } from './DecimalInput';
-import { Material, MATERIAL_UNITS, MaterialFilters, MaterialSortKey, deleteMaterial, formatPrice, listMaterials, saveMaterial } from '../lib/materials';
+import { Material, MATERIAL_UNITS, MaterialFilters, MaterialSortKey, deleteMaterial, listMaterials, saveMaterial } from '../lib/materials';
 import { MobileSortSelect, SortHeader, SortState, nextSort } from './SortHeader';
 import { SupplierListsPanel } from './SupplierListsPanel';
 import { TopSellers } from './TopSellers';
@@ -15,16 +14,18 @@ import { supabase } from '../lib/supabase';
 import { fetchSupplierLists } from '../lib/suppliers';
 import { allowed, can, useAccess } from '../lib/access';
 import { Quote } from '../types';
-import { STATUS_LABEL } from '../lib/constants';
-import { dayOf } from '../lib/dates';
 import { PageHeader, SECTION_SUB } from './Sections';
+import { CodeChip, DetailTarget, MaterialDetail, ProductThumb } from './MaterialDetail';
+import { SupLink, bestLink, discountFor, fetchLinks, useProductPhotos } from '../lib/productPhotos';
+import { soldIndex } from '../lib/materialSales';
+import type { PurchaseOrder } from '../lib/purchases';
 
 const PAGE = 25;
 const CURRENCIES: Currency[] = ['TRY', 'USD', 'EUR'];
 const EMPTY: Material = { code: '', name: '', price: 0, currency: 'TRY', unit: 'Adet', vatRate: 20, stock: null };
 
 const selectCls = `${ctrl} w-full text-xs !border-[#E2EAF3] !text-[#17365D]`;
-const fmtDate = (s?: string) => (s ? new Date(s).toLocaleDateString('tr-TR') : '-');
+const dmy = (s: string) => s.split('-').reverse().join('.');
 const fmtStock = (v?: number | null) => (v == null ? '-' : v.toLocaleString('tr-TR', { maximumFractionDigits: 2 }));
 
 /** Stok: eksi → koyu lacivert + "Eksi" etiketi, 0/boş → gri + "Yok"; kırmızı kullanılmaz */
@@ -41,34 +42,40 @@ const StockCell: React.FC<{ v?: number | null; right?: boolean }> = ({ v, right 
   );
 };
 
-const CurBadge: React.FC<{ c: Currency }> = ({ c }) => (
-  <span className="text-[11px] font-bold px-1.5 py-0.5 rounded-md bg-[#F1F6FC] text-[#204D84] border border-[#E2EAF3]">{CURRENCY_LABEL[c]}</span>
-);
-
 const OwnMaterials: React.FC<{
-  quotes: Quote[]; onOpenQuote?: (q: Quote) => void; newRequest?: number; importRequest?: number;
+  quotes: Quote[]; newRequest?: number; importRequest?: number;
   onChanged?: () => void;
-  actions?: React.ReactNode;
+  /** Düğmeler (true: telefonda da Excel görünür) */
+  actions?: (all: boolean) => React.ReactNode;
   /** istek karşılandı (sayaç sıfırlanır; sekme değişip geri gelince form yeniden açılmaz) */
   onConsumed?: (k: 'new' | 'import') => void;
-}> = ({ quotes, onOpenQuote, newRequest, importRequest, onChanged, onConsumed, actions }) => {
+  onOpen: (t: DetailTarget) => void;
+  /** Dışarıdan (malzeme kartından) düzenleme isteği */
+  editRequest?: Material | null;
+  onEditDone?: () => void;
+}> = ({ quotes, onOpen, editRequest, onEditDone, newRequest, importRequest, onChanged, onConsumed, actions }) => {
   const [page, setPage] = useState(0);
   useEffect(() => { if (newRequest) { setEditing({ m: { ...EMPTY } }); onConsumed?.('new'); } }, [newRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
-  const [codeQuery, setCodeQuery] = useState('');
   const [filters, setFilters] = useState<MaterialFilters>({ currency: '', unit: '', price: '', stock: '' });
   const [sort, setSort] = useState<SortState<MaterialSortKey>>({ key: 'default', dir: 'asc' });
-  const setFilter = <K extends keyof MaterialFilters>(k: K, v: MaterialFilters[K]) => setFilters(prev => ({ ...prev, [k]: v }));
   const activeFilters = Object.values(filters).filter(Boolean).length;
   const [items, setItems] = useState<Material[]>([]);
   const [total, setTotal] = useState(0);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [history, setHistory] = useState<Material | null>(null);
   const [reload, setReload] = useState(0);
   const changed = () => { setReload(n => n + 1); onChanged?.(); };
   const [editing, setEditing] = useState<{ m: Material; originalCode?: string } | null>(null);
-  const [confirmDelete, setConfirmDelete] = useState<string | null>(null);
+  useEffect(() => { if (editRequest) setEditing({ m: editRequest, originalCode: editRequest.code }); }, [editRequest]);
+  const closeForm = () => { setEditing(null); onEditDone?.(); };
+  const [showSort, setShowSort] = useState(false);
+  const me = useAccess();
+  const canSup = can(me, 'suppliers');
+  const photo = useProductPhotos();
+  const soldOf = useMemo(() => soldIndex(quotes), [quotes]);
+  // Sayfadaki malzemelerin firma kalemleri (iskonto, grup, fotoğraf): sayfa başına tek sorgu
+  const [links, setLinks] = useState<Record<string, SupLink[]>>({});
   const reqId = useRef(0);
   // Mikro'dan Excel ile toplu güncelleme (düğme başlıkta: "Excel'den Malzeme Aktar")
   const [importing, setImporting] = useState(false);
@@ -80,16 +87,14 @@ const OwnMaterials: React.FC<{
     const id = ++reqId.current;
     setLoading(true);
     try {
-      // Kod kutusu doluysa sadece kodda; değilse (kategori kelimesi + arama) adda ve kodda aranır
-      const byCode = codeQuery.trim() !== '';
-      const q = byCode ? codeQuery.trim() : query.trim();
-      const r = await listMaterials(q, {
-        limit: PAGE, offset, field: byCode ? 'code' : 'all', filters, sortKey: sort.key, sortDir: sort.dir,
+      const r = await listMaterials(query.trim(), {
+        limit: PAGE, offset, field: 'all', filters, sortKey: sort.key, sortDir: sort.dir,
       });
       if (id !== reqId.current) return;
       setItems(prev => (append ? [...prev, ...r.items] : r.items));
       setTotal(r.total);
       setError('');
+      if (canSup) fetchLinks(r.items.map(m => m.code)).then(l => { if (id === reqId.current) setLinks(l); }, () => undefined);
     } catch {
       if (id !== reqId.current) return;
       setError('Malzeme listesi yüklenemedi. İnternet bağlantısını kontrol edin.');
@@ -103,55 +108,31 @@ const OwnMaterials: React.FC<{
     const t = window.setTimeout(() => load(page * PAGE, false), page ? 0 : 250);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, codeQuery, filters, sort, reload, page]);
+  }, [query, filters, sort, reload, page]);
   // Arama / filtre değişince ilk sayfaya dön
-  useEffect(() => setPage(0), [query, codeQuery, filters, sort]);
+  useEffect(() => setPage(0), [query, filters, sort]);
 
-  const handleDelete = async (code: string) => {
-    try {
-      await deleteMaterial(code);
-      setConfirmDelete(null);
-      changed();
-    } catch {
-      setError('Silinemedi. İnternet bağlantısını kontrol edin.');
-    }
+  // Satır: fotoğraf, iskonto, net, satılan
+  const view = (m: Material) => {
+    const link = bestLink(m, links[m.code]);
+    const disc = discountFor(m, link);
+    return { link, disc, net: m.price * (1 - disc / 100), url: photo({ own: m.code, sup: link }).url, sold: soldOf(m.code, m.name) };
   };
 
-  const priceNum = (m: Material) => (m.price > 0 ? formatPrice(m.price) : '—');
-
-  const rowActions = (m: Material) => confirmDelete === m.code ? (
-    <span className="inline-flex items-center gap-1">
-      <button onClick={() => handleDelete(m.code)} className="px-2 py-1 rounded-md bg-[#173F73] text-white text-[11px] font-bold">Sil</button>
-      <button onClick={() => setConfirmDelete(null)} className="px-2 py-1 rounded-md bg-slate-100 text-slate-600 text-[11px] font-bold">Vazgeç</button>
-    </span>
-  ) : (
-    <span className="inline-flex items-center gap-1">
-      <IconBtn title="Görüntüle (satış geçmişi)" onClick={() => setHistory(m)}><Eye className="w-4 h-4" /></IconBtn>
-      <IconBtn title="Düzenle" onClick={() => setEditing({ m, originalCode: m.code })}><Pencil className="w-4 h-4" /></IconBtn>
-      <IconBtn danger title="Sil" onClick={() => setConfirmDelete(m.code)}><Trash2 className="w-4 h-4" /></IconBtn>
-    </span>
-  );
-
-  const anything = activeFilters > 0 || query || codeQuery || sort.key !== 'default';
+  const anything = activeFilters > 0 || query || sort.key !== 'default';
 
   return (
     <div className="space-y-3 lg:space-y-4">
-    <div className={`${listCard} !rounded-2xl !border-[#E2EAF3]`}>
-      <div className="p-2.5 sm:p-4 space-y-2 sm:space-y-3">
-        <div className="flex flex-col xl:flex-row xl:items-center gap-2">
-          <div className="grid grid-cols-[minmax(0,0.75fr)_minmax(0,1.25fr)] gap-2 min-w-0 flex-1">
-          <SearchBox mono value={codeQuery} onChange={v => { setCodeQuery(v); if (v) setQuery(''); }} placeholder="Kod ara" className="[&_input]:h-9 [&_input]:!text-sm [&_input]:!border-[#E2EAF3]" />
-          <SearchBox value={query} onChange={v => { setQuery(v); if (v) setCodeQuery(''); }} placeholder="Malzeme adı ara" className="[&_input]:h-9 [&_input]:!text-sm [&_input]:!border-[#E2EAF3]" />
-          </div>
-        </div>
-        <div className="flex items-center gap-2">
-          {actions && <div className="flex gap-2 shrink-0 order-2">{actions}</div>}
-          <div className="min-w-0 flex-1 order-1">
+    <div className="space-y-2">
+        <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap">
+          <SearchBox value={query} onChange={setQuery} placeholder="Malzeme adı veya kod ara…" className="min-w-0 flex-1 [&_input]:h-10 [&_input]:!text-sm [&_input]:!border-[#E2EAF3]" />
+          <button type="button" onClick={() => setShowSort(v => !v)} aria-label="Sıralama ve Excel" aria-expanded={showSort} className={`inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border sm:hidden ${showSort || sort.key !== 'default' ? 'border-[#7DB6E3] bg-[#EAF5FC] text-[#006DBB]' : 'border-[#E2EAF3] bg-white text-[#5E7491]'}`}><SlidersHorizontal className="h-4 w-4" /></button>
+          <div className={`${showSort ? 'order-last w-full' : 'hidden'} sm:order-none sm:block sm:w-52`}>
           <MobileSortSelect<MaterialSortKey>
             always
             sort={sort}
             onChange={setSort}
-            className={`${selectCls} !h-9 !text-sm`}
+            className={`${selectCls} !h-10 !text-sm`}
             options={[
               { key: 'default', dir: 'asc', label: 'Sıra: Önerilen' },
               { key: 'name', dir: 'asc', label: 'Ad (A → Z)' },
@@ -165,12 +146,13 @@ const OwnMaterials: React.FC<{
             ]}
           />
           </div>
+          {actions && <div className="flex shrink-0 gap-2">{actions(showSort)}</div>}
         </div>
         {(loading || anything || lastImport) && <div className="text-xs text-[#5E7491] flex items-center gap-x-2 gap-y-1 flex-wrap">
           {loading && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
           {anything && (
             <button
-              onClick={() => { setFilters({ currency: '', unit: '', price: '', stock: '' }); setQuery(''); setCodeQuery(''); setSort({ key: 'default', dir: 'asc' }); }}
+              onClick={() => { setFilters({ currency: '', unit: '', price: '', stock: '' }); setQuery(''); setSort({ key: 'default', dir: 'asc' }); }}
               className="text-[#006DBB] font-bold hover:underline"
             >
               Filtreleri temizle
@@ -184,68 +166,74 @@ const OwnMaterials: React.FC<{
           )}
         </div>}
         {error && <div className="text-xs text-[#173F73] bg-[#E6F1FB] border border-[#C7DFF5] rounded-lg px-3 py-2">{error}</div>}
-      </div>
     </div>
 
     <div className={`${listCard} !rounded-2xl !border-[#E2EAF3] overflow-hidden`}>
 
-      {/* Telefon / dar tablet: kartlar */}
-      <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-[#E2EAF3]">
-        {items.map(m => (
-          <div key={m.code} className="p-3.5 sm:p-4 flex items-start gap-3 hover:bg-[#F6FAFE] transition-colors">
-            <div className="min-w-0 flex-1 cursor-pointer rounded-lg focus-within:ring-2 focus-within:ring-[#006DBB]/20" onClick={() => setHistory(m)}>
-              <div className="text-[11px] font-extrabold text-[#173F73] tabular-nums tracking-wide">{m.code}</div>
-              <div className="text-sm font-semibold text-[#17365D] leading-snug uppercase break-words mt-0.5">{m.name || '-'}</div>
-              <div className="text-[11px] text-[#5E7491] mt-1 flex items-center gap-1.5 flex-wrap">
-                <span>{m.unit}</span><span>·</span><span>KDV %{m.vatRate}</span>
-              </div>
-            </div>
-            <div className="text-right shrink-0 space-y-2 pl-2 border-l border-[#E2EAF3]">
-              <div className={`text-sm font-black tabular-nums ${m.price > 0 ? 'text-[#17365D]' : 'text-[#5E7491]'}`}>
-                {priceNum(m)} {m.price > 0 && <span className="text-[11px] font-bold text-[#204D84]">{CURRENCY_LABEL[m.currency]}</span>}
-              </div>
-              {rowActions(m)}
-            </div>
-          </div>
-        ))}
+      {/* Telefon / dar tablet */}
+      <NarrowOnly from="lg"><div className="divide-y divide-[#E2EAF3] lg:hidden">
+        {items.map(m => {
+          const v = view(m);
+          return (
+            <button key={m.code} type="button" onClick={() => onOpen({ own: m })} className="flex w-full gap-3 p-3 text-left hover:bg-[#F6FAFE]">
+              <ProductThumb url={v.url} className="h-14 w-14" />
+              <span className="block min-w-0 flex-1">
+                <span className="block break-words text-[13px] font-bold leading-snug text-[#17365D]">{m.name || '-'}</span>
+                <span className="mt-1.5 flex items-center justify-between gap-2">
+                  <CodeChip code={m.code} />
+                  <span className="whitespace-nowrap text-sm font-black tabular-nums text-[#17365D]">{m.price > 0 ? <>{trMoney(v.net)} <span className="text-[11px] font-bold text-[#5E7491]">{CURRENCY_LABEL[m.currency]}</span></> : <span className="text-xs font-semibold text-[#5E7491]">fiyat yok</span>}</span>
+                </span>
+                <span className="mt-1 flex justify-between gap-2 text-[11px] text-[#5E7491]">
+                  <span>{v.sold ? <>Satılan <b className="text-[#008F79]">{trNum(v.sold.qty)}</b></> : 'Satış yok'}</span>
+                  {m.price > 0 && <span className="tabular-nums">{v.disc > 0 ? `liste ${trMoney(m.price)} · %${trNum(v.disc)}` : 'liste fiyatı'}</span>}
+                </span>
+              </span>
+            </button>
+          );
+        })}
         {!loading && items.length === 0 && <EmptyState />}
       </div></NarrowOnly>
 
-      {/* Geniş ekran: envanter tablosu */}
-      <WideOnly from="lg"><div className="hidden lg:block overflow-x-auto">
+      {/* Geniş ekran */}
+      <WideOnly from="lg"><div className="hidden overflow-x-auto lg:block">
         <table className="w-full text-sm">
           <thead className={`${theadCls} text-left`}>
-            <tr className="[&>th]:text-[12px] [&>th]:font-bold [&>th]:text-[#17365D]">
-              <SortHeader className="pl-5" label="Kod" active={sort.key === 'code'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'code', 'asc'))} />
-              <SortHeader label="Malzeme Adı" active={sort.key === 'name'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'name', 'asc'))} />
-              <th className="py-3 px-3">Birim</th>
-              <SortHeader label="Birim Fiyat" align="right" active={sort.key === 'price'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'price', 'desc'))} />
-              <th className="hidden xl:table-cell py-3 px-3">Para Birimi</th>
-              <th className="hidden xl:table-cell py-3 px-3">KDV</th>
-              <SortHeader className="hidden xl:table-cell" label="Güncelleme" active={sort.key === 'updated'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'updated', 'desc'))} />
-              <th className="py-3 px-3 pr-5 text-center">İşlemler</th>
+            <tr className="[&>th]:whitespace-nowrap [&>th]:text-[12px] [&>th]:font-bold [&>th]:text-[#17365D]">
+              <SortHeader className="pl-4" label="Malzeme" active={sort.key === 'name'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'name', 'asc'))} />
+              <SortHeader label="Bizim kod" active={sort.key === 'code'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'code', 'asc'))} />
+              <SortHeader label="Liste fiyatı" align="right" active={sort.key === 'price'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'price', 'desc'))} />
+              <th className="px-3 py-3 text-right">İskonto</th>
+              <th className="px-3 py-3 text-right">Net fiyat</th>
+              <th className="px-3 py-3 text-right">Satılan</th>
+              <th className="px-3 py-3">Son satış</th>
+              <th aria-hidden />
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E2EAF3]">
-            {items.map(m => (
-              <tr key={m.code} className="hover:bg-[#F1F8FE] even:bg-[#FAFCFF] transition-colors">
-                <td className="py-3 px-3 pl-5 text-xs font-extrabold text-[#173F73] whitespace-nowrap">{m.code}</td>
-                <td className="py-3.5 px-3 text-[#17365D] font-semibold uppercase text-[13px] leading-relaxed">
-                  <button type="button" onClick={() => setHistory(m)} className="text-left hover:text-[#006DBB] focus-visible:outline-2 focus-visible:outline-[#006DBB] rounded-sm">{m.name || '-'}</button>
-                </td>
-                <td className="py-3 px-3 text-[#5E7491]">{m.unit}</td>
-                <td className={`py-3 px-3 text-right font-black tabular-nums whitespace-nowrap ${m.price > 0 ? 'text-[#17365D]' : 'text-[#5E7491]'}`}>
-                  {priceNum(m)}<span className="xl:hidden">{m.price > 0 && <span className="ml-1 text-[11px] font-bold text-[#204D84]">{CURRENCY_LABEL[m.currency]}</span>}</span>
-                </td>
-                <td className="hidden xl:table-cell py-3 px-3"><CurBadge c={m.currency} /></td>
-                <td className="hidden xl:table-cell py-3 px-3 text-[#5E7491] tabular-nums">%{m.vatRate}</td>
-                <td className="hidden xl:table-cell py-3 px-3 text-[#5E7491] text-xs whitespace-nowrap">{fmtDate(m.updatedAt)}</td>
-                <td className="py-3 px-3 pr-5 text-center whitespace-nowrap">{rowActions(m)}</td>
-              </tr>
-            ))}
-            {!loading && items.length === 0 && (
-              <tr><td colSpan={8}><EmptyState /></td></tr>
-            )}
+            {items.map(m => {
+              const v = view(m);
+              return (
+                <tr key={m.code} onClick={() => onOpen({ own: m })} className="cursor-pointer hover:bg-[#F1F8FE]">
+                  <td className="py-2 pl-4 pr-3">
+                    <div className="flex items-center gap-3">
+                      <ProductThumb url={v.url} />
+                      <div className="min-w-0">
+                        <button type="button" className="break-words rounded-sm text-left text-[13px] font-bold leading-snug text-[#17365D] hover:text-[#006DBB] focus-visible:outline-2 focus-visible:outline-[#006DBB]">{m.name || '-'}</button>
+                        <div className="mt-0.5 text-xs text-[#5E7491]">{v.link?.grp ? `${v.link.grp} · ` : ''}{m.unit}</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-3"><CodeChip code={m.code} /></td>
+                  <td className="whitespace-nowrap px-3 text-right tabular-nums text-[#5E7491]">{m.price > 0 ? <>{trMoney(m.price)}{!v.disc && <span className="ml-1 text-[11px] font-bold">{CURRENCY_LABEL[m.currency]}</span>}</> : '—'}</td>
+                  <td className="px-3 text-right tabular-nums text-[#5E7491]">{v.disc > 0 ? `%${trNum(v.disc)}` : '—'}</td>
+                  <td className="whitespace-nowrap px-3 text-right font-black tabular-nums text-[#17365D]">{m.price > 0 && v.disc > 0 ? <>{trMoney(v.net)} <span className="text-[11px] font-bold text-[#5E7491]">{CURRENCY_LABEL[m.currency]}</span></> : '—'}</td>
+                  <td className="px-3 text-right font-bold tabular-nums text-[#008F79]">{v.sold ? trNum(v.sold.qty) : <span className="font-normal text-[#5E7491]">—</span>}</td>
+                  <td className="w-[200px] px-3 py-2 text-xs">{v.sold && <><div className="break-words font-semibold leading-snug text-[#17365D]">{v.sold.firm}</div><div className="text-[#5E7491]">{dmy(v.sold.last)}</div></>}</td>
+                  <td className="pr-3"><ChevronRight className="h-4 w-4 text-[#9DB2C9]" /></td>
+                </tr>
+              );
+            })}
+            {!loading && items.length === 0 && <tr><td colSpan={8}><EmptyState /></td></tr>}
           </tbody>
         </table>
       </div></WideOnly>
@@ -254,15 +242,13 @@ const OwnMaterials: React.FC<{
         label={<>Toplam {total.toLocaleString('tr-TR')} kayıt</>} />
     </div>
 
-      {history && <MaterialHistory m={history} quotes={quotes} onClose={() => setHistory(null)}
-        onOpenQuote={onOpenQuote ? q => { setHistory(null); onOpenQuote(q); } : undefined} />}
       {importing && <MaterialImport onClose={() => setImporting(false)} onDone={changed} />}
       {editing && (
         <MaterialForm
           initial={editing.m}
           originalCode={editing.originalCode}
-          onClose={() => setEditing(null)}
-          onSaved={() => { setEditing(null); changed(); }}
+          onClose={closeForm}
+          onSaved={() => { closeForm(); changed(); }}
         />
       )}
     </div>
@@ -276,59 +262,6 @@ const EmptyState: React.FC = () => (
     <div className="text-xs text-[#5E7491]">Aramayı kısaltın ya da filtreleri temizleyin.</div>
   </div>
 );
-
-const money = (v: number, c: string) => `${trMoney(v)} ${CURRENCY_LABEL[c as Currency] || c}`;
-
-/** Malzemeye tıklayınca: bu malzemeyi kime, ne zaman, kaç adet, kaçtan teklif ettik / sattık (yeni → eski) */
-const MaterialHistory: React.FC<{ m: Material; quotes: Quote[]; onClose: () => void; onOpenQuote?: (q: Quote) => void }> = ({ m, quotes, onClose, onOpenQuote }) => {
-  const code = m.code.trim().toUpperCase();
-  const name = m.name.trim().toLocaleLowerCase('tr');
-  const rows = quotes.flatMap(q => (q.items || [])
-    .filter(it => ((it.code || '').trim().toUpperCase() === code) || (!it.code && it.productName.trim().toLocaleLowerCase('tr') === name))
-    .map(it => ({ q, it, cur: it.currency || q.currency || 'TRY' })))
-    .sort((a, b) => (b.q.createdAt || '').localeCompare(a.q.createdAt || ''));
-  const sold = rows.filter(r => r.q.status === 'onaylandi');
-  const sum = (list: typeof rows) => list.reduce((t, r) => t + (r.it.quantity || 0), 0);
-  const firms = new Set(sold.map(r => r.q.customerName.trim().toLocaleLowerCase('tr'))).size;
-  return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-      <div className="bg-white w-full sm:max-w-2xl max-h-[90vh] flex flex-col rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden" onClick={e => e.stopPropagation()}>
-        <div className="px-4 sm:px-6 py-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="tabular-nums text-[11px] text-sky-200/80">{m.code}</div>
-            <h3 className="font-black text-lg tracking-tight leading-snug">{m.name}</h3>
-            <div className="text-xs text-sky-100/90 mt-1">
-              Satılan <b className="text-[#5FE0C8]">{sum(sold).toLocaleString('tr-TR')} {m.unit.toLocaleLowerCase('tr')}</b> ({sold.length} teklif, {firms} firma)
-              {' · '}teklif edilen <b className="text-white">{sum(rows).toLocaleString('tr-TR')}</b> ({rows.length} teklif)
-            </div>
-          </div>
-          <button type="button" onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0" aria-label="Kapat"><X className="w-5 h-5" /></button>
-        </div>
-        <div className="overflow-y-auto divide-y divide-slate-100">
-          {rows.length === 0 && <p className="p-6 text-center text-sm text-slate-500">Bu malzeme henüz hiçbir teklifte yok.</p>}
-          {rows.map(({ q, it, cur }, i) => {
-            const net = (it.unitPrice || 0) * (1 - (it.discount || 0) / 100);
-            const st = STATUS_LABEL[viewStatus(q)];
-            return (
-              <button key={`${q.id}-${i}`} type="button" disabled={!onOpenQuote} onClick={() => onOpenQuote?.(q)}
-                className="w-full text-left px-4 py-2.5 flex items-start gap-3 hover:bg-slate-50 disabled:hover:bg-transparent">
-                <div className="min-w-0 flex-1 text-xs">
-                  <div><b className="text-slate-800 text-sm">{q.customerName}</b> <span className={`ml-1 px-1.5 py-0.5 rounded text-[11px] font-bold ${st?.cls || ''}`}>{st?.label || q.status}</span></div>
-                  <div className="text-slate-500 mt-0.5">{dayOf(q.createdAt).split('-').reverse().join('.')} · {q.quoteNumber}</div>
-                </div>
-                <div className="text-right text-xs shrink-0 tabular-nums">
-                  <div className="font-black text-slate-900 text-sm">{(it.quantity || 0).toLocaleString('tr-TR')} {it.unit.toLocaleLowerCase('tr')}</div>
-                  <div className="text-slate-600">{money(net, cur)}{it.discount ? <span className="text-slate-500"> · liste {money(it.unitPrice, cur)} %{it.discount}</span> : null}</div>
-                </div>
-              </button>
-            );
-          })}
-        </div>
-      </div>
-    </div>
-  );
-};
-
 
 /** Form bölüm başlığı: küçük simge + ad */
 const Group: React.FC<{ icon: React.ElementType; title: string; note?: string; children: React.ReactNode }> = ({ icon: I, title, note, children }) => (
@@ -467,7 +400,12 @@ export const MaterialsPanel: React.FC<{
   quotes?: Quote[]; onOpenQuote?: (q: Quote) => void; newRequest?: number;
   /** Başlık (uygulamada verilir; deneme sayfasında yoksa geri düğmesi boş) */
   onBack?: () => void; canAdd?: boolean;
-}> = ({ quotes = [], onOpenQuote, newRequest, onBack, canAdd }) => {
+  /** Bellekteki satın alma siparişleri (malzeme kartının "Satın alma" sekmesi) */
+  purchases?: PurchaseOrder[]; onOpenPurchase?: (id: string) => void;
+}> = ({ quotes = [], onOpenQuote, newRequest, onBack, canAdd, purchases, onOpenPurchase }) => {
+  const [detail, setDetail] = useState<DetailTarget | null>(null);
+  const [editReq, setEditReq] = useState<Material | null>(null);
+  const [version, setVersion] = useState(0);
   const me = useAccess();
   const showOwn = can(me, 'materials'), showSup = can(me, 'suppliers');
   const canImport = can(me, 'materials', 'edit') || allowed(me, 'matImport');
@@ -495,9 +433,10 @@ export const MaterialsPanel: React.FC<{
   const tr = (n?: number | null) => (n == null ? '–' : n.toLocaleString('tr-TR'));
 
 
-  const tabCls = (on: boolean) =>
-    `relative flex flex-1 min-w-0 flex-col items-center justify-center gap-0.5 rounded-xl px-2 sm:px-4 py-1.5 lg:py-3 text-center transition-colors ${on ? 'bg-white text-[#006DBB] shadow-sm' : 'text-[#5E7491] hover:text-[#17365D]'}`;
-  const bar = <span className="absolute left-5 right-5 bottom-0 h-[3px] rounded-full bg-[#006DBB]" />;
+  const tabs: [MTab, string, string][] = [
+    ['own', 'Malzemelerimiz', tr(counts?.total)], ['top', 'Çok Satılanlar', ''],
+    ...(showSup ? [['suppliers', 'Fiyat Listeleri', tr(supInfo?.items)] as [MTab, string, string]] : []),
+  ];
   return (
     <div>
       <PageHeader
@@ -508,34 +447,31 @@ export const MaterialsPanel: React.FC<{
         hero={{ lg: '/hero-malzeme-sabit.webp', sm: '/hero-malzeme-sabit.webp', materials: true }}
       />
       <div className="space-y-3 lg:space-y-4">
-        {showOwn && <div className="flex gap-1 rounded-2xl border border-[#E2EAF3] bg-[#E7F3FC] p-1 lg:p-1.5" role="tablist">
-          <button role="tab" aria-selected={tab === 'own'} onClick={() => choose('own')} className={tabCls(tab === 'own')}>
-            <span className="text-sm sm:text-base font-extrabold"><span className="sm:hidden">Malzemelerimiz</span><span className="hidden sm:inline">Bizim Malzemelerimiz</span></span>
-            <span className="text-xs sm:text-sm font-semibold text-[#5E7491]">{counts ? `${tr(counts.total)} malzeme` : '– malzeme'}</span>
-            {tab === 'own' && bar}
-          </button>
-          <button role="tab" aria-selected={tab === 'top'} onClick={() => choose('top')} className={tabCls(tab === 'top')}>
-            <span className="text-sm sm:text-base font-extrabold"><span className="sm:hidden">Çok Satılanlar</span><span className="hidden sm:inline">En Çok Satılanlar</span></span>
-            <span className="text-xs sm:text-sm font-semibold text-[#5E7491]"><span className="sm:hidden">Tutar · adet</span><span className="hidden sm:inline">Tutar · adet · firma</span></span>
-            {tab === 'top' && bar}
-          </button>
-          {showSup && <button role="tab" aria-selected={tab === 'suppliers'} onClick={() => choose('suppliers')} className={tabCls(tab === 'suppliers')}>
-            <span className="text-sm sm:text-base font-extrabold"><span className="sm:hidden">Fiyat Listeleri</span><span className="hidden sm:inline">Firma Fiyat Listeleri</span></span>
-            <span className="text-xs sm:text-sm font-semibold text-[#5E7491]">{supInfo ? `${supInfo.lists} firma · ${tr(supInfo.items)} kalem` : '– firma · – kalem'}</span>
-            {tab === 'suppliers' && bar}
-          </button>}
+        {showOwn && <div className="flex gap-1 rounded-2xl border border-[#E2EAF3] bg-[#E7F3FC] p-1" role="tablist">
+          {tabs.map(([k, label, n]) => (
+            <button key={k} role="tab" aria-selected={tab === k} onClick={() => choose(k)}
+              className={`min-w-0 flex-1 rounded-xl px-1 py-2 text-center text-xs font-extrabold sm:text-sm ${tab === k ? 'bg-white text-[#006DBB] shadow-sm' : 'text-[#5E7491] hover:text-[#17365D]'}`}>
+              {label}{n && <span className="ml-1.5 hidden text-xs font-semibold opacity-70 sm:inline">{n}</span>}
+            </button>
+          ))}
         </div>}
         {tab === 'top' ? <TopSellers quotes={quotes} onOpenQuote={onOpenQuote} /> : null}
         {tab === 'top' ? null : tab === 'own'
-          ? <OwnMaterials quotes={quotes} onOpenQuote={onOpenQuote} newRequest={newLocal} importRequest={importReq}
-              actions={<>
-                {canImport && <button type="button" onClick={() => setImportReq(n => n + 1)} title="Excel'den Malzeme Aktar" className="inline-flex h-9 items-center gap-1.5 rounded-xl border border-[#C9DDF1] bg-white px-2.5 text-sm font-bold text-[#173F73] hover:bg-[#F1F6FC]"><FileSpreadsheet className="h-4 w-4 text-[#008F79]" /><span className="sm:hidden">Excel</span><span className="hidden sm:inline">Excel'den Malzeme Aktar</span></button>}
-                {canAdd && <button type="button" onClick={() => setNewLocal(n => n + 1)} className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-[#006DBB] px-2.5 text-sm font-bold text-white hover:bg-[#173F73]"><Plus className="h-4 w-4" /><span className="sm:hidden">Yeni</span><span className="hidden sm:inline">Yeni Malzeme</span></button>}
+          ? <OwnMaterials key={version} quotes={quotes} onOpen={setDetail} editRequest={editReq} onEditDone={() => setEditReq(null)} newRequest={newLocal} importRequest={importReq}
+              actions={all => <>
+                {canImport && <button type="button" onClick={() => setImportReq(n => n + 1)} title="Excel'den Malzeme Aktar" className={`${all ? 'inline-flex' : 'hidden sm:inline-flex'} h-10 items-center gap-1.5 rounded-xl border border-[#C9DDF1] bg-white px-3 text-sm font-bold text-[#173F73] hover:bg-[#F1F6FC]`}><FileSpreadsheet className="h-4 w-4 text-[#008F79]" />Excel</button>}
+                {canAdd && <button type="button" onClick={() => setNewLocal(n => n + 1)} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#006DBB] px-3 text-sm font-bold text-white hover:bg-[#173F73]"><Plus className="h-4 w-4" />Yeni</button>}
               </>}
               onChanged={() => loadCounts(true)}
               onConsumed={k => (k === 'new' ? setNewLocal(0) : setImportReq(0))} />
-          : <SupplierListsPanel />}
+          : <SupplierListsPanel onOpen={setDetail} />}
       </div>
+      {detail && (
+        <MaterialDetail target={detail} quotes={quotes} purchases={purchases} onOpenQuote={onOpenQuote} onOpenPurchase={onOpenPurchase}
+          onClose={() => setDetail(null)}
+          onEdit={m => { setDetail(null); setEditReq(m); }}
+          onDelete={async code => { await deleteMaterial(code); setDetail(null); setVersion(v => v + 1); loadCounts(true); }} />
+      )}
     </div>
   );
 };

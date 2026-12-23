@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { dayOf, localDay } from '../lib/dates';
 import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, FileText, FileUp, Info, Link2, ListChecks, ListPlus, Loader2, Plus, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
 import { Quote, QuoteItem, UserRole, Customer } from '../types';
@@ -8,13 +9,14 @@ import { DateInput } from './DateInput';
 import { CURRENCY_LABEL, Currency, formatQuoteAmount } from '../lib/money';
 import { Material, MATERIAL_UNITS, foldTr, rememberMaterial } from '../lib/materials';
 import { SuggestInput } from './SuggestInput';
+import { ChoiceInput } from './ChoiceInput';
 import { DecimalInput } from './DecimalInput';
 import { MaterialPicker } from './MaterialPicker';
 import { nextQuoteNumber, quoteNo, revBase, revOf } from '../lib/quoteRules';
 import { allowed, useAccess } from '../lib/access';
 import { supabase } from '../lib/supabase';
 import { shareQuoteWithMe } from '../lib/db';
-import { catalogCode, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
+import { catalogCode, findPdfQuote, logOcrRead, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
 import { BrandNote, CheckRow, Suggestion, runQuoteCheck, termClass, totalsMismatch } from '../lib/quoteCheck';
 import { SuggestMatchBox } from './SuggestMatchBox';
 import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
@@ -28,6 +30,8 @@ interface NewQuoteModalProps {
   initialCustomer?: Customer | null;
   /** Doluysa form bu teklifi düzenler / revize eder */
   editQuote?: Quote | null;
+  /** Satın Alma penceresinin (body'ye çizilen) üstünde açılsın */
+  raised?: boolean;
   /** Otomatik teklif numarası için mevcut teklifler */
   quotes?: Quote[];
   /** Sesli asistanın hazırladığı taslak: form bununla dolu açılır, kullanıcı kontrol edip kaydeder */
@@ -47,6 +51,10 @@ interface NewQuoteModalProps {
 export { PAYMENT_TERMS } from '../lib/constants';
 import { PAYMENT_TERMS } from '../lib/constants';
 
+const UNIT_OPTS = MATERIAL_UNITS.map(u => ({ value: u, label: u }));
+const TERM_OPTS = PAYMENT_TERMS.map(t => ({ value: t, label: t }));
+const CUR_OPTS = [{ value: 'TRY', label: 'TL' }, { value: 'USD', label: 'USD' }, { value: 'EUR', label: 'EUR' }];
+
 /** Tarihi yeni güne taşır, günün saati aynı kalır (yerel saat) */
 const withDay = (iso: string, day: string) => {
   const d = new Date(iso);
@@ -62,6 +70,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   customers = [],
   initialCustomer = null,
   editQuote = null,
+  raised = false,
   quotes = [],
   draft = null,
   initialPdf = null,
@@ -230,7 +239,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   // ---- Kalem sırası: yukarı / aşağı taşı, araya ekle ----
   const pendingFocus = useRef<{ id: string; sel: string; pos?: number } | null>(null);
   const focusItemLater = (id: string, sel = 'input') => { pendingFocus.current = { id, sel }; };
-  useEffect(() => {
+  useLayoutEffect(() => {
     const p = pendingFocus.current;
     if (!p) return;
     pendingFocus.current = null;
@@ -262,7 +271,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   // ---- Klavye ile kalem girişi ----
   const notesRef = useRef<HTMLTextAreaElement>(null);
   const focusNewItem = useRef(false);
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!focusNewItem.current) return;
     focusNewItem.current = false;
     const rows = document.querySelectorAll<HTMLElement>('#newQuoteForm [data-quote-item]');
@@ -274,7 +283,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   /** Kalemleri bitirip alt kısma geç: sondaki boş kalemi at, Not alanına odaklan */
   const finishItems = () => {
     setItems(prev => (prev.length > 1 && isEmptyItem(prev[prev.length - 1]) ? prev.slice(0, -1) : prev));
-    window.setTimeout(() => notesRef.current?.focus(), 0);
+    notesRef.current?.focus(); // hemen (iPad gecikmeli odağı yok sayabiliyor)
   };
 
   /** Kalem satırı araçları: taşı, araya ekle, sil */
@@ -324,7 +333,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       if (isEmptyItem(last)) return;
       e.preventDefault();
       focusNewItem.current = true;
-      handleAddItem();
+      flushSync(handleAddItem); // kalem hemen çizilsin, odak aynı tuş vuruşunda geçsin (iPad)
     } else if (target.closest('[data-name-cell]') && isEmptyItem(last) && items.length > 1) {
       // Boş yeni kalemde adı da boş geçerse kalem girişi bitti: alt kısma in
       e.preventDefault();
@@ -386,7 +395,6 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const checkCtx = useRef<{ customer: string | null; quoteNo: string | null; term: string | null }>({ customer: null, quoteNo: null, term: null });
   // PDF'teki teklif no sistemde zaten var mı (yeni teklif açarken)
   const [existing, setExisting] = useState<{ q: Quote; file: File } | null>(null);
-  const normNo = (s?: string) => (s || '').trim().toLocaleUpperCase('tr');
 
   // PDF'ten okunan kalem adları: kayıtta eksik kalem varsa tanı kaydı için
   const pdfRead = useRef<string[] | null>(null);
@@ -443,9 +451,41 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         setPdfMsg({ ok: false, text: 'PDF okunamadı (taranmış / resim PDF olabilir).' });
         return;
       }
+      const found = findPdfQuote(pdf, quotes);
+      if (pdf.own && found) pdf.quoteNumber = found.quoteNumber;
+      // Eski sistem çıktısı (yalnız sayfa resmi): kalemler kayıttan gelir, ama yalnız kayıt aynı revizedeyse
+      if (pdf.own && !pdf.items.length) {
+        const label = (no: string, rev: number) => (rev ? `${no}-R${rev}` : no);
+        const pdfNo = label(pdf.own.no, pdf.own.rev);
+        const rev = found ? revOf(found.quoteNumber) + (found.rev || 0) : 0;
+        if (found?.items?.length && rev === pdf.own.rev) {
+          pdf.items = found.items.map(it => ({ ...it, currency: it.currency || found.currency }));
+          pdf.customerName = found.customerName;
+          pdf.city = found.city || null;
+          pdf.date = dayOf(found.createdAt);
+          pdf.paymentTerm = found.paymentTerm || null;
+          pdf.preparedBy = found.preparedBy || null;
+          pdf.warnings.push('eski sistem çıktısı, kalemler kayıttaki tekliften alındı');
+        } else {
+          // Kayıt değişmiş ya da yok: sayfa resmindeki yazı cihazda okunur (OCR), rakamlar PDF'in toplamlarıyla sınanır
+          setPdfMsg({ ok: true, text: `${pdfNo} eski PDF, sayfası okunuyor… (birkaç saniye sürebilir)` });
+          const ocr = await import('../lib/pdfOcr').then(async m => {
+            const r = await m.ocrOwnPdf(file, (p, n) => n > 1 && setPdfMsg({ ok: true, text: `${pdfNo} eski PDF, sayfası okunuyor… sayfa ${p}/${n}` }));
+            const unknown = m.fixOcrNames(r.items, quotes);
+            logOcrRead(pdfNo, `${r.items.length} kalem · ${r.warnings.join(', ')}`);
+            r.warnings.push(`${pdfNo} sayfasındaki yazıdan okundu`);
+            if (unknown) r.warnings.push(`${unknown} ürün adı tekliflerinizde yok, yazımını kontrol edin`);
+            return r;
+          }).catch(e => { logOcrRead(pdfNo, `HATA ${String(e?.stack || e)}`); return null; });
+          if (!ocr?.items.length) {
+            setPdfMsg({ ok: false, text: `Bu PDF sistemin eski çıktısı (${pdfNo}); resmindeki kalemler okunamadı, form değiştirilmedi. İnternet bağlıyken tekrar deneyin.` });
+            return;
+          }
+          Object.assign(pdf, ocr, { own: pdf.own, quoteNumber: pdf.quoteNumber, customerName: found?.customerName || ocr.customerName, city: found?.city || null });
+        }
+      }
       if (pdf.quoteNumber && !isEdit) {
         setQuoteNoInput(pdf.quoteNumber);
-        const found = quotes.find(q => normNo(q.quoteNumber) === normNo(pdf.quoteNumber));
         setExisting(found ? { q: found, file } : null);
       }
       // Kontrolde kullanılacak firma: düzenlemede formdaki, yenide PDF'ten eşleşen
@@ -465,7 +505,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       if (pdf.items.length) {
         // Katalogda adı birebir aynı olan malzemelerin kodu da gelsin
         let i = 0;
-        const work = async () => { while (i < pdf.items.length) { const it = pdf.items[i++]; const c = await catalogCode(it.productName, quotes); if (c) it.code = c; } };
+        const work = async () => { while (i < pdf.items.length) { const it = pdf.items[i++]; const c = it.code || await catalogCode(it.productName, quotes); if (c) it.code = c; } };
         await Promise.all([work(), work(), work(), work()]);
         const ids = pdf.items.map((_, k) => `it-${Date.now()}-${k}`);
         setItems(pdf.items.map((it, k) => ({ ...it, id: ids[k] })));
@@ -640,7 +680,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const fmt2 = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
   return (
-    <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-stretch sm:items-center justify-center sm:p-4">
+    <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`}>
       <div className="bg-white w-full sm:max-w-[1180px] sm:rounded-[24px] shadow-2xl ring-1 ring-[#D8E5F2] overflow-hidden flex flex-col h-full sm:h-auto sm:max-h-[94vh]">
 
         {/* Başlık çubuğu */}
@@ -663,7 +703,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
             <FileText className="w-4 h-4" />
             <span className="hidden sm:inline">Resmi Teklif · Gönder</span><span className="sm:hidden">Resmi Teklif</span>
           </button>
-          ) : (
+          ) : null}
+          {/* Düzenlemede de (revize) muhasebe PDF'inden kalemler doldurulabilir */}
           <button
             type="button"
             onClick={() => pdfInputRef.current?.click()}
@@ -674,7 +715,6 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
             {pdfBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />}
             <span className="hidden sm:inline">PDF'ten Doldur</span><span className="sm:hidden">PDF</span>
           </button>
-          )}
           <input ref={pdfInputRef} type="file" accept="application/pdf,.pdf" hidden
             onChange={e => { const f = e.target.files?.[0]; if (f) fillFromPdf(f); e.target.value = ''; }} />
           <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15" aria-label="Kapat"><X className="w-5 h-5" /></button>
@@ -885,10 +925,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
               </div>
               <div className="col-span-1 sm:col-span-2 ">
                 <label className="ql">Vade{isEdit ? '' : ' *'}</label>
-                <select required={!isEdit} value={paymentTerm} onChange={(e) => setPaymentTerm(e.target.value)} className="qf">
-                  <option value="">Seçiniz</option>
-                  {PAYMENT_TERMS.map((t) => <option key={t} value={t}>{t}</option>)}
-                </select>
+                <ChoiceInput required={!isEdit} value={paymentTerm} options={TERM_OPTS} onChange={setPaymentTerm} placeholder="Seçiniz" className="qf" title="Vade (p Peşin, k Kredi kartı, 6 / 9 gün)" />
               </div>
               {localDup && !isEdit && <p className="col-span-2 sm:col-span-12 text-[11px] text-amber-700 -mt-1">Bu teklif no sistemde var; kaydedince yeni kayıt açılmaz, mevcut teklifin üstüne yazılır (değiştiyse -R1, -R2… olur).</p>}
               {localDup && isEdit && <p className="col-span-2 sm:col-span-12 text-[11px] text-amber-700 -mt-1">Bu teklif no başka bir teklifte de var.</p>}
@@ -965,9 +1002,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                     </div>
                     <div data-a="br">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">Birim</span>
-                      <select value={item.unit} onChange={(e) => handleItemChange(index, 'unit', e.target.value)} className="qf !px-1" title="Birim">
-                        {MATERIAL_UNITS.map(u => <option key={u} value={u}>{u}</option>)}
-                      </select>
+                      <ChoiceInput value={item.unit} options={UNIT_OPTS} onChange={(v) => handleItemChange(index, 'unit', v)} className="qf !px-1" title="Birim (harf yazın: a → Adet)" />
                     </div>
                     <div data-a="fiyat">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">B.Fiyat</span>
@@ -981,11 +1016,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                     </div>
                     <div data-a="dvz">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">Döviz</span>
-                      <select value={item.currency || 'TRY'} onChange={(e) => handleItemChange(index, 'currency', e.target.value)} className="qf !px-1" title="Para birimi">
-                        <option value="TRY">TL</option>
-                        <option value="USD">USD</option>
-                        <option value="EUR">EUR</option>
-                      </select>
+                      <ChoiceInput value={item.currency || 'TRY'} options={CUR_OPTS} onChange={(v) => handleItemChange(index, 'currency', v)} className="qf !px-1" title="Para birimi (t/u/e)" />
                     </div>
                     <div data-a="isk">
                       <span className="lg:hidden block text-[11px] font-bold text-slate-500 mb-0.5">İsk%</span>

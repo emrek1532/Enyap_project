@@ -1,7 +1,11 @@
 // TASLAK (yayında değil): ana sayfaya "Uygulamalar" bölümü, widget seçimi (Düzenle) ve bildirim kutusu.
 // SimpleHome `launcher` verilirse kullanılır; şimdilik yalnız deneme sayfası (/preview3/app.html?launch=1) verir.
 import React, { useState } from 'react';
-import { ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, FileText, Inbox, Truck, Wallet, ListChecks, Settings2 } from 'lucide-react';
+import { notifLook } from '../lib/notifLook';
+import { splitPending, type PendingCtx } from '../lib/notifPending';
+import { useJobChat } from '../lib/jobChat';
+import { dragProps, setEditing, useHomeLayout } from '../lib/homeDock';
+import { Minus, ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, Settings2 } from 'lucide-react';
 
 export type LaunchApp = { id: string; title: string; icon: React.ElementType; tone: string; badge?: number };
 export type HomeNotif = { id: string; title: string; body?: string; from?: string; at: string; read: boolean; kind: 'quote' | 'request' | 'task' | 'po' | 'money' | 'other'; url?: string | null };
@@ -13,36 +17,58 @@ const Dot: React.FC<{ n?: number; className?: string }> = ({ n, className = '' }
   : null);
 
 /** Uygulamalar: bölüm kısayolları (ızgara / liste), bekleyen iş rozeti; seçim cihazda saklanır */
-export const AppsSection: React.FC<{ apps: LaunchApp[]; onOpen: (id: string) => void }> = ({ apps, onOpen }) => {
+// Alt menüdeki (bant) uygulamalar burada görünmez; ızgarada basılı tutup sürükleyerek sıralanır / banda taşınır.
+// `all`: menüdeki tüm bölümler (kapatılanlar dahil), `apps`: ana sayfada açık olanlar
+/** Düzenleme modunda simge köşesindeki eksi: dokununca çıkarır */
+export const MinusBadge: React.FC<{ onClick: () => void; className?: string; label: string }> = ({ onClick, className = '', label }) => (
+  <span data-minus role="button" aria-label={`${label} çıkar`} onClick={e => { e.stopPropagation(); e.preventDefault(); onClick(); }}
+    className={`absolute z-10 w-[22px] h-[22px] rounded-full bg-slate-500/90 text-white flex items-center justify-center shadow ring-2 ring-white ${className}`}>
+    <Minus className="w-3.5 h-3.5" strokeWidth={3.2} />
+  </span>
+);
+
+export const AppsSection: React.FC<{ apps: LaunchApp[]; all: LaunchApp[]; onOpen: (id: string) => void; onHide?: (id: string) => void }> = ({ apps: shown, all, onOpen, onHide }) => {
   const [view, setView] = useState<'grid' | 'list'>(() => (localStorage.getItem('home-apps-view') === 'list' ? 'list' : 'grid'));
   const pick = (v: 'grid' | 'list') => { setView(v); localStorage.setItem('home-apps-view', v); };
-  if (!apps.length) return null;
+  const ids = all.map(a => a.id);
+  const { view: lay, drag, editing } = useHomeLayout(ids);
+  // Sürüklenen simge banttan geliyorsa ızgarada önizlenir
+  const apps = lay.apps.map(id => shown.find(a => a.id === id) || (drag?.id === id ? all.find(a => a.id === id) : undefined)).filter(Boolean) as LaunchApp[];
+  // Sürüklenen simge banda geçse de düğmesi gizli kalır (kaldırılırsa dokunuş olayları kesiliyor)
+  const gone = drag?.from === 'apps' && !lay.apps.includes(drag.id) ? shown.find(a => a.id === drag.id) : undefined;
+  const items = gone ? [...apps, gone] : apps;
+  const slot = (a: LaunchApp) => (a === gone ? { hidden: true } : { 'data-slot': `apps:${lay.apps.indexOf(a.id)}` });
+  if (!apps.length && !drag) return null;
   return (
     <section className="relative md:hidden">
       <div className="mb-2.5 flex items-center">
         <h2 className="flex-1 flex items-center gap-1.5 text-[15px] font-black text-[#173F73]"><LayoutGrid className="w-4.5 h-4.5 text-[#009FE3]" />Uygulamalar</h2>
-        <div className="flex p-1 rounded-xl bg-white border border-[#E2EAF3]" role="tablist" aria-label="Görünüm">
+        {editing && !drag ? (
+          <button onClick={() => setEditing(false)} className="px-4 h-9 rounded-xl bg-[#0b3a75] text-white text-[13px] font-black">Bitti</button>
+        ) : <div className="flex p-1 rounded-xl bg-white border border-[#E2EAF3]" role="tablist" aria-label="Görünüm">
           {([['grid', LayoutGrid], ['list', List]] as const).map(([k, I]) => (
             <button key={k} role="tab" aria-selected={view === k} onClick={() => pick(k)} aria-label={k === 'grid' ? 'Izgara' : 'Liste'}
               className={`w-9 h-7 rounded-lg flex items-center justify-center ${view === k ? 'bg-[#0b3a75] text-white' : 'text-slate-500'}`}><I className="w-4 h-4" /></button>
           ))}
-        </div>
+        </div>}
       </div>
       {view === 'grid' ? (
-        <div className="grid grid-cols-4 gap-2">
-          {apps.map(a => (
-            <button key={a.id} onClick={() => onOpen(a.id)}
-              className="min-w-0 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2.5 flex flex-col items-center gap-1.5 active:scale-[0.97] transition">
+        <div data-zone="apps" className="grid grid-cols-4 gap-2 min-h-[88px]">
+          {items.map(a => (
+            <button key={a.id} onClick={() => onOpen(a.id)} {...dragProps(a.id, 'apps', ids)} {...slot(a)}
+              className={`${drag?.id === a.id ? 'opacity-30 ' : drag || editing ? `jiggle${lay.apps.indexOf(a.id) % 2 ? ' jiggle-b' : ''} ` : ''}relative min-w-0 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2.5 flex flex-col items-center gap-1.5 active:scale-[0.97] transition`}>
+              {editing && !drag && onHide && <MinusBadge label={a.title} onClick={() => onHide(a.id)} className="-top-1.5 -left-1.5" />}
               <span className={`relative w-10 h-10 rounded-xl flex items-center justify-center ${a.tone}`}><a.icon className="w-5 h-5" /><Dot n={a.badge} className="-top-2 -right-2" /></span>
               <span className="max-w-full truncate text-[12px] font-bold text-[#173F73] leading-tight">{a.title}</span>
             </button>
           ))}
         </div>
       ) : (
-        <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>
-          {apps.map(a => (
-            <li key={a.id}>
-              <button onClick={() => onOpen(a.id)} className="w-full flex items-center gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
+        <ul data-zone="apps" className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>
+          {items.map(a => (
+            <li key={a.id} hidden={a === gone}>
+              <button onClick={() => onOpen(a.id)} {...dragProps(a.id, 'apps', ids)} {...slot(a)} className="relative w-full flex items-center gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
+                {editing && !drag && onHide && <MinusBadge label={a.title} onClick={() => onHide(a.id)} className="static shrink-0" />}
                 <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${a.tone}`}><a.icon className="w-4.5 h-4.5" /></span>
                 <span className="flex-1 min-w-0 text-[14px] font-bold text-[#17365D]">{a.title}</span>
                 {!!a.badge && <span className="min-w-6 h-6 px-1.5 rounded-full bg-rose-500 text-white text-xs font-black flex items-center justify-center tabular-nums">{a.badge}</span>}
@@ -52,6 +78,7 @@ export const AppsSection: React.FC<{ apps: LaunchApp[]; onOpen: (id: string) => 
           ))}
         </ul>
       )}
+      <p className="mt-2 text-center text-[11px] text-[#5E7491]">{editing ? 'Sürükleyerek yerini değiştirin; eksi ile çıkarın (geri açmak: Ana sayfayı düzenle).' : 'Simgeye basılı tutun: sürükleyerek yerini değiştirin, alt menüye taşıyın ya da eksi ile çıkarın.'}</p>
     </section>
   );
 };
@@ -89,6 +116,7 @@ const Group: React.FC<{ title: string; foot?: string; children: React.ReactNode 
 /** Ana sayfayı düzenle: hangi kartlar (widget) ve uygulamalar görünsün */
 export const EditHomeModal: React.FC<{ widgets: WidgetDef[]; hiddenW: string[]; apps: LaunchApp[]; hiddenA: string[]; onW: (l: string[]) => void; onA: (l: string[]) => void; onClose: () => void }> = ({ widgets, hiddenW, apps, hiddenA, onW, onA, onClose }) => {
   const tog = (l: string[], id: string) => (l.includes(id) ? l.filter(x => x !== id) : [...l, id]);
+  const { base } = useHomeLayout(apps.map(a => a.id));
   return (
     <Modal title="Ana Sayfayı Düzenle" sub="Üst bant, dönem kartı ve Hızlı İşlemler hep görünür." onClose={onClose}>
       <Group title="Kartlar" foot="Yalnız yetkin olan kartlar listelenir.">
@@ -100,8 +128,8 @@ export const EditHomeModal: React.FC<{ widgets: WidgetDef[]; hiddenW: string[]; 
           </li>
         ))}
       </Group>
-      <Group title="Uygulamalar" foot="Kapatılan bölüm menüde durur, yalnız ana sayfada görünmez.">
-        {apps.map(a => (
+      <Group title="Uygulamalar" foot="Kapatılan bölüm menüde durur, yalnız ana sayfada görünmez. Alt menüdekiler burada listelenmez; sıralamak ya da alt menüye taşımak için simgeye basılı tutup sürükleyin.">
+        {apps.filter(a => !base.dock.includes(a.id) && a.id !== base.side).map(a => (
           <li key={a.id} className="flex items-center gap-3 px-2 py-2.5">
             <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${a.tone}`}><a.icon className="w-4.5 h-4.5" /></span>
             <span className="flex-1 min-w-0 text-[14px] font-bold text-[#17365D]">{a.title}</span>
@@ -113,14 +141,6 @@ export const EditHomeModal: React.FC<{ widgets: WidgetDef[]; hiddenW: string[]; 
   );
 };
 
-const N_ICON: Record<HomeNotif['kind'], [React.ElementType, string]> = {
-  quote: [FileText, 'bg-[#F1F6FC] text-[#006DBB]'],
-  request: [Inbox, 'bg-[#EAF5FC] text-[#009FE3]'],
-  task: [ListChecks, 'bg-[#E6F7F4] text-[#008F79]'],
-  po: [Truck, 'bg-[#F1F6FC] text-[#173F73]'],
-  money: [Wallet, 'bg-[#E6F7F4] text-[#00B49A]'],
-  other: [Bell, 'bg-[#F1F6FC] text-[#5E7491]'],
-};
 export const notifAgo = (iso: string) => {
   const m = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   if (m < 60) return `${m} dk`;
@@ -128,30 +148,36 @@ export const notifAgo = (iso: string) => {
   const d = new Date(iso);
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : 'Dün';
 };
-const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void }> = ({ n, onClick }) => {
-  const [I, tone] = N_ICON[n.kind];
+const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void; todo?: boolean }> = ({ n, onClick, todo }) => {
+  const { img, text } = notifLook(n.title, n.kind);
   return (
     <li>
       <button onClick={onClick} className="w-full flex items-start gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
-        <span className={`relative w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${tone}`}><I className="w-5 h-5" />{!n.read && <span className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-[#009FE3] ring-2 ring-white" />}</span>
+        <img src={img} alt="" width={36} height={36} decoding="async" draggable={false} className="w-9 h-9 mt-0.5 shrink-0" />
         <span className="flex-1 min-w-0">
-          <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{n.title}</span>
+          <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{text}</span>
           {n.body && <span className="block text-[12px] text-[#5E7491] truncate">{n.body}</span>}
           {n.from && <span className="block text-[11px] text-slate-500">{n.from}</span>}
         </span>
-        <span className="shrink-0 text-[12px] text-[#5E7491] tabular-nums">{notifAgo(n.at)}</span>
+        <span className="shrink-0 flex flex-col items-end gap-1">
+          <span className="flex items-center gap-1.5 text-[12px] text-[#5E7491] tabular-nums">{notifAgo(n.at)}{!n.read && <span aria-label="Okunmamış" className="w-2.5 h-2.5 rounded-full bg-[#009FE3]" />}</span>
+          {todo && <span className="flex items-center text-[13px] font-bold text-[#006DBB]">Aç<ChevronRight className="w-4 h-4" /></span>}
+        </span>
       </button>
     </li>
   );
 };
 
-/** Bildirim kutusu: gönderilen bildirimlerin uygulama içi kopyası (Tümü / Okunmamış, Bugün / Önceki) */
-export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, onRead, onClose, onOpen }) => {
+/** Bildirim kutusu: gönderilen bildirimlerin uygulama içi kopyası (Tümü / Okunmamış). Üstte işi bitmemiş olanlar ("Senden bekleyen"), altta "Bilgi" */
+export const NotificationsModal: React.FC<{ items: HomeNotif[]; ctx?: PendingCtx; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, ctx, onRead, onClose, onOpen }) => {
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const unread = items.filter(n => !n.read).length;
   const list = tab === 'all' ? items : items.filter(n => !n.read);
+  const threads = useJobChat()?.threads;
+  const { todo, info } = splitPending(list, ctx && { ...ctx, threads });
   const today = new Date().toDateString();
-  const groups: [string, HomeNotif[]][] = [['Bugün', list.filter(n => new Date(n.at).toDateString() === today)], ['Önceki', list.filter(n => new Date(n.at).toDateString() !== today)]];
+  const isToday = (n: HomeNotif) => new Date(n.at).toDateString() === today;
+  const groups: [string, HomeNotif[]][] = [[`Senden bekleyen (${todo.length})`, todo], ['Bilgi', info.filter(isToday)], ['Bilgi · Önceki', info.filter(n => !isToday(n))]];
   return (
     <Modal title="Bildirimler" sub={unread ? `${unread} okunmamış` : 'Hepsi okundu'} onClose={onClose}
       right={unread ? <button onClick={() => onRead()} className="h-9 px-3 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-[13px] font-bold">Tümünü oku</button> : null}>
@@ -164,7 +190,7 @@ export const NotificationsModal: React.FC<{ items: HomeNotif[]; onRead: (id?: st
       {groups.filter(([, l]) => l.length).map(([g, l]) => (
         <section key={g}>
           <h4 className="px-1 mb-1.5 text-[13px] font-black text-[#173F73]">{g}</h4>
-          <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>{l.map(n => <NotifRow key={n.id} n={n} onClick={() => { if (!n.read) onRead(n.id); onOpen?.(n); }} />)}</ul>
+          <ul className={`${card} px-2 py-1 divide-y divide-[#E2EAF3]`}>{l.map(n => <NotifRow key={n.id} n={n} todo={l === todo} onClick={() => { if (!n.read) onRead(n.id); onOpen?.(n); }} />)}</ul>
         </section>
       ))}
       {!list.length && <p className="py-10 text-center text-sm text-[#5E7491]">{tab === 'unread' ? 'Okunmamış bildirim yok.' : 'Henüz bildirim yok.'}</p>}

@@ -58,11 +58,16 @@ const fromRow = (r: any): Profile => ({
 
 const cacheKey = (id: string) => `enyap-profile-${id}`;
 
+/** Cihazdaki son bilinen profil */
+export function cachedProfile(id: string): Profile | null {
+  try { const c = localStorage.getItem(cacheKey(id)); return c ? JSON.parse(c) : null; } catch { return null; }
+}
+
 /** Kendi profilim (çevrimdışıyken son bilinen) */
 export async function fetchMyProfile(id: string): Promise<Profile | null> {
   const { data, error } = await supabase.from('profiles').select('*').eq('id', id).maybeSingle();
   if (error || !data) {
-    try { const c = localStorage.getItem(cacheKey(id)); return c ? JSON.parse(c) : null; } catch { return null; }
+    return cachedProfile(id);
   }
   const p = fromRow(data);
   try { localStorage.setItem(cacheKey(id), JSON.stringify(p)); } catch { /* yer yok */ }
@@ -135,7 +140,7 @@ async function adminCall(body: Record<string, unknown>) {
   if (data?.error) throw new Error(data.error);
   return data;
 }
-export const createUser = (u: { email: string; password: string; fullName: string; role: 'isparta' | 'istanbul'; isAdmin: boolean; perms: Profile['perms'] }) =>
+export const createUser = (u: { email: string; password: string; fullName: string; isAdmin: boolean; perms: Profile['perms'] }) =>
   adminCall({ action: 'create', ...u });
 export const setUserPassword = (id: string, password: string) => adminCall({ action: 'password', id, password });
 export const renameUser = (id: string, fullName: string) => adminCall({ action: 'rename', id, fullName });

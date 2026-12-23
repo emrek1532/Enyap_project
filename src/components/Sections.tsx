@@ -1,9 +1,9 @@
 import { VersionButton } from './UpdateBanner';
 import React from 'react';
-import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, PackageX, ReceiptText } from 'lucide-react';
+import { FileText, Inbox, MessageCircle, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, PackageX, ReceiptText } from 'lucide-react';
 
 /** Uygulamanın bölümleri */
-export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'collections' | 'receipts' | 'expenses' | 'returns' | 'reports' | 'materials' | 'admin';
+export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'messages' | 'collections' | 'receipts' | 'expenses' | 'returns' | 'reports' | 'materials' | 'admin';
 
 export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; icon: React.ElementType; tone: string }> = {
   quotes: { title: 'Teklifler', icon: FileText, tone: 'bg-brand-50 text-brand-600' },
@@ -17,11 +17,13 @@ export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; i
   returns: { title: 'İade Formları', icon: PackageX, tone: 'bg-amber-50 text-amber-700' },
   materials: { title: 'Malzemeler', icon: Package, tone: 'bg-violet-50 text-violet-600' },
   reports: { title: 'Rapor', icon: BarChart3, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
+  messages: { title: 'Mesajlar', icon: MessageCircle, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   notes: { title: 'Notlar', icon: StickyNote, tone: 'bg-cyan-50 text-cyan-600' },
   admin: { title: 'Yönetim', icon: ShieldCheck, tone: 'bg-slate-100 text-slate-700' },
 };
 /** Bölüm başlıklarının altındaki kısa açıklama */
 export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
+  messages: 'Konu seçin, sorun, revize isteyin; bütün konuşmalar tek sayfada.',
   quotes: 'Tüm tekliflerinizi buradan görüntüleyin ve yönetin.',
   requests: 'Müşteri talepleri: girin, atayın, teklife dönüştürün.',
   purchases: 'Tedarikçiye verilen siparişler, terminler ve teslim alma.',
@@ -33,7 +35,7 @@ export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
   returns: 'Firmalardan iade alınan malzemelerin formları.',
   materials: 'Malzeme envanterinizi, stok durumunuzu ve firma fiyat listelerinizi yönetin.',
   reports: 'Satış, tahsilat ve harcama raporları.',
-  notes: 'Notlarınız ve son hareketler.',
+  notes: 'Notlarınız ve görevleriniz.',
   admin: 'Kişiler, hareketler ve bildirimler.',
 };
 
@@ -153,10 +155,10 @@ export const HERO_IMG: Partial<Record<ActiveTab, Hero>> = {
   requests: { lg: '/hero-talepler-2.webp', sm: '/hero-talepler-2-sm.webp', center: true },
   expenses: { lg: '/hero-harcama.webp', sm: '/hero-harcama-sm.webp', center: true },
   collections: { lg: '/hero-tahsilat.webp', sm: '/hero-tahsilat-sm.webp', center: true },
-  receipts: { lg: '/hero-makbuz.webp', sm: '/hero-makbuz-sm.webp' },
-  returns: { lg: '/hero-iade.webp', sm: '/hero-iade-sm.webp' },
-  purchases: { lg: '/hero-satinalma.webp', sm: '/hero-satinalma-sm.webp' },
-  posuppliers: { lg: '/hero-tedarikci.webp', sm: '/hero-tedarikci-sm.webp' },
+  receipts: { lg: '/hero-makbuz-2.webp', sm: '/hero-makbuz-2-sm.webp' },
+  returns: { lg: '/hero-iade-2.webp', sm: '/hero-iade-2-sm.webp' },
+  purchases: { lg: '/hero-satinalma-2.webp', sm: '/hero-satinalma-2-sm.webp' },
+  posuppliers: { lg: '/hero-tedarikci-2.webp', sm: '/hero-tedarikci-2-sm.webp' },
   reports: { lg: '/hero-rapor.webp', sm: '/hero-rapor-sm.webp' },
   admin: { lg: '/hero-yonetim.webp', sm: '/hero-yonetim-sm.webp', center: true },
   notes: { lg: '/hero-notlar.webp', sm: '/hero-notlar-sm.webp' },

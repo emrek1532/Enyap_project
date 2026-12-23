@@ -3,7 +3,6 @@ import { Mail, Lock, User, Loader2 } from 'lucide-react';
 import { BrandLogo } from './BrandLogo';
 import { supabase } from '../lib/supabase';
 import { loginGate } from '../lib/devices';
-import { UserRole } from '../types';
 
 type Mode = 'signin' | 'signup';
 
@@ -13,7 +12,6 @@ export const AuthScreen: React.FC = () => {
   const [password, setPassword] = useState('');
   // Girişte de ad soyad istenir (cihaz onayında yönetici görür); bu cihazda hatırlanır
   const [fullName, setFullName] = useState(() => { try { return localStorage.getItem('enyap-login-name') || ''; } catch { return ''; } });
-  const [role, setRole] = useState<UserRole>('isparta');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [info, setInfo] = useState<string | null>(null);
@@ -35,7 +33,7 @@ export const AuthScreen: React.FC = () => {
           email,
           password,
           options: {
-            data: { full_name: fullName, role },
+            data: { full_name: fullName },
             emailRedirectTo: window.location.origin,
           },
         });
@@ -97,21 +95,6 @@ export const AuthScreen: React.FC = () => {
               className={inputCls}
             />
           </div>
-          {mode === 'signup' && (
-            <>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Konum / Ekip</label>
-                <select
-                  value={role}
-                  onChange={(e) => setRole(e.target.value as UserRole)}
-                  className="w-full px-3 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:outline-none focus:ring-2 focus:ring-brand-500"
-                >
-                  <option value="isparta">Isparta Saha Satış</option>
-                  <option value="istanbul">İstanbul Merkez Ofis</option>
-                </select>
-              </div>
-            </>
-          )}
 
           <div className="relative">
             <Mail className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />

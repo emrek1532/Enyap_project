@@ -12,10 +12,13 @@ export type PoStatus = 'acik' | 'kismi' | 'geldi' | 'iptal';
 export type PoCurrency = 'TRY' | 'USD' | 'EUR';
 
 /** price: alış birim fiyatı (KDV hariç, siparişin para biriminde; isteğe bağlı) */
-export interface PoItem { id: string; name: string; code?: string; qty: number; unit: string; received: number; price?: number }
+export interface PoItem {
+  id: string; name: string; code?: string; qty: number; unit: string; received: number; price?: number;
+  /** Malzemeler'deki liste fiyatı (kendi para biriminde) ve alış iskontosu (%); alış = liste × (1 − iskonto), sipariş para birimine çevrilir */
+  listPrice?: number; listCur?: PoCurrency; disc?: number;
+}
 /** Maliyet kalemi (ürün bedeli, nakliye, gümrük …); her kalemin kendi para birimi */
 export interface PoCost { id: string; label: string; amount: number; currency: PoCurrency }
-export const COST_LABELS = ['Ürün bedeli'];
 /** Takip notu: "Aradım, cuma çıkacak dedi" */
 export interface FollowNote { at: string; by?: string; text: string }
 /** Teslim alma bilgisi */
@@ -25,6 +28,8 @@ export interface Receipt { by?: string | null; at: string; waybillNo?: string; i
 export type PoFileKind = 'siparis' | 'proforma' | 'irsaliye' | 'fatura' | 'diger';
 export const FILE_KINDS: [PoFileKind, string][] = [['siparis', 'Sipariş formu'], ['proforma', 'Proforma'], ['irsaliye', 'İrsaliye'], ['fatura', 'Fatura'], ['diger', 'Diğer']];
 export interface PoFile { path: string; name: string; type: string; size: number; kind: PoFileKind; at?: string }
+/** Silme isteği (yönetici olmayan): yönetici onaylarsa silinir */
+export interface RemoveRequest { by: string; byName?: string; at: string; reason: string }
 export interface DueChange { from: string | null; to: string | null; reason?: string; at: string; by?: string }
 
 export interface PurchaseOrder {
@@ -60,19 +65,20 @@ export interface PurchaseOrder {
   followLog: FollowNote[];
   files: PoFile[];
   deletedAt?: string | null;
+  removeRequest?: RemoveRequest | null;
   createdAt: string;
   updatedAt: string;
 }
 
 type Row = Record<string, any>;
-const fromRow = (r: Row): PurchaseOrder => ({
+export const fromRow = (r: Row): PurchaseOrder => ({
   id: r.id, supplierName: r.supplier_name, customerName: r.customer_name ?? undefined, quoteId: r.quote_id,
   orderNo: r.order_no ?? undefined, items: r.items || [], amount: r.amount == null ? null : Number(r.amount),
   currency: r.currency || 'TRY', shipDirect: !!r.ship_direct, costs: r.costs || [], orderDate: r.order_date, dueDate: r.due_date, dueHistory: r.due_history || [],
   status: r.status, note: r.note ?? undefined, assignedTo: r.assigned_to, orderedBy: r.ordered_by, createdBy: r.created_by,
   deliveredAt: r.delivered_at, confirmedAt: r.confirmed_at ?? null, shippedAt: r.shipped_at ?? null, receipt: r.receipt ?? null,
   invoiceNo: r.invoice_no ?? undefined, invoiceDate: r.invoice_date ?? null, mikroDone: !!r.mikro_done, followLog: r.follow_log || [], files: r.files || [],
-  deletedAt: r.deleted_at ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
+  deletedAt: r.deleted_at ?? null, removeRequest: r.remove_request ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
@@ -82,6 +88,12 @@ export async function fetchPurchases(): Promise<PurchaseOrder[]> {
   const data = must(await supabase.from('purchase_orders').select('*').is('deleted_at', null)
     .or(`status.in.(acik,kismi),created_at.gte.${since}`)
     .order('created_at', { ascending: false }).limit(300));
+  return (data || []).map(fromRow);
+}
+
+/** Verilen andan beri değişen siparişler (silinenler dahil; `lib/liveList.ts`) */
+export async function fetchPurchasesSince(iso: string): Promise<PurchaseOrder[]> {
+  const data = must(await supabase.from('purchase_orders').select('*').gte('updated_at', iso).order('updated_at').limit(300));
   return (data || []).map(fromRow);
 }
 
@@ -98,7 +110,7 @@ export async function fetchPurchaseAssignees(): Promise<PoPerson[]> {
 
 export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'shipDirect' | 'costs' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo' | 'orderedBy'>;
 
-type PoPatch = Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory' | 'confirmedAt' | 'shippedAt' | 'receipt' | 'invoiceNo' | 'invoiceDate' | 'mikroDone' | 'followLog' | 'files'>>;
+type PoPatch = Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory' | 'confirmedAt' | 'shippedAt' | 'receipt' | 'invoiceNo' | 'invoiceDate' | 'mikroDone' | 'followLog' | 'files' | 'removeRequest'>>;
 const toRow = (p: PoPatch): Row => {
   const r: Row = {};
   if (p.supplierName !== undefined) r.supplier_name = p.supplierName.trim();
@@ -125,6 +137,7 @@ const toRow = (p: PoPatch): Row => {
   if (p.mikroDone !== undefined) r.mikro_done = p.mikroDone;
   if (p.followLog !== undefined) r.follow_log = p.followLog;
   if (p.files !== undefined) r.files = p.files;
+  if (p.removeRequest !== undefined) r.remove_request = p.removeRequest;
   return r;
 };
 
@@ -300,21 +313,39 @@ export async function poFileUrl(path: string): Promise<string> {
 
 type RatesLike = { USD: number; EUR: number };
 /** Siparişteki kalemlerin teklifteki satış tutarı (TL). Eşleşmeyen kalem sayılmaz; hiç eşleşme yoksa null */
-export function saleOf(p: Pick<PurchaseOrder, 'items'>, quote: Quote | undefined, r: RatesLike): { tl: number; matched: number } | null {
+export function saleOf(p: Pick<PurchaseOrder, 'items'>, quote: Quote | undefined, r: RatesLike): { tl: number; matched: number; byCur: Partial<Record<PoCurrency, number>> } | null {
   if (!quote) return null;
   let tl = 0, matched = 0;
+  const byCur: Partial<Record<PoCurrency, number>> = {};
   for (const it of p.items) {
     const qi = quote.items.find(x => (it.code && x.code && foldTr(x.code) === foldTr(it.code)) || foldTr(x.productName || '') === foldTr(it.name));
     if (!qi) continue;
     const unit = (qi.unitPrice || 0) * (1 - (qi.discount || 0) / 100);
-    const cur = qi.currency || quote.currency || 'TRY';
+    const cur = (qi.currency || quote.currency || 'TRY') as PoCurrency;
     tl += unit * (it.qty || 0) * (cur === 'USD' ? r.USD : cur === 'EUR' ? r.EUR : 1);
+    byCur[cur] = (byCur[cur] || 0) + unit * (it.qty || 0);
     matched++;
   }
-  return matched ? { tl, matched } : null;
+  return matched ? { tl, matched, byCur } : null;
 }
 /** Maliyet toplamı TL */
 export const costTl = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency'>, r: RatesLike) => {
   const t = costTotals(p);
   return (t.TRY || 0) + (t.USD || 0) * r.USD + (t.EUR || 0) * r.EUR;
+};
+
+/** Kodlara göre Malzemeler'deki liste fiyatı (tek sorgu; fiyatı olmayan gelmez) */
+export async function fetchMaterialPrices(codes: string[]): Promise<Map<string, { price: number; currency: PoCurrency }>> {
+  const m = new Map<string, { price: number; currency: PoCurrency }>();
+  const list = [...new Set(codes.map(c => c.trim()).filter(Boolean))].slice(0, 200);
+  if (!list.length) return m;
+  const data = must(await supabase.from('materials').select('code,price,currency').in('code', list)) as Row[];
+  (data || []).forEach(x => { if (Number(x.price) > 0) m.set(x.code, { price: Number(x.price), currency: (x.currency || 'TRY') as PoCurrency }); });
+  return m;
+}
+/** Kur çevirisi (TL üzerinden) */
+export const convertCur = (v: number, from: PoCurrency, to: PoCurrency, r: RatesLike) => {
+  if (from === to) return v;
+  const tl = v * (from === 'USD' ? r.USD : from === 'EUR' ? r.EUR : 1);
+  return to === 'USD' ? tl / (r.USD || 1) : to === 'EUR' ? tl / (r.EUR || 1) : tl;
 };

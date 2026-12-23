@@ -2,6 +2,10 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
+import { foldName } from '../lib/customerInsights';
+import { revBase, revOf } from '../lib/quoteRules';
+import { OWN_CREATOR, embedQuoteData } from '../lib/pdfParse';
+import { dayOf } from '../lib/dates';
 
 interface PrintableQuoteModalProps {
   quote: Quote | null;
@@ -51,7 +55,7 @@ let measureCtx: CanvasRenderingContext2D | null | undefined;
 function nameRows(name: string): number {
   if (measureCtx === undefined) {
     measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
-    if (measureCtx) measureCtx.font = "8pt Arial, Arimo, 'Liberation Sans', Helvetica, sans-serif";
+    if (measureCtx) measureCtx.font = "8pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
   }
   if (!measureCtx) return Math.max(1, Math.ceil(name.length / NAME_CHARS_PER_ROW));
   // Yazı tipi farklarına karşı küçük pay bırak
@@ -80,6 +84,7 @@ const splitPhone = (v: string): [string, string] => {
   let d = (v || '').replace(/\D/g, '');
   if (d.startsWith('90') && d.length === 12) d = d.slice(2);
   if (d.startsWith('0')) d = d.slice(1);
+  if (d.length === 3) return [d, '']; // yalnız alan kodu (Mikro'daki gibi)
   if (d.length !== 10) return ['', (v || '').trim()];
   return [d.slice(0, 3), `${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`];
 };
@@ -118,9 +123,24 @@ const importedTotals = (q: Quote): Record<Cur, Totals> => {
 };
 
 /** Dosya adı: "Enorpa Enerji EK20260004 16-10-2026" (firma adı aynen, teklif no işaretsiz, tarih) */
+/** PDF adında firmanın ilk iki kelimesi: "Esen Yapı Malz. San.ve Tic.Ltd.Şti." → "Esen Yapı", "Özçelik Mühendislik …" → "Özçelik Mühendislik".
+ *  İkinci kelime şirket türü eki ise (San., Ltd.Şti., A.Ş.…) yalnız ilk kelime kalır. */
+const FILE_FIRM_STOP = new Set(['ve', 'san', 'sanayi', 'tic', 'ticaret', 'ltd', 'limited', 'sti', 'sirketi', 'as']);
+const fileFirm = (name: string) => {
+  const words = name.split(/\s+-\s*|-(?=\s*\p{Lu})/u)[0].trim().split(/\s+/);
+  const out: string[] = [];
+  for (const w of words) {
+    const f = foldName(w).replace(/[.,]/g, '');
+    if (out.length && (FILE_FIRM_STOP.has(f) || /\./.test(w.slice(0, -1)))) break;
+    out.push(w.replace(/[.,]+$/, ''));
+    if (out.length === 2) break;
+  }
+  return out.join(' ') || name;
+};
+
 const fileNameFor = (q: Quote) => {
-  const firm = q.customerName.replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '');
+  const firm = fileFirm(q.customerName).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '').replace(/(\d)R(\d+)$/i, '$1-R$2'); // revize eki tireli: 70368-R1
   const d = new Date(q.createdAt);
   const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
   return [firm, no, date].filter(Boolean).join(' ');
@@ -160,7 +180,7 @@ const HLine: React.FC<{ y: number; x1?: number; x2?: number }> = ({ y, x1 = 8.2,
 
 const PAGE_CSS = `
 .rq-page{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;color:#000;
-  font-family:Arial,Arimo,'Liberation Sans',Helvetica,sans-serif;font-size:8pt;line-height:1;
+  font-family:Arimo,Arial,'Liberation Sans',Helvetica,sans-serif;font-size:8pt;line-height:1;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rq-t{position:absolute}
 .rq-hl{position:absolute;height:0.35mm;background:#000}
@@ -235,24 +255,56 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     setPdfState('busy'); setPdfFile(null);
     (async () => {
       try {
-        await Promise.race([document.fonts?.ready, new Promise(r => setTimeout(r, 1500))]);
+        // Arimo (Arial ile aynı ölçüler) önce: Android'de "Arial" telefonun kendi yazı tipine
+        // yönleniyordu (Samsung yazı stili), PDF Mikro'dan farklı ve kalınsız çıkıyordu.
+        const faces = ['400 8pt Arimo', '700 8pt Arimo', 'italic 700 8pt Arimo'];
+        await Promise.race([
+          Promise.all(faces.map(f => document.fonts?.load(f).catch(() => undefined))).then(() => document.fonts?.ready),
+          new Promise(r => setTimeout(r, 3000)),
+        ]);
         const root = capRef.current;
         if (!root) throw new Error('sayfa yok');
         await Promise.all(Array.from(root.querySelectorAll('img')).map(img => (img.complete ? Promise.resolve() : img.decode().catch(() => undefined))));
-        const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
-        const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-        // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
-        pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${quote.quoteNumber}`, author: 'Enyap Isı Sistemleri', creator: 'Enyap Isı Teklif & Takip' });
-        const els = Array.from(root.querySelectorAll<HTMLElement>('.rq-page'));
-        for (let i = 0; i < els.length; i++) {
-          // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
-          const canvas = await html2canvas(els[i], {
-            scale: 1.6, backgroundColor: '#ffffff', useCORS: true, logging: false,
-            ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
+        const [{ jsPDF }, pageText] = await Promise.all([import('jspdf'), import('../lib/pdfPageText')]);
+        const newPdf = () => {
+          const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+          // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
+          pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: OWN_CREATOR,
+            // "PDF'ten doldur" birebir okusun diye: PDF'te görünen bilgiler burada da taşınır (kod, iç not yazılmaz)
+            ...(quote.items?.length ? { keywords: embedQuoteData({
+              no: revBase(quote.quoteNumber), rev: revOf(quote.quoteNumber), customer: quote.customerName, phone: quote.customerPhone || undefined,
+              date: dayOf(quote.createdAt), term: quote.paymentTerm, by: quote.preparedBy,
+              items: quote.items.map(it => ({ productName: it.productName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
+            }) } : {}),
           });
-          if (i > 0) pdf.addPage();
-          pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
-          if (cancelled) return;
+          return pdf;
+        };
+        const els = Array.from(root.querySelectorAll<HTMLElement>('.rq-page'));
+        let pdf = newPdf();
+        try {
+          // Gerçek yazılı PDF (Mikro'nunki gibi)
+          await pageText.addArimo(pdf);
+          const images = new Map<string, Uint8Array>();
+          for (let i = 0; i < els.length; i++) {
+            if (i > 0) pdf.addPage();
+            await pageText.drawTextPage(pdf, els[i], images);
+            if (cancelled) return;
+          }
+        } catch (e) {
+          // Yazı tipi inemedi (çevrimdışı) ya da tipte olmayan bir harf var: eskisi gibi sayfa resmi
+          console.warn('Teklif PDF yazı olarak çizilemedi, resim kullanılıyor', e);
+          pdf = newPdf();
+          const { default: html2canvas } = await import('html2canvas-pro');
+          for (let i = 0; i < els.length; i++) {
+            // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
+            const canvas = await html2canvas(els[i], {
+              scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
+              ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
+            });
+            if (i > 0) pdf.addPage();
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
+            if (cancelled) return;
+          }
         }
         const blob = pdf.output('blob');
         if (!cancelled) { setPdfFile(new File([blob], `${fileNameFor(quote)}.pdf`, { type: 'application/pdf' })); setPdfState('ready'); }
@@ -365,7 +417,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         <div className="rq-t" style={{ left: '36.2mm', top: '35.1mm', width: '86.4mm', overflow: 'hidden', whiteSpace: 'pre', fontWeight: 700 }}>{quote.customerName.toLocaleUpperCase('tr-TR')}</div>
         <T x={9} y={43.8} b>Tel</T><T x={26.6} y={43.8} b>:</T><T x={36.2} y={43.5} b>{area}</T><T x={48} y={43.5} b>{phoneNo}</T>
         <T x={9} y={50.4} b>Faks</T><T x={26.6} y={50.4} b>:</T><T x={36.2} y={50.4} b>{area}</T>
-        <T x={136.5} y={35.1} b>Teklif No</T><T x={166.3} y={35.1} b>:</T><T x={175.2} y={35.1} b>{quote.quoteNumber}</T>
+        <T x={136.5} y={35.1} b>Teklif No</T><T x={166.3} y={35.1} b>:</T><T x={175.2} y={35.1} b>{revBase(quote.quoteNumber)}</T>
         <T x={136.5} y={43.5} b>Teklif Tarihi</T><T x={166.3} y={43.5} b>:</T><T x={175.2} y={43.5} b>{quoteDate}</T>
         <T x={136.5} y={50.4} b>Vade Tarihi</T><T x={174.4} y={50.4} b>{paymentTerm}</T>
 
@@ -417,7 +469,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   };
 
   return (
-    <div className="fixed inset-0 bg-slate-900/70 z-50 flex flex-col">
+    <div className="fixed inset-0 bg-slate-900/70 z-[56] flex flex-col">
       <style>{PAGE_CSS}</style>
 
       <div className="no-print px-4 py-3 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-center justify-between gap-2 shrink-0">

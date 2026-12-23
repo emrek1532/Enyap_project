@@ -12,15 +12,27 @@ export interface CariInfoRow extends CariInfo { code: string; muhCode?: string; 
 
 export const CARI_FIELDS: (keyof CariInfo)[] = ['street', 'lane', 'postalCode', 'district', 'province', 'taxOffice', 'taxNo'];
 
-/** Mikro telefonu "90(274)223 23 40" → "0274 223 23 40"; boş "()" → '' */
+/** Mikro telefonu "90(274)223 23 40" → "0274 223 23 40"; boş "()" → ''; yalnız alan kodu "90(248)" → "0248" */
 export function mikroPhone(v: string): string {
-  let d = (v || '').replace(/\D/g, '');
+  const raw = (v || '').trim();
+  // "90(248)" gibi numarası boş, yalnız alan kodu olan kayıt: alan kodu korunur
+  const pm = raw.match(/^\+?(?:90)?\s*\(\s*0?(\d{3})\s*\)\D*$/); // "90(274)." de olur
+  if (pm) return '0' + pm[1];
+  let d = raw.replace(/\D/g, '');
+  // Cep numarası alan kodunun yanına yazılmış: "90(246)5453058480" → "0545 305 84 80"
+  const mob = raw.match(/\(\s*0?\d{3}\s*\)\s*0?(5\d{9})\D*$/);
+  if (mob) d = mob[1];
   if (d.startsWith('90') && d.length >= 12) d = d.slice(2);
+  if (/^0?\d{3}$/.test(d) && !/^0?0/.test(d)) return d.length === 3 ? '0' + d : d; // yalnız alan kodu
   if (d.length < 7) return '';
   if (d.length > 10 && !d.startsWith('0')) d = d.slice(0, 10); // dahili no eklenmiş: ilk 10 hane
+  if (d.length > 11 && d.startsWith('0')) d = d.slice(0, 11); // iki numara yan yana: ilki
   if (d.length === 10) d = '0' + d;
   return d.length === 11 ? `${d.slice(0, 4)} ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9)}` : d;
 }
+
+/** Tam numara mı (alan kodu + 7 hane) */
+const fullPhone = (p: string) => p.replace(/\D/g, '').length === 11;
 
 /** Başlıkta cadde/vergi sütunları varsa cari bilgi dosyasıdır (bakiye listesi değil) */
 export function readCariInfoXlsx(buf: ArrayBuffer): CariInfoRow[] | null {
@@ -31,13 +43,18 @@ export function readCariInfoXlsx(buf: ArrayBuffer): CariInfoRow[] | null {
   const col = (re: RegExp) => h.findIndex(c => re.test(c));
   const ix = {
     code: col(/^kodu$/), muh: col(/^muh/), title: col(/^unvani/), street: col(/^cadde/), lane: col(/^sokak/), pk: col(/^p\.? ?kodu|posta/),
-    district: col(/^ilce/), province: col(/^il$/), phone: col(/^tel/), vd: col(/^vd\.? ?adi|vergi dairesi/), vdno: col(/^vd\.? ?no|vergi no/), kind: col(/baglanti/),
+    district: col(/^ilce/), province: col(/^il$/), phone: col(/^tel/), phones: h.map((c, i) => (/tel|cep|gsm/.test(c) && !/fax|faks/.test(c) ? i : -1)).filter(i => i >= 0), vd: col(/^vd\.? ?adi|vergi dairesi/), vdno: col(/^vd\.? ?no|vergi no/), kind: col(/baglanti/),
   };
   const g = (r: string[], i: number) => (i >= 0 ? (r[i] || '').replace(/\s+/g, ' ').trim() : '') || undefined;
+  // Telefon: ilk telefon sütunu; tam numara yoksa diğer telefon sütunları (Tel 2, Cep, GSM); hiçbiri tam değilse alan kodu
+  const pickPhone = (r: string[]) => {
+    const list = [ix.phone, ...ix.phones.filter(i => i !== ix.phone)].filter(i => i >= 0).map(i => mikroPhone(g(r, i) || '')).filter(Boolean);
+    return list.find(fullPhone) || list[0] || undefined;
+  };
   return rows.slice(head + 1).map(r => ({
     code: g(r, ix.code) || '', muhCode: g(r, ix.muh), title: g(r, ix.title) || '', supplier: /satıcı|satici/i.test(g(r, ix.kind) || ''),
     street: g(r, ix.street), lane: g(r, ix.lane), postalCode: g(r, ix.pk), district: g(r, ix.district), province: g(r, ix.province),
-    phone: mikroPhone(g(r, ix.phone) || '') || undefined, taxOffice: g(r, ix.vd), taxNo: g(r, ix.vdno),
+    phone: pickPhone(r), taxOffice: g(r, ix.vd), taxNo: g(r, ix.vdno),
   })).filter(r => r.code && r.title);
 }
 
@@ -49,8 +66,9 @@ export function mergeInfo<T extends CariInfo & { phone?: string }>(cur: T, r: Ca
   const next: T = { ...cur };
   let changed = false;
   for (const k of CARI_FIELDS) { const v = r[k]; if (v && v !== cur[k]) { (next as any)[k] = v; changed = true; } }
-  // Telefon yalnız boşsa doldurulur (elle girilen numara korunur)
-  if (r.phone && !cur.phone?.trim()) { next.phone = r.phone; changed = true; }
+  // Telefon yalnız boşsa (ya da yalnız alan kodu varsa) doldurulur; elle girilen tam numara korunur
+  const curDigits = (cur.phone || '').replace(/\D/g, '').length;
+  if (r.phone && r.phone !== cur.phone && (curDigits === 0 || (curDigits < 7 && fullPhone(r.phone)))) { next.phone = r.phone; changed = true; }
   return changed ? next : null;
 }
 

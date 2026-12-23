@@ -25,8 +25,8 @@ export const quoteAgeInDays = (q: Quote, now = Date.now()) =>
   Math.floor((now - new Date(q.createdAt).getTime()) / DAY);
 
 /** Takip günü bugün ya da geçmiş (bekleyen tekliflerde) */
-export const followDue = (q: Quote, today = localDay()) =>
-  isPendingQuote(q) && !!q.followUpAt && q.followUpAt <= today;
+export const followDue = (q: Quote, today?: string) =>
+  !!q.followUpAt && isPendingQuote(q) && q.followUpAt <= (today ?? localDay());
 
 /** Bugünden n gün sonrası (YYYY-MM-DD) */
 export const plusDays = (n: number, from = new Date()) => { const d = new Date(from); d.setDate(d.getDate() + n); return localDay(d); };
@@ -66,7 +66,7 @@ export function nextQuoteNumber(quotes: { quoteNumber?: string }[], date = new D
   return `EK-${year}-${String(max + 1).padStart(4, '0')}`;
 }
 
-/** Bekleyen teklif neden bekliyor (iptal = sipariş olup sonradan iptal; ona neden sorulmaz) */
+/** Bekleyen teklif neden bekliyor (iptal = siparişe alınıp sonra iptal; nedeni aynı alana serbest yazılır) */
 export const PENDING_REASONS = ['Fiyat yüksek', 'Rakip daha ucuz', 'Müşteri düşünüyor', 'Proje ertelendi', 'Teslim süresi', 'Diğer'] as const;
 
 /** Neden ve not tek alanda tutulur: "Rakip daha ucuz · ABC Isı 45.000 TL" */

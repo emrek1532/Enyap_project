@@ -1,9 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2 } from 'lucide-react';
+import { isTouchDevice as isTouch, moveFocus } from '../lib/touchTab';
 
 /** Formda bir sonraki yazılabilir alana geçer (Enter ile seçimden sonra) */
 export function focusNextField(from: HTMLElement) {
+  // Dokunmatikte düğmeleri atlayan ortak sıra (Tab ile aynı)
+  if (isTouch() && moveFocus(from)) return;
   const scope = from.closest('form') || document.body;
   const fields = Array.from(scope.querySelectorAll<HTMLElement>('input, select, textarea, button'))
     .filter(el => !(el as HTMLInputElement).disabled && el.tabIndex >= 0 && el.offsetParent !== null);
@@ -12,6 +15,14 @@ export function focusNextField(from: HTMLElement) {
     next.focus();
     if (next instanceof HTMLInputElement) next.select();
   }
+}
+
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  for (let p = el.parentElement; p; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === 'auto' || oy === 'scroll') && p.scrollHeight > p.clientHeight) return p;
+  }
+  return null;
 }
 
 /**
@@ -71,41 +82,82 @@ export function SuggestInput<T>({
     const place = () => {
       const el = inputRef.current;
       if (!el) return;
-      const r = el.getBoundingClientRect();
+      // iPad'de klavye açılınca sayfa kayar ve "fixed" katman kutunun ölçüldüğü düzleme göre kayar.
+      // Sol üst köşeye konan görünmez bir işaretle farkı ölç, tüm hesabı o düzleme çevir.
+      const probe = document.createElement('div');
+      probe.style.cssText = 'position:fixed;top:0;left:0;width:0;height:0;visibility:hidden;pointer-events:none';
+      document.body.appendChild(probe);
+      const p0 = probe.getBoundingClientRect();
+      probe.remove();
+      const b = el.getBoundingClientRect();
+      const r = { top: b.top - p0.top, bottom: b.bottom - p0.top, left: b.left - p0.left, width: b.width };
       const vv = window.visualViewport;
       const vw = vv?.width ?? window.innerWidth;
-      const vh = (vv?.height ?? window.innerHeight) + (vv?.offsetTop ?? 0);
+      const vTop = (vv?.offsetTop ?? 0) - p0.top; // görünen alanın üstü (fixed düzleminde)
+      const vh = (vv?.height ?? window.innerHeight) + vTop;
       const isNarrow = vw < 640;
       setNarrow(isNarrow);
       const below = vh - r.bottom - 8;
-      const above = r.top - 8;
+      const above = r.top - vTop - 8;
       const up = below < 180 && above > below;
       const maxHeight = Math.max(120, Math.min(isNarrow ? 360 : 300, up ? above : below));
       const width = isNarrow ? vw - 16 : Math.min(Math.max(r.width, 420), vw - 16);
       const left = isNarrow ? 8 : Math.min(r.left, vw - width - 8);
-      setPos({
-        position: 'fixed', left, width, maxHeight, zIndex: 80,
-        ...(up ? { bottom: window.innerHeight - r.top + 2 } : { top: r.bottom + 2 }),
-      });
+      // Yukarı açılırken de "top" ile yerleştir: iPad'de klavye açıkken window.innerHeight ile
+      // sabit konumun alt kenarı uyuşmuyor, "bottom" kullanınca liste kutunun üstüne biniyordu.
+      // Kutu maxHeight boyunda, liste altına yaslı (kısa listede kutuyla liste arasında boşluk kalmaz).
+      setPos(up
+        ? { position: 'fixed', left, width, top: r.top - 2 - maxHeight, height: maxHeight, zIndex: 80,
+            display: 'flex', flexDirection: 'column', justifyContent: 'flex-end', pointerEvents: 'none' }
+        : { position: 'fixed', left, width, top: r.bottom + 2, maxHeight, zIndex: 80, display: 'flex', flexDirection: 'column' });
     };
     place();
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     window.visualViewport?.addEventListener('resize', place);
+    window.visualViewport?.addEventListener('scroll', place);
     return () => {
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('resize', place);
+      window.visualViewport?.removeEventListener('scroll', place);
     };
   }, [visible, suggestions.length]);
+
+  // Dokunmatik ekranda (tablet/telefon) ekran klavyesi açıkken alanın altında liste için yer
+  // kalmıyorsa alanı görünen bölümün üstüne kaydır; liste klavyenin arkasında kalmasın.
+  useEffect(() => {
+    if (!visible || !isTouch()) return;
+    const t = window.setTimeout(() => {
+      const el = inputRef.current;
+      if (!el || document.activeElement !== el) return;
+      const vv = window.visualViewport;
+      const top = vv?.offsetTop ?? 0;
+      const bottom = top + (vv?.height ?? window.innerHeight);
+      const r = el.getBoundingClientRect();
+      if (bottom - r.bottom >= 260) return;
+      const box = scrollParent(el);
+      if (!box) return;
+      box.scrollBy({ top: r.top - (top + 72) });
+    }, 250); // klavye açılıp görünen alan küçülsün
+    return () => window.clearTimeout(t);
+  }, [visible]);
 
   const pick = (item: T, moveNext: boolean) => {
     onPick(item);
     setOpen(false);
     if (moveNext && inputRef.current) {
       const el = inputRef.current;
-      // Seçim state'e yazıldıktan sonra odak geçsin
-      window.setTimeout(() => { if (!focusAfterPick?.(el)) focusNextField(el); }, 0);
+      const go = () => { if (!focusAfterPick?.(el)) focusNextField(el); };
+      if (isTouch()) {
+        // iPad, tuşa basma anının dışındaki (zamanlayıcıdan) odak değişimini yok sayabiliyor:
+        // odağı hemen taşı; olmadıysa bir sonraki adımda tekrar dene
+        go();
+        window.setTimeout(() => { if (document.activeElement === el || document.activeElement === document.body) go(); }, 0);
+      } else {
+        // Seçim state'e yazıldıktan sonra odak geçsin
+        window.setTimeout(go, 0);
+      }
     }
   };
 
@@ -148,7 +200,8 @@ export function SuggestInput<T>({
         {loading && <Loader2 className="w-3.5 h-3.5 animate-spin text-slate-500 absolute right-2 top-1/2 -translate-y-1/2" />}
       </div>
       {visible && pos && createPortal(
-        <div style={pos} className="rounded-lg border border-slate-300 bg-white shadow-xl overflow-hidden flex flex-col">
+        <div style={pos}>
+        <div className="max-h-full min-h-0 rounded-lg border border-slate-300 bg-white shadow-xl overflow-hidden flex flex-col pointer-events-auto">
           {header}
           <ul ref={listRef} className="flex-1 min-h-0 overflow-y-auto divide-y divide-slate-100 overscroll-contain">
             {suggestions.map((item, i) => (
@@ -167,6 +220,7 @@ export function SuggestInput<T>({
             ))}
           </ul>
           {footer}
+        </div>
         </div>,
         document.body,
       )}

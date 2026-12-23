@@ -1,11 +1,11 @@
 import { trMoney } from '../lib/num';
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Plus, X, FileUp, ChevronRight, Wallet, ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react';
-import { SearchBox, UnderlineTabs, Pager, FilterBar, WideOnly, NarrowOnly, NewButton } from './ListUI';
+import { SearchBox, UnderlineTabs, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { MikroUpload } from './MikroUpload';
 import { estimatedBalance } from '../lib/mikroBalance';
 import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
-import { CUSTOMER_STATUS, evaluate, statusOf } from '../lib/customerInsights';
+import { CUSTOMER_STATUS, statusOf } from '../lib/customerInsights';
 import { CustomerAccount } from './CustomerAccount';
 import { CityInput } from './TextSuggest';
 import { isPendingQuote } from '../lib/quoteRules';
@@ -44,7 +44,7 @@ const DEFAULT_SORT: SortState<CustomerSortKey> = { key: 'total', dir: 'desc' };
 
 const trCompare = (a: string, b: string) => compareText(a, b);
 // Arama için Türkçe karakterleri sadeleştir: "isparta", "ISPARTA" ve "Isparta" aynı sonucu versin
-const fold = (s: string) =>
+const foldRaw = (s: string) =>
   s
     .toLocaleLowerCase('tr')
     .replace(/ı/g, 'i')
@@ -53,6 +53,13 @@ const fold = (s: string) =>
     .replace(/ü/g, 'u')
     .replace(/ö/g, 'o')
     .replace(/ç/g, 'c');
+// Aynı firma adları tekrar tekrar geliyor: bir kez çevrilir
+const folds = new Map<string, string>();
+const fold = (s: string) => {
+  let v = folds.get(s);
+  if (v === undefined) { if (folds.size > 5000) folds.clear(); v = foldRaw(s); folds.set(s, v); }
+  return v;
+};
 const normalize = (s: string) => s.toLocaleLowerCase('tr');
 
 const isApproved = (q: Quote) => q.status === 'onaylandi';
@@ -120,16 +127,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
   }, [quotes]);
   const quotesOf = (c: Customer) => quotesByCustomer.get(fold(c.name.trim())) || [];
 
-  // Müşteri değerlendirmesi (puan, segment) — en yüksek onaylı ciroya göre ölçeklenir
-  const evals = useMemo(() => {
-    const colMap = new Map<string, Collection[]>();
-    collections.forEach(x => { const k = fold(x.customerName.trim()); if (!colMap.has(k)) colMap.set(k, []); colMap.get(k)!.push(x); });
-    const wonOf = (list: Quote[]) => list.filter(isApproved).reduce((t, q) => t + quoteTry(q, rates), 0);
-    const max = Math.max(0, ...customers.map(c => wonOf(quotesByCustomer.get(fold(c.name.trim())) || [])));
-    const map = new Map<string, ReturnType<typeof evaluate>>();
-    customers.forEach(c => { const k = fold(c.name.trim()); map.set(c.id, evaluate(quotesByCustomer.get(k) || [], colMap.get(k) || [], rates, max)); });
-    return { map, max };
-  }, [customers, quotesByCustomer, collections, rates]);
+  // Müşteri değerlendirmesi (puan, segment)
 
   // Firma başına son tahsilat (Cari Bakiyeler; cihazdaki veriden, bir kez)
   const lastCol = useMemo(() => {
@@ -225,12 +223,6 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
     setIsFormOpen(true);
   };
 
-  const openEdit = (c: Customer) => {
-    setEditing(c);
-    setForm({ name: c.name, city: c.city || '', contactPerson: c.contactPerson || '', phone: c.phone || '', email: c.email || '', notes: c.notes || '' });
-    setError(null);
-    setIsFormOpen(true);
-  };
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -261,6 +253,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
 
 
   const pageRows = filtered.slice(page * PAGE, (page + 1) * PAGE);
+  const shownRows = useFirstRows(pageRows);
   const sel = (on: boolean) => `${cctrl} ${on ? 'border-[#006DBB] bg-[#EAF5FC] text-[#006DBB]' : ''}`;
 
   return (
@@ -348,7 +341,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
         ) : (<>
           {/* Telefon / dik tablet: kompakt kartlar (firma, onaylı toplam, teklif sayısı, son ziyaret öncelikli) */}
           <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-[#E2EAF3]">
-            {pageRows.map(({ c, st }) => {
+            {shownRows.map(({ c, st }) => {
               return (
               <div key={c.id} className="p-3">
                 <button onClick={() => setViewing(c)} className="w-full text-left flex items-start justify-between gap-3">
@@ -386,7 +379,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2EAF3]">
-                {pageRows.map(({ c, st }) => {
+                {shownRows.map(({ c, st }) => {
                   const b = balanceOf(c);
                   return (
                   <tr key={c.id} onClick={() => setViewing(c)} className="cursor-pointer bg-white hover:bg-[#EAF5FC]/60 transition-colors">
@@ -437,7 +430,6 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
           allCollectionRecords={collections}
           customers={customers}
           currentRole={currentRole}
-          maxWon={evals.max}
           onSetStatus={(st, note) => setStatus(viewing, st, note)}
           onSaveCustomer={canEdit ? (next) => {
             const dup = customers.find(c => normalize(c.name) === normalize(next.name) && c.id !== next.id);

@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { dayOf } from '../lib/dates';
 import { Building2, CalendarDays, ChevronRight, CircleCheck, Clock3, Database, FileText, Hash, History, IdCard, Landmark, Mail, MapPin, Pencil, Phone, Search, StickyNote, Trash2, User, Wallet, X } from 'lucide-react';
 import { DateInput } from './DateInput';
-import { Collection, Customer, CustomerStatus, Quote, QuoteStatus, UserRole } from '../types';
+import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
 import { CustomerInsights } from './CustomerInsights';
 import { CUSTOMER_STATUS, evaluate, statusOf } from '../lib/customerInsights';
 import { CityInput } from './TextSuggest';
@@ -49,7 +49,6 @@ export const CustomerAccount: React.FC<{
   customers?: Customer[];
   currentRole?: UserRole;
   /** Değerlendirme puanı için en yüksek onaylı ciro (tüm müşteriler) */
-  maxWon?: number;
   onSetStatus?: (s: CustomerStatus, note: string) => void;
   /** Mikro'dan yüklenen bakiye ve sonrasındaki tahsilatlarla tahmini güncel bakiye */
   balance?: { balance: number; date: string; collectedAfter: number; estimate: number } | null;
@@ -58,8 +57,8 @@ export const CustomerAccount: React.FC<{
   onSaveCustomer?: (c: Customer) => string | null;
   /** Müşteriyi sil (yetki varsa) */
   onDelete?: () => void;
-}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onNewQuote, onSaveCollection, allCollectionRecords = [], customers = [], currentRole = 'isparta', maxWon = 0, onSetStatus, balance }) => {
-  const ev = useMemo(() => evaluate(allQuotes, allCollections, rates, maxWon), [allQuotes, allCollections, rates, maxWon]);
+}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onSetStatus, balance }) => {
+  const ev = useMemo(() => evaluate(allQuotes, allCollections, rates), [allQuotes, allCollections, rates]);
   const cStatus = statusOf(customer);
   const [tab, setTab] = useState<Tab>('info');
   const [qFilter, setQFilter] = useState<QFilter>('all');
@@ -162,9 +161,9 @@ export const CustomerAccount: React.FC<{
       className={`${CARD} w-full h-full text-left flex items-center gap-3 p-3 sm:p-3.5 min-w-0 ${onClick ? 'hover:-translate-y-0.5 transition-transform' : 'cursor-default'}`}>
       <span className={`w-10 h-10 xl:w-11 xl:h-11 rounded-full flex items-center justify-center shrink-0 ${ring}`}><Icon className="w-5 h-5" /></span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[11px] sm:text-xs font-bold text-slate-500 truncate">{label}</span>
+        <span className="block text-[11px] sm:text-xs font-bold text-slate-500 leading-tight">{label}</span>
         <span className={`block font-black tabular-nums truncate ${value.length > 11 ? 'text-[15px] lg:text-base' : 'text-base sm:text-lg'} ${val}`}>{value}</span>
-        <span className="block text-[11px] text-slate-500 tabular-nums truncate">{sub}</span>
+        <span className="block text-[11px] text-slate-500 tabular-nums leading-tight">{sub}</span>
       </span>
     </button>
   );
@@ -193,7 +192,7 @@ export const CustomerAccount: React.FC<{
       out.push({ key: `q-${x.id}`, day: d, kind: 'quote', title: `Teklif ${quoteNo(x) || ''} verildi`, sub: [x.preparedBy, x.items?.length ? `${x.items.length} kalem` : '', x.notes].filter(Boolean).join(' · '), amount: tl(quoteTry(x, rates)), quote: x });
       const u = dayOf(x.updatedAt);
       if (x.status === 'onaylandi' || x.status === 'iptal') {
-        out.push({ key: `s-${x.id}`, day: u > d ? u : d, kind: x.status === 'onaylandi' ? 'won' : 'lost', title: `Teklif ${quoteNo(x) || ''} ${x.status === 'onaylandi' ? 'onaylandı' : 'iptal edildi'}`, amount: tl(quoteTry(x, rates)), quote: x });
+        out.push({ key: `s-${x.id}`, day: u > d ? u : d, kind: x.status === 'onaylandi' ? 'won' : 'lost', title: `Teklif ${quoteNo(x) || ''} ${x.status === 'onaylandi' ? 'onaylandı' : 'iptal edildi'}`, sub: x.status === 'iptal' && x.lostReason ? `Neden: ${x.lostReason}` : undefined, amount: tl(quoteTry(x, rates)), quote: x });
       }
       if (isPending(x) && x.followUpAt) {
         out.push({ key: `f-${x.id}`, day: x.followUpAt, kind: 'call', title: x.followUpAt > today ? 'Arama planlandı' : 'Arama günü', sub: `${x.quoteNumber || ''}${x.lostReason ? ` · ${x.lostReason}` : ''}`, quote: x });
@@ -477,6 +476,7 @@ export const CustomerAccount: React.FC<{
                         <span className={`w-7 h-7 shrink-0 rounded-full flex items-center justify-center text-xs font-black tabular-nums ${i < 3 ? 'bg-brand-600 text-white' : 'bg-slate-100 text-slate-600'}`}>{i + 1}</span>
                         <div className="min-w-0 flex-1">
                           <div className="text-sm font-bold text-slate-900 leading-snug break-words">{x.name}</div>
+                          <div className="sm:hidden mt-0.5 text-sm tabular-nums"><b className="text-slate-900">{topBy === 'amount' ? tl(x.amount) : `${trNum(x.qty)} ${x.unit}`}</b> <span className="text-[11px] text-slate-500">· {topBy === 'amount' ? `${trNum(x.qty)} ${x.unit}` : tl(x.amount)}</span></div>
                           <div className="text-[11px] text-slate-500">
                             {x.code ? `${x.code} · ` : ''}{x.quotes.size} teklifte · son {day(x.last)} · <span className="text-brand-700 font-bold whitespace-nowrap">{openTop === x.key ? 'grafiği kapat ▲' : 'aylık dağılım ▼'}</span>
                           </div>
@@ -484,7 +484,7 @@ export const CustomerAccount: React.FC<{
                             <div className="h-full rounded-full bg-brand-500" style={{ width: `${Math.max(3, (val / topMax) * 100)}%` }} />
                           </div>
                         </div>
-                        <div className="text-right shrink-0">
+                        <div className="hidden sm:block text-right shrink-0">
                           <div className={`text-sm tabular-nums whitespace-nowrap ${topBy === 'amount' ? 'font-black text-slate-900' : 'font-bold text-slate-500'}`}>{tl(x.amount)}</div>
                           <div className={`text-sm tabular-nums whitespace-nowrap ${topBy === 'qty' ? 'font-black text-slate-900' : 'text-[11px] text-slate-500'}`}>{trNum(x.qty)} {x.unit}</div>
                         </div>
@@ -505,11 +505,11 @@ export const CustomerAccount: React.FC<{
                   {shownLines.slice(0, limit).map(l => (
                     <button key={l.key} onClick={() => open(l.quote)} disabled={!onOpenQuote}
                       className="w-full flex items-start gap-3 px-3 py-2.5 text-left hover:bg-slate-50">
-                      <div className="w-[4.5rem] shrink-0 text-[11px] font-bold text-slate-500 tabular-nums pt-0.5">{day(l.quote.createdAt)}</div>
+                      <div className="hidden sm:block w-[4.5rem] shrink-0 text-[11px] font-bold text-slate-500 tabular-nums pt-0.5">{day(l.quote.createdAt)}</div>
                       <div className="min-w-0 flex-1">
                         <div className="text-sm font-bold text-slate-900 leading-snug break-words">{l.it.productName}</div>
                         <div className="text-[11px] text-slate-500 truncate">
-                          {l.it.code ? `${l.it.code} · ` : ''}<span className="tabular-nums">{quoteNo(l.quote)}</span>
+                          <span className="sm:hidden tabular-nums">{day(l.quote.createdAt)} · </span>{l.it.code ? `${l.it.code} · ` : ''}<span className="tabular-nums">{quoteNo(l.quote)}</span>
                           {!isApproved(l.quote) && ` · ${STATUS_LABEL[viewStatus(l.quote)].label}`}
                         </div>
                       </div>

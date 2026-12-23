@@ -1,11 +1,11 @@
 // Ana sayfa kartları (v1.47.0, Düzenle ile kapatılabilir): daha işe dönük ana sayfa kartları. Hepsi cihazdaki veriden (ek sorgu yok).
 // Deneme: /preview3/app.html?p=home&cards=1
-import React, { useMemo } from 'react';
-import { Sparkles, CalendarRange, GitBranch, TrendingUp, Flag, HandCoins, AlertTriangle, PhoneCall, Timer, ChevronRight } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ClipboardList, Sparkles, CalendarRange, GitBranch, TrendingUp, Flag, HandCoins, AlertTriangle, PhoneCall, Timer, ChevronRight, X } from 'lucide-react';
 import type { Collection, Customer, Quote, QuickNote } from '../types';
 import type { PurchaseOrder } from '../lib/purchases';
-import { isOpenPo, daysLeft } from '../lib/purchases';
-import type { QuoteRequest } from '../lib/requests';
+import { isOpenPo, daysLeft, STAGES, stageOf } from '../lib/purchases';
+import { REQUEST_STATUS, type QuoteRequest } from '../lib/requests';
 import { isOrderWaiting, isPendingQuote, quoteNo } from '../lib/quoteRules';
 import { quoteTry, type Rates } from '../lib/rates';
 import { estimatedBalance } from '../lib/mikroBalance';
@@ -22,7 +22,7 @@ const gap = (a: string, b: string) => Math.round((new Date(b).getTime() - new Da
 const trDate = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const termDays = (t?: string) => { const m = /(\d+)\s*G[ÜU]N/i.exec(t || ''); return m ? Number(m[1]) : /pe[şs]in|kart/i.test(t || '') ? 0 : null; };
 
-export type DraftData = { notes: QuickNote[]; meId: string; requests: QuoteRequest[]; purchases: PurchaseOrder[]; target: number };
+export type DraftData = { notes: QuickNote[]; meId: string; requests: QuoteRequest[]; purchases: PurchaseOrder[]; target: number; onDayReport?: () => void };
 type Common = { quotes: Quote[]; collections: Collection[]; customers: Customer[]; rates: Rates; d: DraftData; onOpen: (where: string) => void };
 
 /** A. Bugün ne yapmalıyım: tüm modüllerden işler tek listede, önem sırasıyla (gecikmiş > bugün > para) */
@@ -94,30 +94,158 @@ export const WeekStripCard: React.FC<Common> = ({ quotes, collections, d }) => {
   );
 };
 
-/** C. Satış hattı: talepten teslime her aşamada kaç iş var, nerede tıkanıyor */
-export const PipelineCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
-  const openReq = d.requests.filter(r => r.status === 'yeni' || r.status === 'hazirlaniyor').length;
-  const pend = quotes.filter(isPendingQuote).length;
-  const wait = quotes.filter(isOrderWaiting).length;
-  const po = d.purchases.filter(isOpenPo);
-  const late = po.filter(p => (daysLeft(p.dueDate, ymd(new Date())) ?? 1) < 0).length;
-  const steps: [string, number, string, string?][] = [['Talep', openReq, 'requests'], ['Teklif', pend, 'quotes'], ['Siparişe', wait, 'quotes', wait ? 'red' : undefined], ['Tedarikte', po.length, 'purchases', late ? `${late} gecikti` : undefined]];
+/** C. Satış hattı: talepten teslime her aşamada kaç iş var, nerede tıkanıyor. Aşamaya dokununca o işler geniş pencerede listelenir. */
+type PipeStep = 'req' | 'pend' | 'wait' | 'po';
+type PipePeriod = { kind: 'all' | 'week' | 'month' | 'custom'; from: string; to: string };
+const PIPE_PERIODS: [PipePeriod['kind'], string][] = [['all', 'Hepsi'], ['week', 'Bu hafta'], ['month', 'Bu ay'], ['custom', 'Dönem']];
+/** Seçili dönemin [başlangıç, bitiş] günü; 'Hepsi'de boş (süzme yok). Hafta pazartesi başlar. */
+const pipeRange = (p: PipePeriod, today: string): [string, string] => {
+  if (p.kind === 'week') { const wd = (new Date().getDay() + 6) % 7; return [addDays(-wd), today]; }
+  if (p.kind === 'month') return [`${today.slice(0, 8)}01`, today];
+  if (p.kind === 'custom' && (p.from || p.to)) return [p.from || '0000-01-01', p.to || '9999-12-31'];
+  return ['', ''];
+};
+export type PipeOpeners = { onRequest?: (id: string) => void; onQuote?: (q: Quote) => void; onPurchase?: (id: string) => void };
+export const PipelineCard: React.FC<Common & { open?: PipeOpeners }> = ({ quotes, rates, d, onOpen, open }) => {
+  const [win, setWin] = useState<PipeStep | null>(null);
+  const [per, setPerRaw] = useState<PipePeriod>(() => { try { return { kind: 'all', from: '', to: '', ...JSON.parse(localStorage.getItem('home-pipe-period') || '{}') }; } catch { return { kind: 'all', from: '', to: '' }; } });
+  const setPer = (p: PipePeriod) => { setPerRaw(p); try { localStorage.setItem('home-pipe-period', JSON.stringify(p)); } catch { /* yok */ } };
+  const today = ymd(new Date());
+  const [from, to] = pipeRange(per, today);
+  const inP = (v?: string | null) => !from || (!!v && dayOf(v) >= from && dayOf(v) <= to);
+  // Dönem tarihi: talep = geliş, teklif = teklif tarihi, siparişe = onay tarihi, tedarik = sipariş tarihi
+  const reqs = d.requests.filter(r => (r.status === 'yeni' || r.status === 'hazirlaniyor') && inP(r.createdAt));
+  const pendQ = quotes.filter(q => isPendingQuote(q) && inP(q.createdAt));
+  const waitQ = quotes.filter(q => isOrderWaiting(q) && inP(q.approvedAt));
+  const po = d.purchases.filter(p => isOpenPo(p) && inP(p.orderDate || p.createdAt));
+  const late = po.filter(p => (daysLeft(p.dueDate, today) ?? 1) < 0).length;
+  const steps: [PipeStep, string, number, string, string?][] = [['req', 'Talep', reqs.length, 'requests'], ['pend', 'Teklif', pendQ.length, 'quotes'], ['wait', 'Siparişe', waitQ.length, 'quotes', waitQ.length ? 'red' : undefined], ['po', 'Tedarikte', po.length, 'purchases', late ? `${late} gecikti` : undefined]];
   return (
     <section className={card}>
       <Head icon={GitBranch} title="Satış hattı" />
+      <div className="flex flex-wrap items-center gap-1.5 px-3 sm:px-4 pb-2">
+        {PIPE_PERIODS.map(([k, l]) => (
+          <button key={k} type="button" onClick={() => setPer({ ...per, kind: k, ...(k === 'custom' && !per.from ? { from: addDays(-30), to: today } : {}) })}
+            className={`px-2.5 h-7 rounded-full text-[12px] font-bold ${per.kind === k ? 'bg-[#006DBB] text-white' : 'bg-[#F1F6FC] text-[#5E7491]'}`}>{l}</button>
+        ))}
+        {per.kind === 'custom' && (
+          <span className="flex items-center gap-1 text-[12px] text-[#5E7491]">
+            <input type="date" value={per.from} max={per.to || undefined} onChange={e => setPer({ ...per, from: e.target.value })} className="h-7 px-1.5 rounded-lg border border-[#DCEBF8] text-[12px] text-[#173F73]" aria-label="Başlangıç" />
+            –
+            <input type="date" value={per.to} min={per.from || undefined} onChange={e => setPer({ ...per, to: e.target.value })} className="h-7 px-1.5 rounded-lg border border-[#DCEBF8] text-[12px] text-[#173F73]" aria-label="Bitiş" />
+          </span>
+        )}
+      </div>
       <div className="flex items-stretch gap-1 px-3 sm:px-4 pb-4">
-        {steps.map(([l, n, to, warn], i) => (
+        {steps.map(([k, l, n, to, warn], i) => (
           <React.Fragment key={l}>
-            {i > 0 && <ChevronRight className="w-4 h-4 self-center text-[#9FB3CB] shrink-0" />}
-            <button onClick={() => onOpen(to)} className={`flex-1 min-w-0 rounded-2xl px-1.5 py-2 text-center ${warn ? 'bg-[#FDECEC]' : 'bg-[#F1F6FC]'}`}>
+            {i > 0 && <ChevronRight className="w-4 h-4 max-[400px]:w-3 max-[400px]:-mx-0.5 self-center text-[#9FB3CB] shrink-0" />}
+            <button onClick={() => (n ? setWin(k) : onOpen(to))} className={`flex-1 min-w-0 rounded-2xl px-1.5 max-[400px]:px-0.5 py-2 text-center ${warn ? 'bg-[#FDECEC]' : 'bg-[#F1F6FC]'}`}>
               <span className={`block text-[20px] leading-6 font-black tabular-nums ${warn ? 'text-[#B42318]' : 'text-[#173F73]'}`}>{n}</span>
-              <span className="block text-[11px] font-bold text-[#5E7491] truncate">{l}</span>
-              {warn && warn !== 'red' && <span className="block text-[11px] font-black text-[#B42318] truncate">{warn}</span>}
+              <span className="block text-[11px] max-[400px]:text-[10px] font-bold text-[#5E7491] truncate">{l}</span>
+              {warn && warn !== 'red' && <span className="block text-[11px] max-[400px]:text-[10px] font-black text-[#B42318] truncate">{warn}</span>}
             </button>
           </React.Fragment>
         ))}
       </div>
+      {win && <PipelineModal step={win} reqs={reqs} pendQ={pendQ} waitQ={waitQ} po={po} rates={rates} today={today} open={open}
+        onClose={() => setWin(null)} onAll={to => { setWin(null); onOpen(to); }} />}
     </section>
+  );
+};
+
+const PIPE_TITLE: Record<PipeStep, [string, string, string]> = {
+  req: ['Açık talepler', 'Teklif bekleyen müşteri talepleri', 'requests'],
+  pend: ['Bekleyen teklifler', 'Müşteriden cevap beklenen teklifler', 'quotes'],
+  wait: ['Siparişe alınacaklar', 'Onaylanmış, siparişe alınmamış teklifler', 'quotes'],
+  po: ['Tedarikteki siparişler', 'Açık satın alma siparişleri, termine göre', 'purchases'],
+};
+const PAGE_NAME: Record<string, string> = { requests: 'Talepler', quotes: 'Teklifler', purchases: 'Satın Alma' };
+
+const PipelineModal: React.FC<{ step: PipeStep; reqs: QuoteRequest[]; pendQ: Quote[]; waitQ: Quote[]; po: PurchaseOrder[]; rates: Rates; today: string;
+  open?: PipeOpeners; onClose: () => void; onAll: (to: string) => void }> = ({ step, reqs, pendQ, waitQ, po, rates, today, open, onClose, onAll }) => {
+  const [title, hint, to] = PIPE_TITLE[step];
+  const dt = (v?: string | null) => (v ? dayOf(v).split('-').reverse().join('.') : '—');
+  const money = (v: number) => `${trNum(v, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL`;
+  const ago = (v: string) => { const g = gap(dayOf(v), today); return g <= 0 ? 'bugün' : `${g} gün`; };
+  const rowCls = 'w-full text-left px-3 sm:px-4 py-3 flex items-center gap-3 hover:bg-[#F5FAFE]';
+  // Talep/sipariş başka sayfada açılır: pencere kapanır; teklif pencerenin üstünde açılır, liste kalır
+  const go = (fn?: () => void) => () => { if (!fn) return; if (step === 'req' || step === 'po') onClose(); fn(); };
+  const quoteRows = (list: Quote[], by: 'created' | 'approved') => [...list]
+    .sort((a, b) => by === 'approved' ? (a.approvedAt || '').localeCompare(b.approvedAt || '') : (b.createdAt || '').localeCompare(a.createdAt || ''))
+    .map(q => (
+      <button key={q.id} type="button" onClick={go(open?.onQuote && (() => open.onQuote!(q)))} className={rowCls}>
+        <span className="w-20 shrink-0">
+          <b className="block text-sm text-[#0F2D57] tabular-nums">{quoteNo(q)}</b>
+          <span className="block text-[11px] text-slate-500 tabular-nums">{dt(q.createdAt)}</span>
+        </span>
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-bold text-[#17365D] break-words">{q.customerName}</span>
+          <span className="block text-[11px] text-slate-500">
+            {by === 'approved' ? <span className="text-[#008A4E] font-semibold">Onay: {dt(q.approvedAt)} · {ago(q.approvedAt || q.createdAt)}</span> : <>{ago(q.createdAt)}{q.lostReason ? ` · ${q.lostReason}` : ''}</>}
+            {q.city ? ` · ${q.city}` : ''}
+          </span>
+        </span>
+        <span className="shrink-0 text-right">
+          <b className="block text-sm text-[#0F2D57] tabular-nums">{money(quoteTry(q, rates))}</b>
+          {q.paymentTerm && <span className="block text-[11px] text-slate-500">{q.paymentTerm}</span>}
+        </span>
+      </button>
+    ));
+  const rows = step === 'req'
+    ? [...reqs].sort((a, b) => a.createdAt.localeCompare(b.createdAt)).map(r => (
+      <button key={r.id} type="button" onClick={go(open?.onRequest && (() => open.onRequest!(r.id)))} className={rowCls}>
+        <span className="flex-1 min-w-0">
+          <span className="block text-sm font-bold text-[#17365D] break-words">{r.customerName}</span>
+          {r.note && <span className="block text-[12px] text-slate-500 break-words line-clamp-2">{r.note}</span>}
+        </span>
+        <span className="shrink-0 text-right">
+          <span className={`inline-block px-2 py-0.5 rounded-full border text-[11px] font-bold ${REQUEST_STATUS[r.status]?.cls || ''}`}>{REQUEST_STATUS[r.status]?.label || r.status}</span>
+          <span className="block text-[11px] text-slate-500 tabular-nums mt-0.5">{dt(r.createdAt)} · {ago(r.createdAt)}</span>
+        </span>
+      </button>
+    ))
+    : step === 'pend' ? quoteRows(pendQ, 'created')
+    : step === 'wait' ? quoteRows(waitQ, 'approved')
+    : [...po].sort((a, b) => (a.dueDate || '9999').localeCompare(b.dueDate || '9999')).map(p => {
+      const l = daysLeft(p.dueDate, today);
+      const st = stageOf(p);
+      return (
+        <button key={p.id} type="button" onClick={go(open?.onPurchase && (() => open.onPurchase!(p.id)))} className={rowCls}>
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-bold text-[#17365D] break-words">{p.supplierName}</span>
+            <span className="block text-[12px] text-slate-500 break-words">{p.customerName ? `→ ${p.customerName}` : 'Stok için'} · {p.items.length} kalem</span>
+          </span>
+          <span className="shrink-0 text-right">
+            <b className={`block text-[12px] tabular-nums ${l != null && l < 0 ? 'text-[#B42318]' : 'text-[#0F2D57]'}`}>
+              {l == null ? 'Termin yok' : l < 0 ? `${-l} gün gecikti` : l === 0 ? 'Termin bugün' : `${l} gün kaldı`}
+            </b>
+            <span className="block text-[11px] text-slate-500">{STAGES.find(s => s.key === st)?.label || ''}{p.dueDate ? ` · ${dt(p.dueDate)}` : ''}</span>
+          </span>
+        </button>
+      );
+    });
+  const total = step === 'pend' ? pendQ.reduce((t, q) => t + quoteTry(q, rates), 0) : step === 'wait' ? waitQ.reduce((t, q) => t + quoteTry(q, rates), 0) : null;
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="bg-[#F1F6FC] w-full sm:max-w-4xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-4 pt-safe-4 sm:pt-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-center gap-3">
+          <div className="flex-1 min-w-0">
+            <h3 className="font-black text-lg tracking-tight">{title}</h3>
+            <p className="text-xs text-sky-200/80">{hint} · {rows.length}{total != null ? ` · ${money(total)} KDV dahil` : ''}</p>
+          </div>
+          <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0" aria-label="Kapat"><X className="w-5 h-5" /></button>
+        </div>
+        <div className="flex-1 overflow-y-auto p-3 sm:p-5">
+          <div className="bg-white rounded-2xl border border-[#DCEBF8] divide-y divide-slate-100 overflow-hidden">{rows}</div>
+        </div>
+        <div className="px-3 sm:px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] border-t border-[#DCEBF8] bg-white flex justify-end">
+          <button type="button" onClick={() => onAll(to)} className="inline-flex items-center gap-1.5 px-4 h-10 rounded-xl bg-[#006DBB] text-white text-sm font-bold">
+            {PAGE_NAME[to]}'de aç <ChevronRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -240,6 +368,40 @@ export const RequestSpeedCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
         <div className={`rounded-2xl px-3 py-2 ${open.some(r => hrs(r.createdAt) > 24) ? 'bg-[#FDECEC] text-[#B42318]' : 'bg-[#E6F7F4] text-[#008F79]'}`}><span className="block text-[11px] font-bold">Açık talep</span><span className="block text-[18px] font-black">{open.length}</span></div>
       </div>
       <ul className="px-2 sm:px-3 pb-2">{open.slice(0, 3).map(r => <Row key={r.id} onClick={() => onOpen('requests')} title={r.customerName} sub={r.note || undefined} chip={[`${hrs(r.createdAt)} saat`, hrs(r.createdAt) > 24 ? 'red' : 'blue']} />)}</ul>
+    </section>
+  );
+};
+
+/** Gün sonu raporu (yalnız yönetici): bugünün sayıları cihaz verisinden; dokununca rapor (kim ne yaptı, kime verildi) açılır */
+export const DayReportCard: React.FC<Common> = ({ quotes, collections, rates, d }) => {
+  const today = ymd(new Date());
+  const on = (iso?: string | null) => !!iso && dayOf(iso) === today;
+  const reqs = d.requests.filter(r => on(r.createdAt));
+  const tiles: [string, number][] = [
+    ['Talep', reqs.length],
+    ['Teklif', quotes.filter(q => on(q.createdAt)).length],
+    ['Onay', quotes.filter(q => on(q.approvedAt)).length],
+    ['Siparişe alındı', quotes.filter(q => on(q.processedAt)).length],
+    ['Satın alma', d.purchases.filter(p => on(p.createdAt)).length],
+    ['Tahsilat', collections.filter(c => on(c.createdAt)).length],
+  ];
+  const tl = collections.filter(c => on(c.createdAt) && !/iade/i.test(c.method || '')).reduce((a, c) => a + quoteTry({ totalAmount: c.amount || 0, currency: (c.currency || 'TRY') as Quote['currency'] } as Quote, rates), 0);
+  const open = () => d.onDayReport?.();
+  return (
+    <section className={`${card} cursor-pointer`} onClick={open}>
+      <Head icon={ClipboardList} title="Gün sonu raporu" />
+      <div className="grid grid-cols-3 gap-2 px-4 sm:px-5 pb-2">
+        {tiles.map(([l, n]) => (
+          <div key={l} className="rounded-2xl bg-[#F1F6FC] px-3 py-2">
+            <span className="block text-[18px] font-black text-[#173F73] tabular-nums">{n}</span>
+            <span className="block text-[11px] font-bold text-[#5E7491]">{l}</span>
+          </div>
+        ))}
+      </div>
+      <div className="px-5 pb-3 flex items-center gap-2 text-[12px] font-bold text-[#006DBB]">
+        <span className="flex-1">{tl > 0 ? `Bugün tahsilat ${lira(tl)}` : 'Bugün kim ne yaptı, kime ne verildi'}</span>
+        <span className="flex items-center">Raporu aç <ChevronRight className="w-4 h-4" /></span>
+      </div>
     </section>
   );
 };

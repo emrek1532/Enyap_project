@@ -4,7 +4,7 @@
  */
 import { Customer } from '../types';
 import { readXlsxRows } from './xlsxRead';
-import { matchCustomer } from './pdfQuote';
+import { matchCustomer, openPdf } from './pdfQuote';
 import { foldName } from './customerInsights';
 
 export interface MikroRow { code: string; title: string; balance: number }
@@ -14,14 +14,7 @@ const CODE = /^\d{3,10}$/;
 const trNum = (s: string) => Number(String(s).replace(/\./g, '').replace(',', '.'));
 
 export async function readMikroPdf(data: ArrayBuffer): Promise<MikroRow[]> {
-  const pdfjs = await import('pdfjs-dist');
-  if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
-    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  }
-  const doc = await pdfjs.getDocument({
-    data: new Uint8Array(data), cMapUrl: '/pdfjs/cmaps/', cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/', wasmUrl: '/pdfjs/wasm/',
-  }).promise;
+  const doc = await openPdf(data);
   const rows: MikroRow[] = [];
   try {
     for (let p = 1; p <= doc.numPages; p++) {
@@ -33,7 +26,7 @@ export async function readMikroPdf(data: ArrayBuffer): Promise<MikroRow[]> {
       page.cleanup();
     }
   } finally {
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
   return rows;
 }
@@ -81,10 +74,22 @@ export function matchMikro(row: MikroRow, customers: Customer[]): Customer | und
 }
 
 /** Bakiye tarihinden sonra sisteme girilen tahsilatlar düşülerek güncel tahmini bakiye */
-export function estimatedBalance(c: Customer, collections: { customerName: string; date: string; amount: number; currency: string }[]) {
+type Paid = { customerName: string; date: string; amount: number; currency: string };
+/** Tahsilatlar firmaya göre bir kez gruplanır (liste değişmedikçe; her müşteri için baştan taranmaz) */
+const paidIndex = new WeakMap<Paid[], Map<string, Paid[]>>();
+function paidBy(collections: Paid[]) {
+  let m = paidIndex.get(collections);
+  if (!m) {
+    m = new Map();
+    for (const x of collections) { const k = foldName(x.customerName); const l = m.get(k); if (l) l.push(x); else m.set(k, [x]); }
+    paidIndex.set(collections, m);
+  }
+  return m;
+}
+
+export function estimatedBalance(c: Customer, collections: Paid[]) {
   if (c.mikroBalance == null || !c.mikroBalanceDate) return null;
-  const k = foldName(c.name);
-  const after = collections.filter(x => foldName(x.customerName) === k && (x.currency || 'TRY') === 'TRY' && x.date > c.mikroBalanceDate!)
+  const after = (paidBy(collections).get(foldName(c.name)) || []).filter(x => (x.currency || 'TRY') === 'TRY' && x.date > c.mikroBalanceDate!)
     .reduce((s, x) => s + (x.amount || 0), 0);
   return { balance: c.mikroBalance, date: c.mikroBalanceDate, collectedAfter: after, estimate: c.mikroBalance - after };
 }

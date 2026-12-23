@@ -37,8 +37,8 @@ export function installTabTransitions() {
       if (!bar.isConnected) return;
       for (const el of contentBelow(bar)) {
         el.animate(
-          [{ opacity: 0, transform: `translateX(${dir * 12}px)` }, { opacity: 1, transform: 'none' }],
-          { duration: 200, easing: 'cubic-bezier(.32, .72, 0, 1)' },
+          [{ opacity: 0, transform: `translateX(${dir * 18}px)` }, { opacity: 1, transform: 'none' }],
+          { duration: 240, easing: 'cubic-bezier(.16, 1, .3, 1)' },
         );
       }
     });

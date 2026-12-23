@@ -20,9 +20,13 @@ export interface PdfQuote {
   /** İskonto sonrası KDV hariç ara toplam ve KDV (para birimine göre) */
   netTotals?: { USD: number; EUR: number; TRY: number } | null;
   vat?: { USD: number; EUR: number; TRY: number } | null;
+  /** Sayfada yazan satır net tutarları (kalemlerle aynı sırada) */
+  lineTotals?: (number | null)[];
   warnings: string[];
   /** Kalemler yapay zekayla mı okundu */
   viaAi?: boolean;
+  /** Sistemin kendi "Resmi Teklif" çıktısı: taban teklif no ve revize sırası */
+  own?: { no: string; rev: number };
 }
 
 /** "1.234,56" → 1234.56 */
@@ -114,6 +118,7 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
 
   const items: QuoteItem[] = [];
   const seen = new Set<number>();
+  const totalOf = new Map<string, number | null>();
   const isRowStart = (l?: string) => !!l && /^\s*\d+\s*\)/.test(l);
   // Kalem dışı satırlar (başlık, toplam, dipnot): ad satırı sanılmasın
   const isOther = (l?: string) => !l || /(S\.\s*No|Ürün\s*Tanımı|TOPLAM|Toplam|KDV|FİRMA|ONAY|Teklif\s*Veren|GEÇERLİDİR|Sayfa\s+\d|FİYAT TEKLİFİ)/.test(l);
@@ -165,8 +170,10 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
       }
     }
     const net = quantity * unitPriceExact * (1 - discount / 100);
+    const id = `it-pdf-${Date.now()}-${no}`;
+    totalOf.set(id, r.total);
     items.push({
-      id: `it-pdf-${Date.now()}-${no}`,
+      id,
       productName: r.name,
       quantity,
       unit: UNIT[r.unit.toLocaleUpperCase('tr').replace(/\.$/, '')] || 'Adet',
@@ -207,6 +214,7 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
     phone,
     netTotals,
     vat,
+    lineTotals: items.map(it => totalOf.get(it.id) ?? null),
     warnings,
   };
 }
@@ -310,3 +318,76 @@ export function reviewReasons(q: PdfQuote): string[] {
   return out;
 }
 
+
+/**
+ * Sistemin kendi teklif PDF'inde görünen bilgiler "Keywords" alanında da durur: yazılı PDF Mikro'nunki gibi satırlardan
+ * okunur, bu veri görünmeyen kısmı tamamlar (`readPdfLines`); resim PDF'te (v1.54.1-1.55.1) tek kaynaktır.
+ */
+export const OWN_CREATOR = 'Enyap Isı Teklif & Takip';
+const EMBED_PREFIX = 'enyap1:';
+
+export interface OwnPdfData {
+  no: string; rev: number; customer: string; phone?: string; date?: string; term?: string; by?: string;
+  items: Pick<QuoteItem, 'productName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
+}
+
+export function embedQuoteData(d: OwnPdfData): string {
+  let bin = '';
+  for (const b of new TextEncoder().encode(JSON.stringify(d))) bin += String.fromCharCode(b);
+  return EMBED_PREFIX + btoa(bin);
+}
+
+/** PDF bilgisinden (getMetadata().info) sistem çıktısını tanır; eski çıktılarda gömülü veri yoktur, `items` boş döner */
+export function readOwnPdf(info: any, fileName = ''): PdfQuote | null {
+  if (String(info?.Creator || '') !== OWN_CREATOR) return null;
+  const base = (no: string, rev: number): PdfQuote => ({
+    fileName, quoteNumber: /\d/.test(no) ? no : null, customerName: null, city: null, date: null, paymentTerm: null, preparedBy: null,
+    items: [], totals: null, warnings: [], own: { no, rev },
+  });
+  const kw = String(info?.Keywords || '').trim();
+  if (kw.startsWith(EMBED_PREFIX)) {
+    try {
+      const d: OwnPdfData = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(kw.slice(EMBED_PREFIX.length)), c => c.charCodeAt(0))));
+      const items: QuoteItem[] = d.items.map((it, i) => ({
+        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.notes ? { notes: String(it.notes) } : {}),
+        quantity: Number(it.quantity) || 0, unit: it.unit || 'Adet', unitPrice: Number(it.unitPrice) || 0, discount: Number(it.discount) || 0,
+        vatRate: 20, currency: it.currency || 'TRY', totalPrice: 0,
+      }));
+      for (const it of items) it.totalPrice = Math.round(it.quantity * it.unitPrice * (1 - it.discount / 100) * 1.2 * 100) / 100;
+      const t = quoteTotals(items);
+      return {
+        ...base(d.no, d.rev), customerName: d.customer || null, phone: d.phone || null, date: d.date || null,
+        paymentTerm: d.term || null, preparedBy: d.by || null, items, totals: t.gross, netTotals: t.net, vat: t.vat,
+      };
+    } catch { /* bozuk veri: eski çıktı gibi yalnız teklif no */ }
+  }
+  // Eski çıktılar: konu "Fiyat Teklifi 70383-R1", başlık "… 70383R1 23-12-2026" (revize eki konuda olmayabilir)
+  const m = /^Fiyat Teklifi\s+(.+?)(?:\s*[-/ ]\s*R(\d+))?$/i.exec(String(info?.Subject || '').trim());
+  if (!m || !/\d/.test(m[1])) return null;
+  const rev = m[2] || /\d-?R(\d+)\s+\d{2}-\d{2}-\d{4}$/i.exec(String(info?.Title || '').trim())?.[1];
+  return base(m[1], Number(rev || 0));
+}
+
+/**
+ * PDF satırlarından teklif: Mikro ve sistemin yazılı PDF'i aynı kuralla (`parseQuoteLines`) okunur.
+ * Sistem çıktısında gömülü veri, sayfadaki satırı doğruluyorsa yalnız görünmeyen kısmı tamamlar
+ * (alt satıra taşan ad, yuvarlanan küsurat, kesilen firma adı); uyuşmayan satırda sayfadaki geçerlidir.
+ * Kural kalem bulamazsa (resim PDF) gömülü veri, o da yoksa yalnız teklif no döner.
+ */
+export function readPdfLines(lines: string[], own: PdfQuote | null, fileName = ''): PdfQuote {
+  const q = parseQuoteLines(lines, fileName);
+  if (!own) return q;
+  if (!q.items.length) return own;
+  const flat = (s?: string | null) => (s || '').toLocaleUpperCase('tr').replace(/\s+/g, '');
+  const near = (a: number, b: number) => Math.abs(a - b) < 0.011;
+  if (own.items.length === q.items.length) {
+    q.items = q.items.map((it, i) => {
+      const o = own.items[i];
+      const same = near(o.quantity, it.quantity) && (o.currency || 'TRY') === it.currency && near(o.unitPrice, it.unitPrice)
+        && near(lineNet(o), q.lineTotals?.[i] ?? NaN) && flat(`${o.productName}${o.notes || ''}`).startsWith(flat(it.productName));
+      return same ? { ...o, id: it.id } : it;
+    });
+  }
+  if (own.customerName && flat(own.customerName).startsWith(flat(q.customerName))) q.customerName = own.customerName;
+  return { ...q, own: own.own };
+}

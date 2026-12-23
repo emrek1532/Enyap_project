@@ -67,6 +67,70 @@ export async function releasePushOwner(): Promise<void> {
   rememberOwner('', '');
 }
 
+/** Service worker sorar: gelen mesajın konuşması ekranda mı? Ekrandaysa bildirim sessiz kalır.
+ *  Konuşma pencereleri `data-chat` ile işaretli (konu anahtarları; Sohbet kartında "genel:"). */
+export function answerChatOpen(): void {
+  if (!('serviceWorker' in navigator)) return;
+  navigator.serviceWorker.addEventListener('message', e => {
+    if (e.data?.type !== 'chat-open?') return;
+    const thread = String(e.data.thread);
+    e.ports[0]?.postMessage([...document.querySelectorAll<HTMLElement>('[data-chat]')]
+      .some(el => el.getClientRects().length > 0 && el.dataset.chat!.split('|').some(k => k && thread.startsWith(k))));
+  });
+  navigator.serviceWorker.startMessages();
+}
+
+const PENDING = '/open-url';
+/** Dokunulan bildirimin bekleyen adresi (public/sw.js yazar): bir kez okunur, 2 dakikadan eskisi açılmaz */
+async function takePendingOpen(): Promise<string | null> {
+  try {
+    if (!(await caches.has('enyap-share'))) return null;
+    const cache = await caches.open('enyap-share');
+    const hit = await cache.match(PENDING);
+    // İki okuma çakışırsa yalnız kaydı silebilen açar
+    if (!hit || !(await cache.delete(PENDING))) return null;
+    const { url, at } = await hit.json();
+    return typeof url === 'string' && Date.now() - at < 120000 ? url : null;
+  } catch { return null; }
+}
+
+/** Uygulama açıkken dokunulan bildirim: service worker adresi yollar, kayıt sayfa yenilenmeden açılır.
+ *  Mesaj ulaşmadıysa uygulama öne gelince bekleyen adres açılır. `skip`: sayfa zaten bildirim adresiyle açıldı. */
+export function listenNotificationOpen(open: (url: string) => void, skip: boolean): () => void {
+  if (!('serviceWorker' in navigator) || !('caches' in window)) return () => undefined;
+  let last = { url: '', at: 0 };
+  // Aynı dokunuş hem mesajla hem bekleyen kayıttan gelebilir
+  const run = (url: string) => {
+    if (url === last.url && Date.now() - last.at < 5000) return;
+    last = { url, at: Date.now() };
+    open(url);
+  };
+  const onMessage = (e: MessageEvent) => {
+    if (e.data?.type !== 'open-url') return;
+    e.ports[0]?.postMessage(true);
+    takePendingOpen();
+    run(String(e.data.url));
+  };
+  const onVisible = () => {
+    if (document.visibilityState === 'visible') takePendingOpen().then(url => { if (url) run(url); });
+  };
+  navigator.serviceWorker.addEventListener('message', onMessage);
+  document.addEventListener('visibilitychange', onVisible);
+  navigator.serviceWorker.startMessages();
+  takePendingOpen().then(url => { if (url && !skip) run(url); });
+  return () => {
+    navigator.serviceWorker.removeEventListener('message', onMessage);
+    document.removeEventListener('visibilitychange', onVisible);
+  };
+}
+
+/** Okunan konuşmanın bildirimi ekrandan kalkar */
+export async function closeChatNotification(thread: string): Promise<void> {
+  if (!('serviceWorker' in navigator)) return;
+  const reg = await navigator.serviceWorker.getRegistration();
+  (await reg?.getNotifications({ tag: `chat-${thread}` }))?.forEach(n => n.close());
+}
+
 /** Bu cihazda bildirimi kapat */
 export async function disablePush(): Promise<void> {
   if (!pushSupported()) return;

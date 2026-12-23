@@ -34,13 +34,29 @@ export interface QuoteRequest {
   updatedAt: string;
   /** Silinme zamanı (yumuşak silme; listelerde görünmez) */
   deletedAt?: string | null;
+  /** Teklif onayı: yönetici olmayan kişinin hazırladığı teklif onay bekler (bekliyor), revize istenir ya da onaylanır */
+  checkState?: CheckState | null;
+  checkNote?: string | null;
+  checkedBy?: string | null;
+  checkedAt?: string | null;
+  /** İptal nedeni ("neden · not"; iptal ederken zorunlu), iptal eden ve zamanı */
+  cancelReason?: string | null;
+  cancelledBy?: string | null;
+  cancelledAt?: string | null;
 }
 
+
+export type CheckState = 'bekliyor' | 'revize' | 'onaylandi';
+/** Teklifi onay bekleyen ya da revize istenen talep (teklif Teklifler'de görünmez) */
+export const isHeld = (r: Pick<QuoteRequest, 'checkState' | 'status'>) => (r.checkState === 'bekliyor' || r.checkState === 'revize') && r.status !== 'yuklendi' && r.status !== 'iptal';
+
 type Row = Record<string, any>;
-const fromRow = (r: Row): QuoteRequest => ({
+export const fromRow = (r: Row): QuoteRequest => ({
   id: r.id, customerName: r.customer_name, note: r.note ?? undefined, rawText: r.raw_text ?? undefined,
   files: r.files || [], lines: r.lines ?? null, status: r.status, assignedTo: r.assigned_to, createdBy: r.created_by,
   quoteId: r.quote_id, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at ?? null,
+  checkState: r.check_state ?? null, checkNote: r.check_note ?? null, checkedBy: r.checked_by ?? null, checkedAt: r.checked_at ?? null,
+  cancelReason: r.cancel_reason ?? null, cancelledBy: r.cancelled_by ?? null, cancelledAt: r.cancelled_at ?? null,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
@@ -52,6 +68,39 @@ export async function fetchRequests(): Promise<QuoteRequest[]> {
     .or(`status.in.(yeni,hazirlaniyor),created_at.gte.${since}`)
     .order('created_at', { ascending: false }).limit(200));
   return (data || []).map(fromRow);
+}
+
+/** Verilen andan beri değişen talepler (silinenler dahil; `lib/liveList.ts`) */
+export async function fetchRequestsSince(iso: string): Promise<QuoteRequest[]> {
+  const data = must(await supabase.from('quote_requests').select('*').gte('updated_at', iso).order('updated_at').limit(200));
+  return (data || []).map(fromRow);
+}
+
+/** Talebe bağlı tekliflerin kimlikleri (Teklifler'de "Talepten / Direkt" ayrımı için).
+ *  Bellekteki talepler son 60 günle sınırlı; eski teklifler için oturumda bir kez, yalnız quote_id çekilir. */
+let reqQuoteIds: Promise<Set<string>> | null = null;
+export function fetchRequestQuoteIds(): Promise<Set<string>> {
+  if (!reqQuoteIds) {
+    reqQuoteIds = (async () => {
+      const ids = new Set<string>();
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await supabase.from('quote_requests').select('quote_id')
+          .not('quote_id', 'is', null).is('deleted_at', null).range(from, from + 999);
+        if (error) throw error;
+        (data || []).forEach(r => r.quote_id && ids.add(r.quote_id));
+        if (!data || data.length < 1000) break;
+      }
+      return ids;
+    })().catch(e => { reqQuoteIds = null; throw e; });
+  }
+  return reqQuoteIds;
+}
+
+/** Teklife bağlı talep (bellekte yoksa; Teklifler'de "Talep" rozetine dokununca) */
+export async function fetchRequestByQuote(quoteId: string): Promise<QuoteRequest | null> {
+  const data = must(await supabase.from('quote_requests').select('*').eq('quote_id', quoteId).is('deleted_at', null)
+    .order('created_at', { ascending: false }).limit(1));
+  return data?.[0] ? fromRow(data[0]) : null;
 }
 
 export async function fetchRequest(id: string): Promise<QuoteRequest | null> {
@@ -72,7 +121,7 @@ export async function fetchNoteAssignees(): Promise<Assignee[]> {
 }
 
 /** Dosyayı yükler: fotoğraf küçültülür (JPEG), Excel/PDF olduğu gibi */
-async function uploadFile(reqId: string, f: File): Promise<ReqFile> {
+export async function uploadFile(reqId: string, f: File): Promise<ReqFile> {
   let body: Blob = f, type = f.type || 'application/octet-stream', name = f.name || 'dosya';
   if (type.startsWith('image/')) {
     const url = await imageToDataUrl(f, 1600);
@@ -104,6 +153,25 @@ export async function createRequest(input: { customerName: string; note?: string
   return fromRow(data);
 }
 
+/** Talebi düzenler (müşteri, yazı, not, atanan, dosya ekle/çıkar). Dosya listesi değişiyorsa güncel hali okunur
+ *  (o sırada başkasının eklediği dosya kaybolmasın); çıkarılan dosya yalnız listeden kalkar, kovada durur. */
+export async function editRequest(req: QuoteRequest, input: { customerName: string; note: string; rawText: string; assignedTo: string | null; addFiles: File[]; removePaths: string[] }): Promise<QuoteRequest> {
+  const row: Row = {};
+  if (input.customerName.trim() !== req.customerName) row.customer_name = input.customerName.trim();
+  if (input.note.trim() !== (req.note || '')) row.note = input.note.trim() || null;
+  if (input.rawText.trim() !== (req.rawText || '')) row.raw_text = input.rawText.trim() || null;
+  if (input.assignedTo !== (req.assignedTo || null)) row.assigned_to = input.assignedTo;
+  if (input.addFiles.length || input.removePaths.length) {
+    const added: ReqFile[] = [];
+    for (const f of input.addFiles) added.push(await uploadFile(req.id, f));
+    const now = (await fetchRequest(req.id))?.files || req.files;
+    row.files = [...now.filter(f => !input.removePaths.includes(f.path)), ...added];
+  }
+  if (!Object.keys(row).length) return req;
+  const data = must(await supabase.from('quote_requests').update(row).eq('id', req.id).select('*').single());
+  return fromRow(data);
+}
+
 /** Talebe dosya ekler (ör. müşteriye gönderilen Excel teklif); mevcut dosyalar korunur */
 export async function addRequestFile(req: QuoteRequest, f: File): Promise<QuoteRequest> {
   const file = await uploadFile(req.id, f);
@@ -123,13 +191,16 @@ export async function removeRequest(id: string): Promise<QuoteRequest> {
   return fromRow(data);
 }
 
-export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest, 'status' | 'assignedTo' | 'quoteId' | 'lines' | 'note'>>): Promise<QuoteRequest> {
+export async function patchRequest(id: string, patch: Partial<Pick<QuoteRequest, 'status' | 'assignedTo' | 'quoteId' | 'lines' | 'note' | 'checkState' | 'checkNote' | 'cancelReason'>>): Promise<QuoteRequest> {
   const row: Row = {};
   if (patch.status !== undefined) row.status = patch.status;
   if (patch.assignedTo !== undefined) row.assigned_to = patch.assignedTo;
   if (patch.quoteId !== undefined) row.quote_id = patch.quoteId;
   if (patch.lines !== undefined) row.lines = patch.lines ? slimRows(patch.lines) : null;
   if (patch.note !== undefined) row.note = patch.note;
+  if (patch.checkState !== undefined) row.check_state = patch.checkState;
+  if (patch.checkNote !== undefined) row.check_note = patch.checkNote;
+  if (patch.cancelReason !== undefined) row.cancel_reason = patch.cancelReason;
   const data = must(await supabase.from('quote_requests').update(row).eq('id', id).select('*').single());
   return fromRow(data);
 }

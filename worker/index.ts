@@ -8,7 +8,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { getDocumentProxy } from 'unpdf';
-import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, quoteTotals, reviewReasons, titleTr } from '../src/lib/pdfParse';
+import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, quoteTotals, readOwnPdf, readPdfLines, reviewReasons, titleTr } from '../src/lib/pdfParse';
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
@@ -601,7 +601,9 @@ async function handlePushSend(req: Request): Promise<Response> {
       method: 'POST',
       headers: {
         authorization: await vapidAuth(sub.endpoint, vapid),
-        'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400', urgency: 'normal',
+        'content-encoding': 'aes128gcm', 'content-type': 'application/octet-stream', ttl: '86400',
+        // 'normal' ekranı kapalı Android'de (Doze) telefon uyanana dek bekletiliyordu
+        urgency: 'high',
       },
       body,
     });
@@ -716,10 +718,12 @@ async function rpc(env: Env, name: string, args: Record<string, unknown>): Promi
 }
 
 /** PDF'i sunucuda satırlara çevirir (uygulamadaki "PDF'ten doldur" ile aynı yerleşim kuralı) */
-async function pdfTextLines(bytes: Uint8Array): Promise<string[]> {
+async function pdfTextLines(bytes: Uint8Array, name: string): Promise<{ lines: string[]; own: PdfQuote | null }> {
   const doc = await getDocumentProxy(bytes);
   const lines: string[] = [];
+  let own: PdfQuote | null = null;
   try {
+    own = readOwnPdf(await doc.getMetadata().then((m: any) => m.info, () => null), name);
     for (let p = 1; p <= Math.min(doc.numPages, 30); p++) {
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
@@ -732,7 +736,7 @@ async function pdfTextLines(bytes: Uint8Array): Promise<string[]> {
   } finally {
     await (doc as any).destroy?.();
   }
-  return lines;
+  return { lines, own };
 }
 
 /** Gövdeden PDF'i alır: doğrudan dosya, multipart form ya da {pdf: base64} JSON */
@@ -770,13 +774,14 @@ async function handleInboxPdf(req: Request, env: Env): Promise<Response> {
   if (String.fromCharCode(...file.bytes.subarray(0, 5)) !== '%PDF-') return text('❌ Gönderilen dosya PDF değil.', 415);
   const name = /\.pdf$/i.test(file.name) ? file.name : `${file.name.replace(/\.[^.]*$/, '') || 'teklif'}.pdf`;
 
-  let lines: string[];
-  try { lines = await pdfTextLines(file.bytes.slice()); } catch (e) {
+  let lines: string[], own: PdfQuote | null;
+  try { ({ lines, own } = await pdfTextLines(file.bytes.slice(), name)); } catch (e) {
     return text(`❌ PDF açılamadı: ${String((e as Error)?.message || e).slice(0, 120)}`, 422);
   }
-  if (!lines.some(l => l.trim())) return text('❌ PDF\'te yazı yok (taranmış/resim PDF). Teklifi uygulamadan elle girin.', 422);
+  const q: PdfQuote = readPdfLines(lines, own, name);
+  if (own && !q.items.length) return text(`❌ ${own.own!.no}: bu PDF sistemin eski çıktısı, sayfası resim olduğu için kalemleri okunamıyor. Teklifi uygulamadan açın.`, 422);
+  if (!own && !lines.some(l => l.trim())) return text('❌ PDF\'te yazı yok (taranmış/resim PDF). Teklifi uygulamadan elle girin.', 422);
 
-  const q: PdfQuote = parseQuoteLines(lines, name);
   if (!q.items.length && env.AI) {
     try {
       const items = aiRowsToItems(await pdfItemsWithLlama(env, lines.join('\n')));
@@ -1172,6 +1177,14 @@ async function route(req: Request, env: Env, ctx: { waitUntil: (p: Promise<unkno
     if (url.pathname === '/api/ai/agent' && req.method === 'POST') return handleAgent(req, env);
     if (url.pathname === '/api/inbox/quote-pdf' && req.method === 'POST') return handleInboxPdf(req, env);
     if (url.pathname === '/api/push/send' && req.method === 'POST') return handlePushSend(req);
+    // Mesajın bildirimi telefona düştü (sw.js): sohbette çift tik
+    if (url.pathname === '/api/chat/delivered' && req.method === 'POST') {
+      const id = ((await req.json().catch(() => null)) as { id?: unknown } | null)?.id;
+      if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'bad_request' }, 400);
+      const key = env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_KEY;
+      const r = await fetch(`${env.SUPABASE_URL || SUPABASE_URL}/rest/v1/rpc/job_message_delivered`, { method: 'POST', headers: { apikey: key, 'content-type': 'application/json' }, body: JSON.stringify({ p_id: id }) });
+      return json({ ok: r.ok }, r.ok ? 200 : 502);
+    }
     if (url.pathname === '/api/rates') return handleRates();
     if (url.pathname === '/share-target') return handleShare(req, url);
     if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);

@@ -1,9 +1,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Activity, Bell, BellOff, Check, ChevronDown, Clock, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, Pencil, RefreshCw, ShieldCheck, ShieldOff, Smartphone, Trash2, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react';
+import { Activity, Bell, BellOff, Check, ChevronDown, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, Pencil, RefreshCw, ShieldCheck, ShieldOff, Smartphone, Trash2, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react';
 import { ActivityLog, Quote } from '../types';
 import { FLAGS, Level, MODULES, PRESETS, Profile, createUser, levelOf, listProfiles, removeUser, renameUser, setUserPassword, updateProfile } from '../lib/access';
 import { ChipRow, ctrl, listCard, StatusPill, UnderlineTabs } from './ListUI';
-import { AuditRow, ENTITY, FIELD, NotifRow, OP, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
+import { AuditRow, ENTITY, FIELD, NotifRow, OP, isLegacyField, fetchAudit, fetchNotifications, fetchTodayCounts, fetchVisits, showVal } from '../lib/adminLog';
 import { trMoney } from '../lib/num';
 import { UserDevice, countPendingDevices, fetchDevices, renameDevice, sameName, setDeviceStatus } from '../lib/devices';
 
@@ -106,7 +106,7 @@ const PermEditor: React.FC<{ value: Perms; onChange: (p: Perms) => void; disable
 
 /** Kişi ekleme penceresi */
 const AddUserModal: React.FC<{ onClose: () => void; onDone: () => void }> = ({ onClose, onDone }) => {
-  const [f, setF] = useState({ fullName: '', email: '', password: newPassword(), role: 'isparta' as 'isparta' | 'istanbul', isAdmin: false });
+  const [f, setF] = useState({ fullName: '', email: '', password: newPassword(), isAdmin: false });
   const [perms, setPerms] = useState<Perms>({ ...PRESETS[1].perms });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -161,13 +161,6 @@ const AddUserModal: React.FC<{ onClose: () => void; onDone: () => void }> = ({ o
                   <input required minLength={6} value={f.password} onChange={e => setF({ ...f, password: e.target.value })} className={`${inputCls} font-mono`} autoComplete="new-password" />
                   <button type="button" onClick={() => setF({ ...f, password: newPassword() })} className="px-3 rounded-xl border border-slate-200 text-xs font-bold text-slate-600 shrink-0">Üret</button>
                 </div>
-              </div>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">Ekip</label>
-                <select value={f.role} onChange={e => setF({ ...f, role: e.target.value as 'isparta' | 'istanbul' })} className={inputCls}>
-                  <option value="isparta">Isparta</option>
-                  <option value="istanbul">İstanbul</option>
-                </select>
               </div>
               <label className="flex items-center gap-2 text-sm font-semibold text-slate-700 self-end h-10">
                 <input type="checkbox" checked={f.isAdmin} onChange={e => setF({ ...f, isAdmin: e.target.checked })} className="w-4 h-4 accent-brand-600" />
@@ -260,7 +253,7 @@ const dayLabel = (iso: string) => {
 };
 const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 const changeSummary = (a: AuditRow, names: Map<string, string>) => {
-  const c = a.changes || {};
+  const c = Object.fromEntries(Object.entries(a.changes || {}).filter(([k, [o, n]]) => !isLegacyField(k, o, n)));
   if (a.op === 'degistir' && c.status) return `Durum: ${showVal('status', c.status[0], names)} → ${showVal('status', c.status[1], names)}`;
   const ks = Object.keys(c).filter(k => a.op !== 'ekle' || ['items', 'total_amount', 'amount', 'status', 'assigned_to'].includes(k));
   if (a.op === 'ekle') return ks.map(k => `${FIELD[k] || k}: ${showVal(k, c[k][1], names)}`).join(' · ');
@@ -288,7 +281,7 @@ const AuditItem: React.FC<{ a: AuditRow; names: Map<string, string>; showActor: 
   const [open, setOpen] = useState(false);
   const [hist, setHist] = useState<AuditRow[] | null>(null);
   const who = (a.actor && names.get(a.actor)) || a.actorName || 'Bilinmiyor';
-  const ch = Object.entries(a.changes || {});
+  const ch = Object.entries(a.changes || {}).filter(([k, [o, n]]) => !isLegacyField(k, o, n));
   const sum = changeSummary(a, names);
   return (
     <div className={open ? 'bg-slate-50/70' : ''}>
@@ -481,14 +474,15 @@ const QuoteList: React.FC<{ quotes: Quote[]; onOpenQuote?: (id: string) => void 
   return (
     <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100">
       {quotes.slice(0, n).map(q => (
-        <button key={q.id} type="button" onClick={() => onOpenQuote?.(q.id)} className="w-full text-left px-3 py-2 flex items-center gap-3 hover:bg-brand-50/40">
-          <span className="text-xs text-slate-500 tabular-nums w-20 shrink-0">{new Date(q.createdAt).toLocaleDateString('tr-TR')}</span>
+        <button key={q.id} type="button" onClick={() => onOpenQuote?.(q.id)} className="w-full text-left px-3 py-2.5 flex items-start gap-3 hover:bg-brand-50/40">
           <span className="min-w-0 flex-1">
             <span className="block text-sm font-bold text-slate-900 break-words">{q.customerName}</span>
-            <span className="block text-xs text-slate-500">No {q.quoteNumber || '—'}</span>
+            <span className="block text-xs text-slate-500 tabular-nums">{new Date(q.createdAt).toLocaleDateString('tr-TR')} · No {q.quoteNumber || '—'}</span>
           </span>
-          <span className="text-sm font-bold text-slate-800 tabular-nums shrink-0">{trMoney(q.totalAmount || 0)} {q.currency}</span>
-          <StatusPill status={q.status} />
+          <span className="shrink-0 flex flex-col items-end gap-1">
+            <span className="text-sm font-bold text-slate-800 tabular-nums whitespace-nowrap">{trMoney(q.totalAmount || 0)} {q.currency}</span>
+            <StatusPill status={q.status} />
+          </span>
         </button>
       ))}
       {quotes.length > n && <MoreBtn busy={false} onClick={() => setN(n + 30)} />}

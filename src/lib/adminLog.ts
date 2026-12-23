@@ -60,7 +60,7 @@ export const FIELD: Record<string, string> = {
   quote_number: 'Teklif no', customer_name: 'Firma', customer_contact: 'Yetkili', customer_phone: 'Telefon', city: 'Şehir',
   status: 'Durum', items: 'Kalemler', total_amount: 'Tutar', currency: 'Para birimi', valid_until: 'Geçerlilik', notes: 'Not',
   prepared_by: 'Hazırlayan', amount_usd: 'USD tutar', amount_eur: 'EUR tutar', amount_try: 'TL tutar', payment_term: 'Ödeme',
-  lost_reason: 'Neden bekliyor', owner_id: 'Sahibi', shared_with: 'Paylaşılan', follow_up_at: 'Arama günü', review_pending: 'Kontrol bekliyor',
+  lost_reason: 'Neden (bekleme / iptal)', owner_id: 'Sahibi', shared_with: 'Paylaşılan', follow_up_at: 'Arama günü', review_pending: 'Kontrol bekliyor',
   approved_at: 'Onay zamanı', approved_by: 'Onaylayan', processed_at: 'Siparişe alınma', processed_by: 'Siparişe alan',
   created_by: 'Ekleyen', assigned_to: 'Atanan', project_location: 'Proje yeri', request_channel: 'Kanal', tags: 'Etiket',
   name: 'Ad', contact_person: 'Yetkili', phone: 'Telefon', email: 'E-posta', status_note: 'Durum notu', mikro_code: 'Mikro kodu',
@@ -77,6 +77,12 @@ export const FIELD: Record<string, string> = {
   signed_by: 'İmzalayan', signed_at: 'İmza zamanı', collection_ids: 'Tahsilatlar', issued_by: 'Veren', issued_at: 'Veriliş',
   cancelled_at: 'İptal', cancelled_by: 'İptal eden', raw_text: 'Talep metni', urgency: 'Aciliyet', is_encrypted: 'Şifreli',
 };
+
+/** Anlamı kalmamış eski alanlar (Isparta/İstanbul ekip damgası, kaldırılan aciliyet/şifreli): Hareketler'de gösterilmez */
+const TEAM = new Set(['isparta', 'istanbul', 'all']);
+export const isLegacyField = (k: string, o: unknown, n: unknown) =>
+  k === 'revised_at' || k === 'revised_by' || k === 'urgency' || k === 'is_encrypted' ||
+  (['created_by', 'assigned_to', 'author', 'assigned_user'].includes(k) && [o, n].every(v => v == null || v === '' || TEAM.has(String(v))));
 
 const STATUS: Record<string, string> = {
   gonderildi: 'Beklemede', onaylandi: 'Onaylandı', iptal: 'İptal', hazirlaniyor: 'Hazırlanıyor', yeni_talep: 'Yeni talep', revizyon: 'Revizyon',

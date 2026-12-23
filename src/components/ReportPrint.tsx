@@ -1,6 +1,6 @@
 import { trMoney } from '../lib/num';
 import { fitText } from '../lib/fitText';
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Download, Send, X } from 'lucide-react';
 
@@ -68,6 +68,10 @@ export interface PrintDoc {
   charts?: PrintChart[];
   sections: PrintSection[];
   fileName: string;
+  /** Sığmayan bir blok yüzünden sayfa altı boş kalacaksa sonraki bloklardan tamamı sığanlar öne alınır (sıra değişebilir) */
+  fillGaps?: boolean;
+  /** Önerilerden sonra, grafiklerden önce basılan önemli tablolar (ör. geçen yılla karşılaştırma) */
+  leadSections?: PrintSection[];
   /** Alttaki "Enyap Isı Teklif & Takip" yazısını gizle (sayfa numarası kalır) */
   hideFooter?: boolean;
 }
@@ -104,13 +108,13 @@ const CSS = `
 .rp-run b{font-size:12px;font-weight:800;color:#173F73}
 .rp-run span{font-size:10px;color:#5E7491;margin-left:8px;font-weight:400}
 .rp-kpis{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
-.rp-kpi{position:relative;border:1.5px solid var(--b);border-radius:12px;padding:10px 11px 9px 15px;background:linear-gradient(135deg,var(--bg) 0%,#fff 80%);overflow:hidden;min-height:80px;display:flex;gap:6px;align-items:flex-end}
+.rp-kpi{position:relative;border:1px solid var(--b);border-radius:12px;padding:10px 11px 9px 15px;background:var(--bg);overflow:hidden;min-height:74px;display:flex;gap:6px;align-items:flex-end}
 .rp-kpi .tx{flex:1;min-width:0}
 .rp-kpi .sp{flex-shrink:0;width:70px;height:26px;margin-bottom:1px}
 .rp-kpi .sp img{display:block;width:70px;height:26px}
-.rp-kpi:before{content:'';position:absolute;left:0;top:0;bottom:0;width:5px;background:var(--c)}
+.rp-kpi:before{content:'';position:absolute;left:0;top:0;bottom:0;width:4px;background:var(--c);opacity:.8}
 .rp-kpi .k{display:flex;align-items:center;gap:6px;font-size:9px;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--c)}
-.rp-kpi .k i{width:8px;height:8px;border-radius:50%;background:var(--c);display:inline-block}
+.rp-kpi .k i{width:7px;height:7px;border-radius:50%;background:var(--c);display:inline-block}
 .rp-kpi .v{display:block;font-size:17px;font-weight:800;margin-top:4px;color:#0B2343;white-space:nowrap;font-variant-numeric:tabular-nums}
 .rp-kpi .s{display:block;font-size:9.5px;color:#5E7491;margin-top:2px}
 .rp-hl{border:1px solid #CDE6E0;background:#F3FBF9;border-radius:12px;padding:10px 12px 8px}
@@ -209,7 +213,7 @@ function sparkSvg(values: number[], color: string): string {
 
 /** Aylık sütun grafiği (ızgara, eksen, isteğe bağlı yüzde çizgisi) */
 function columnsSvg(c: Extract<PrintChart, { type: 'columns' }>, W: number): string {
-  const H = (c.wide ? 190 : 200) + (c.rates ? 16 : 0), top = 8, bottom = 22 + (c.rates ? 16 : 0), left = 40, right = 6;
+  const H = (c.wide ? 165 : 180) + (c.rates ? 16 : 0), top = 8, bottom = 22 + (c.rates ? 16 : 0), left = 40, right = 6;
   const n = Math.max(1, c.months.length), gw = (W - left - right) / n, k = c.series.length;
   const ticks = niceTicks(Math.max(0, ...c.series.flatMap(s => s.values)));
   const yMax = ticks[ticks.length - 1] || 1;
@@ -302,7 +306,7 @@ function kpiHtml(k: PrintKpi, i: number): string {
   const sp = o.spark ? sparkSvg(o.spark, t.c) : '';
   // Küçük çizgi resim olarak eklenir (html2canvas konumlanmış SVG'yi atlayabiliyor)
   const spImg = sp ? `<div class="sp"><img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(sp.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '))}" alt=""/></div>` : '';
-  return `<div class="rp-kpi" style="--c:${t.c};--bg:${t.bg};--b:${t.c}55"><div class="tx"><span class="k"><i></i>${esc(o.label)}</span><span class="v">${esc(o.value)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</div>${spImg}</div>`;
+  return `<div class="rp-kpi" style="--c:${t.c};--bg:${t.c}0F;--b:${t.c}38"><div class="tx"><span class="k"><i></i>${esc(o.label)}</span><span class="v">${esc(o.value)}</span>${o.sub ? `<span class="s">${esc(o.sub)}</span>` : ''}</div>${spImg}</div>`;
 }
 
 type Block = { html: string; table?: { sec: PrintSection }; breakBefore?: boolean };
@@ -357,16 +361,19 @@ function reportBlocks(doc: PrintDoc): Block[] {
   const charts = doc.charts || [];
   const isFull = (c: PrintChart) => (c.type === 'columns' && !!c.wide) || (c.type === 'bars' && !c.half);
   let pair: PrintChart[] = [];
-  const flushPair = () => { if (pair.length) out.push({ html: `<div class="rp-grid">${pair.map(c => chartHtml(c, false)).join('')}</div>` }); pair = []; };
+  // Eşi kalmayan yarım grafik tam genişlikte çizilir (yanı boş kalmasın)
+  const flushPair = () => { if (pair.length) out.push({ html: `<div class="rp-grid">${pair.map(c => chartHtml(c, pair.length === 1)).join('')}</div>` }); pair = []; };
+  const tableBlock = (sec: PrintSection): Block => (sec.rows.length
+    ? { html: '', table: { sec }, breakBefore: sec.breakBefore }
+    : { html: `<div class="rp-sh"><h2>${esc(sec.heading)}</h2></div><div class="rp-empty">Bu dönemde kayıt yok.</div>`, breakBefore: sec.breakBefore });
+  (doc.leadSections || []).forEach(sec => out.push(tableBlock(sec)));
   charts.forEach(c => {
     if (isFull(c)) { flushPair(); out.push({ html: `<div class="rp-grid">${chartHtml(c, true)}</div>` }); }
     else { pair.push(c); if (pair.length === 2) flushPair(); }
   });
   flushPair();
   if (doc.costTips?.length) out.push({ html: `<div class="rp-sg"><h3><i></i>Harcama · Tasarruf Önerileri</h3><ol>${doc.costTips.map((g, i) => `<li><span class="n">${i + 1}</span><span><b>${esc(g.title)}:</b> ${esc(g.text)}</span></li>`).join('')}</ol></div>` });
-  doc.sections.forEach(sec => out.push(sec.rows.length
-    ? { html: '', table: { sec }, breakBefore: sec.breakBefore }
-    : { html: `<div class="rp-sh"><h2>${esc(sec.heading)}</h2></div><div class="rp-empty">Bu dönemde kayıt yok.</div>`, breakBefore: sec.breakBefore }));
+  doc.sections.forEach(sec => out.push(tableBlock(sec)));
   return out;
 }
 
@@ -390,11 +397,34 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
   const newPage = () => { pages.push([run]); used = runH; };
   const put = (html: string, h: number) => { page().push(`<div class="rp-blk">${html}</div>`); used += h; };
 
-  for (const b of reportBlocks(doc)) {
+  const blocks = reportBlocks(doc);
+  const done = blocks.map(() => false);
+  const fullH = new Map<number, number>();
+  const heightOf = (j: number) => {
+    if (!fullH.has(j)) { const b = blocks[j]; fullH.set(j, measure(b.table ? tableHtml(b.table.sec, b.table.sec.rows, { title: true, foot: true, offset: 0 }) : b.html)); }
+    return fullH.get(j)!;
+  };
+  // Sığmayan blok yüzünden sayfanın altı boş kalmasın: sonraki bloklardan tamamı sığanlar öne alınır
+  const fillGap = (from: number) => {
+    if (!doc.fillGaps) return;
+    for (let j = from; j < blocks.length && room - used > 90; j++) {
+      const b = blocks[j];
+      if (done[j] || b.breakBefore || b.table) continue;
+      const h = heightOf(j);
+      if (used + h > room) continue;
+      put(b.table ? tableHtml(b.table.sec, b.table.sec.rows, { title: true, foot: true, offset: 0 }) : b.html, h);
+      done[j] = true;
+    }
+  };
+
+  for (let bi = 0; bi < blocks.length; bi++) {
+    if (done[bi]) continue;
+    const b = blocks[bi];
+    done[bi] = true;
     if (b.breakBefore && used > runH + 1) newPage();
     if (!b.table) {
-      const h = measure(b.html);
-      if (used + h > room && page().length > 1) newPage();
+      const h = heightOf(bi);
+      if (used + h > room && page().length > 1) { fillGap(bi + 1); newPage(); }
       put(b.html, h);
       continue;
     }
@@ -412,7 +442,8 @@ function layoutPages(doc: PrintDoc, host: HTMLElement): string[] {
     const base = total - rowH.reduce((a, x) => a + x, 0) - footH; // başlık + thead + boşluk
     const thH = measure(tableHtml(sec, [], { title: false, foot: false, offset: 0 }));
     // Tablo tek sayfaya sığıyorsa bölünmez: bu sayfada yer yoksa tamamı yeni sayfaya geçer
-    if (used + total > room && runH + total <= room && page().length > 1) newPage();
+    // (boşluk doldurulan raporda sayfanın üçte birinden fazlası boş kalacaksa tablo bölünür)
+    if (used + total > room && runH + total <= room && page().length > 1 && !(doc.fillGaps && room - used > room / 3)) { fillGap(bi + 1); newPage(); }
     let i = 0, first = true;
     while (i < sec.rows.length) {
       const fixed = first ? base : thH;
