@@ -137,7 +137,7 @@ const fileFirm = (name: string) => {
 
 const fileNameFor = (q: Quote) => {
   const firm = fileFirm(q.customerName).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
-  const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '');
+  const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '').replace(/(\d)R(\d+)$/i, '$1-R$2'); // revize eki tireli: 70368-R1
   const d = new Date(q.createdAt);
   const date = `${String(d.getDate()).padStart(2, '0')}-${String(d.getMonth() + 1).padStart(2, '0')}-${d.getFullYear()}`;
   return [firm, no, date].filter(Boolean).join(' ');
