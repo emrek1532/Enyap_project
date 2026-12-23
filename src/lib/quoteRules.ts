@@ -25,8 +25,8 @@ export const quoteAgeInDays = (q: Quote, now = Date.now()) =>
   Math.floor((now - new Date(q.createdAt).getTime()) / DAY);
 
 /** Takip günü bugün ya da geçmiş (bekleyen tekliflerde) */
-export const followDue = (q: Quote, today = localDay()) =>
-  isPendingQuote(q) && !!q.followUpAt && q.followUpAt <= today;
+export const followDue = (q: Quote, today?: string) =>
+  !!q.followUpAt && isPendingQuote(q) && q.followUpAt <= (today ?? localDay());
 
 /** Bugünden n gün sonrası (YYYY-MM-DD) */
 export const plusDays = (n: number, from = new Date()) => { const d = new Date(from); d.setDate(d.getDate() + n); return localDay(d); };

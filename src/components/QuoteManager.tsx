@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
 import { Share2, Pencil, Eye, MoreHorizontal, Check, FileText, Filter, CalendarDays, Phone, BellRing, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
-import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton } from './ListUI';
+import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, IconBtn, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
 import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -42,7 +42,13 @@ type SrcKey = 'all' | 'talep' | 'direkt';
 const readJson = <T,>(k: string, d: T): T => { try { const v = JSON.parse(localStorage.getItem(k) || 'null'); return v ?? d; } catch { return d; } };
 const writeJson = (k: string, v: unknown) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* */ } };
 /** Ödeme şekli anahtarı ve etiketi (boşsa 'none' = belirtilmemiş) */
-const payKey = (t?: string) => (t || '').trim().toLocaleUpperCase('tr') || 'none';
+const payKeys = new Map<string, string>();
+const payKey = (t?: string) => {
+  const s = t || '';
+  let k = payKeys.get(s);
+  if (k === undefined) { k = s.trim().toLocaleUpperCase('tr') || 'none'; payKeys.set(s, k); }
+  return k;
+};
 const payLabel = (k: string) => (k === 'none' ? 'Belirtilmemiş' : k.toLocaleLowerCase('tr').replace(/(^|\s)\S/g, m => m.toLocaleUpperCase('tr')));
 /** Onay günü (yalnız onaylı teklifte; eski kayıtlarda onay zamanı yoksa boş) */
 const approvedDay = (q: Quote) => (q.status === 'onaylandi' && q.approvedAt ? new Date(q.approvedAt).toLocaleDateString('tr-TR') : '');
@@ -224,6 +230,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 ? isExpiring(quote, today)
                 : quote.status === statusFilter);
         const matchesCity = cityFilter === 'all' || quote.city === cityFilter;
+        // Gün çevirme yavaş: yalnız tarih süzgeci varken
+        if (!dateFrom && !dateTo) return matchesSearch && matchesStatus && matchesCity;
         const day = byApproved ? dayOf(quote.approvedAt || quote.updatedAt) : dayOf(quote.createdAt);
         const matchesDate = (!dateFrom || day >= dateFrom) && (!dateTo || day <= dateTo);
 
@@ -232,6 +240,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, byApproved, today]);
   const filteredQuotes = useMemo(() => {
+    const added = new Map<Quote, number>();
+    const addedOf = (q: Quote) => { let n = added.get(q); if (n === undefined) { n = addedKey(q); added.set(q, n); } return n; };
     return baseQuotes
       .filter(quote => !payFilter.length || payFilter.includes(payKey(quote.paymentTerm)))
       .filter(quote => srcFilter === 'all' || (srcFilter === 'talep') === fromRequest(quote))
@@ -241,7 +251,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           case 'number': r = compareText(a.quoteNumber, b.quoteNumber); break;
           case 'customer': r = compareText(a.customerName, b.customerName) || compareText(a.city, b.city); break;
           case 'amount': r = (netTry.get(a.id) || 0) - (netTry.get(b.id) || 0); break;
-          case 'added': r = addedKey(a) - addedKey(b); break;
+          case 'added': r = addedOf(a) - addedOf(b); break;
           case 'status': r = (STATUS_RANK[a.status] ?? 9) - (STATUS_RANK[b.status] ?? 9); break;
           default: r = (a.createdAt || '').localeCompare(b.createdAt || '');
         }
@@ -298,6 +308,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   };
 
   const pageRows = filteredQuotes.slice(page * LIST_PAGE, (page + 1) * LIST_PAGE);
+  const shownRows = useFirstRows(pageRows);
   const allOnPage = pageRows.length > 0 && pageRows.every(q => selected.has(q.id));
   const toggleSel = (id: string) => setSelected(s => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const toggleAll = () => setSelected(s => { const n = new Set(s); pageRows.forEach(q => (allOnPage ? n.delete(q.id) : n.add(q.id))); return n; });
@@ -542,7 +553,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         {/* Telefon: kartlar (sola kaydırınca hızlı işlem) */}
         <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-slate-100">
           {pageRows.length === 0 && <p className="py-8 text-center text-sm text-slate-500">Arama kriterine uygun teklif bulunamadı.</p>}
-          {pageRows.map(quote => (
+          {shownRows.map(quote => (
             <SwipeRow key={quote.id} actions={swipeActions(quote)}>
             <div className="p-3 space-y-2">
               {/* Sol: no, ad (tek satır, sığmazsa "…"), şehir·tarih; sağ: tutar */}
@@ -597,7 +608,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               {pageRows.length === 0 && (
                 <tr><td colSpan={7} className="py-8 text-center text-slate-500">Arama kriterine uygun teklif bulunamadı.</td></tr>
               )}
-              {pageRows.map(quote => (
+              {shownRows.map(quote => (
                 <tr key={quote.id} className={`transition-colors duration-150 hover:bg-[#EAF5FC]/70 ${selected.has(quote.id) ? 'bg-[#EAF5FC]' : 'bg-white'}`}>
                   <td className="hidden xl:table-cell py-3 pl-5 pr-1"><input type="checkbox" checked={selected.has(quote.id)} onChange={() => toggleSel(quote.id)} aria-label="Seç" className="w-4 h-4 rounded border-slate-300 accent-brand-500" /></td>
                   <td className="py-3 px-3 max-xl:pl-4 align-middle">

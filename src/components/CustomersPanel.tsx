@@ -1,7 +1,7 @@
 import { trMoney } from '../lib/num';
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { Plus, X, FileUp, ChevronRight, Wallet, ArrowDownLeft, ArrowUpRight, Scale } from 'lucide-react';
-import { SearchBox, UnderlineTabs, Pager, FilterBar, WideOnly, NarrowOnly, NewButton } from './ListUI';
+import { SearchBox, UnderlineTabs, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { MikroUpload } from './MikroUpload';
 import { estimatedBalance } from '../lib/mikroBalance';
 import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
@@ -44,7 +44,7 @@ const DEFAULT_SORT: SortState<CustomerSortKey> = { key: 'total', dir: 'desc' };
 
 const trCompare = (a: string, b: string) => compareText(a, b);
 // Arama için Türkçe karakterleri sadeleştir: "isparta", "ISPARTA" ve "Isparta" aynı sonucu versin
-const fold = (s: string) =>
+const foldRaw = (s: string) =>
   s
     .toLocaleLowerCase('tr')
     .replace(/ı/g, 'i')
@@ -53,6 +53,13 @@ const fold = (s: string) =>
     .replace(/ü/g, 'u')
     .replace(/ö/g, 'o')
     .replace(/ç/g, 'c');
+// Aynı firma adları tekrar tekrar geliyor: bir kez çevrilir
+const folds = new Map<string, string>();
+const fold = (s: string) => {
+  let v = folds.get(s);
+  if (v === undefined) { if (folds.size > 5000) folds.clear(); v = foldRaw(s); folds.set(s, v); }
+  return v;
+};
 const normalize = (s: string) => s.toLocaleLowerCase('tr');
 
 const isApproved = (q: Quote) => q.status === 'onaylandi';
@@ -246,6 +253,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
 
 
   const pageRows = filtered.slice(page * PAGE, (page + 1) * PAGE);
+  const shownRows = useFirstRows(pageRows);
   const sel = (on: boolean) => `${cctrl} ${on ? 'border-[#006DBB] bg-[#EAF5FC] text-[#006DBB]' : ''}`;
 
   return (
@@ -333,7 +341,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
         ) : (<>
           {/* Telefon / dik tablet: kompakt kartlar (firma, onaylı toplam, teklif sayısı, son ziyaret öncelikli) */}
           <NarrowOnly from="lg"><div className="lg:hidden divide-y divide-[#E2EAF3]">
-            {pageRows.map(({ c, st }) => {
+            {shownRows.map(({ c, st }) => {
               return (
               <div key={c.id} className="p-3">
                 <button onClick={() => setViewing(c)} className="w-full text-left flex items-start justify-between gap-3">
@@ -371,7 +379,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#E2EAF3]">
-                {pageRows.map(({ c, st }) => {
+                {shownRows.map(({ c, st }) => {
                   const b = balanceOf(c);
                   return (
                   <tr key={c.id} onClick={() => setViewing(c)} className="cursor-pointer bg-white hover:bg-[#EAF5FC]/60 transition-colors">

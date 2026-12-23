@@ -4,10 +4,17 @@ import { isPendingQuote } from './quoteRules';
 import { Rates, quoteTry } from './rates';
 
 /** Firma adı eşleştirme: büyük/küçük harf ve Türkçe karakter farkı gözetmez */
-export const foldName = (s: string) =>
+const foldRaw = (s: string) =>
   s.trim().toLocaleLowerCase('tr')
     .replace(/ı/g, 'i').replace(/ş/g, 's').replace(/ğ/g, 'g')
     .replace(/ü/g, 'u').replace(/ö/g, 'o').replace(/ç/g, 'c');
+// Aynı adlar her çizimde binlerce kez geliyor: bir kez çevrilir
+const folded = new Map<string, string>();
+export const foldName = (s: string) => {
+  let v = folded.get(s);
+  if (v === undefined) { if (folded.size > 5000) folded.clear(); v = foldRaw(s); folded.set(s, v); }
+  return v;
+};
 
 export const CUSTOMER_STATUS: Record<CustomerStatus, { label: string; cls: string }> = {
   aktif: { label: 'Aktif', cls: 'bg-emerald-50 text-emerald-700 border-emerald-200' },

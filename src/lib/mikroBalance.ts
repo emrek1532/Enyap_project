@@ -74,10 +74,22 @@ export function matchMikro(row: MikroRow, customers: Customer[]): Customer | und
 }
 
 /** Bakiye tarihinden sonra sisteme girilen tahsilatlar düşülerek güncel tahmini bakiye */
-export function estimatedBalance(c: Customer, collections: { customerName: string; date: string; amount: number; currency: string }[]) {
+type Paid = { customerName: string; date: string; amount: number; currency: string };
+/** Tahsilatlar firmaya göre bir kez gruplanır (liste değişmedikçe; her müşteri için baştan taranmaz) */
+const paidIndex = new WeakMap<Paid[], Map<string, Paid[]>>();
+function paidBy(collections: Paid[]) {
+  let m = paidIndex.get(collections);
+  if (!m) {
+    m = new Map();
+    for (const x of collections) { const k = foldName(x.customerName); const l = m.get(k); if (l) l.push(x); else m.set(k, [x]); }
+    paidIndex.set(collections, m);
+  }
+  return m;
+}
+
+export function estimatedBalance(c: Customer, collections: Paid[]) {
   if (c.mikroBalance == null || !c.mikroBalanceDate) return null;
-  const k = foldName(c.name);
-  const after = collections.filter(x => foldName(x.customerName) === k && (x.currency || 'TRY') === 'TRY' && x.date > c.mikroBalanceDate!)
+  const after = (paidBy(collections).get(foldName(c.name)) || []).filter(x => (x.currency || 'TRY') === 'TRY' && x.date > c.mikroBalanceDate!)
     .reduce((s, x) => s + (x.amount || 0), 0);
   return { balance: c.mikroBalance, date: c.mikroBalanceDate, collectedAfter: after, estimate: c.mikroBalance - after };
 }

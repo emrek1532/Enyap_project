@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { startTransition, useEffect, useState } from 'react';
 import { ChevronLeft, ChevronRight, CheckCircle2, Clock, XCircle, PauseCircle, Plus } from 'lucide-react';
 
 /** Liste sayfalarının ortak görünümü (Teklifler, Müşteriler, Malzemeler, Tahsilat) */
@@ -18,6 +18,18 @@ export const useWide = (from: Bp = 'xl') => {
   }, [q]);
   return wide;
 };
+/**
+ * Sayfa ilk açılırken yalnız ekrana sığan satırlar çizilir (geçiş takılmasın), kalanlar geçiş bitince eklenir.
+ * Sonraki sayfa / süzgeç değişikliklerinde hep tamamı çizilir.
+ */
+export function useFirstRows<T>(rows: T[]): T[] {
+  const [all, setAll] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => startTransition(() => setAll(true)), 320);
+    return () => clearTimeout(t);
+  }, []);
+  return all ? rows : rows.slice(0, Math.max(8, Math.ceil(window.innerHeight / (window.innerWidth >= 1024 ? 60 : 75))));
+}
 /** Yalnız geniş ekranda (tablo) / yalnız dar ekranda (kartlar) çizilir */
 export const WideOnly: React.FC<{ children: React.ReactNode; from?: Bp }> = ({ children, from }) => (useWide(from) ? <>{children}</> : null);
 export const NarrowOnly: React.FC<{ children: React.ReactNode; from?: Bp }> = ({ children, from }) => (useWide(from) ? null : <>{children}</>);
