@@ -998,15 +998,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setQuoteReviewed(q.id).catch(err => console.warn('Kontrol işareti kaldırılamadı', err));
   };
 
-  // Teklifin tek alanını değiştir (takip tarihi, geçerlilik süresi); etkinlik akışına yazılmaz
-  const handlePatchQuote = (id: string, patch: Partial<Pick<Quote, 'followUpAt' | 'validUntil'>>) => {
-    const target = data.quotes.find(q => q.id === id);
-    if (!target) return;
-    const updated: Quote = { ...target, ...patch, updatedAt: new Date().toISOString() };
-    mutate(d => ({ ...d, quotes: d.quotes.map(q => (q.id === id ? updated : q)) }));
-    persist([{ kind: 'upsert', entity: 'quotes', record: updated }]);
-  };
-
   // Delete Quote
   const handleDeleteQuote = (id: string) => {
     mutate(d => ({ ...d, quotes: d.quotes.filter(q => q.id !== id) }));
@@ -1288,7 +1279,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               meId={profile.id}
               onOpenPurchase={id => setOpenPurchaseId(id)}
               onSetStatus={can(profile, 'quotes', 'edit') ? handleUpdateQuoteStatus : undefined}
-              onPatchQuote={can(profile, 'quotes', 'edit') ? handlePatchQuote : undefined}
               syncStatus={syncStatus}
               onSync={() => performSync(true)}
               onSignOut={handleSignOut}
@@ -1389,7 +1379,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
             onUpdateQuoteStatus={handleUpdateQuoteStatus}
-            onPatchQuote={handlePatchQuote}
             onDeleteQuote={canRemove ? handleDeleteQuote : noRemove}
             onPrintQuote={printQuote}
             olderVersions={olderVersions}

@@ -1,10 +1,9 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Check, Filter, CalendarDays, Phone, BellRing, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
+import { Check, Filter, CalendarDays, Phone, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
 import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
-import { followDue, isPendingQuote, isExpiring, daysToExpiry, expiryLabel, followLabel, plusDays, isReviseAsked } from '../lib/quoteRules';
-import { localDay } from '../lib/dates';
+import { isPendingQuote, isReviseAsked } from '../lib/quoteRules';
 import { SwipeRow } from './SwipeRow';
 import { quoteNo, isPassive, viewStatus } from '../lib/quoteRules';
 import { SortHeader, SortState, nextSort, compareText, SortDir, MobileSortSelect } from './SortHeader';
@@ -69,8 +68,6 @@ interface QuoteManagerProps {
   /** Yeni teklif düğmesi gösterilsin mi (yetki) */
   canNew?: boolean;
   onUpdateQuoteStatus: (id: string, status: QuoteStatus, lostReason?: string) => void;
-  /** Takip tarihi / geçerlilik / pano taşıması (durum + takip birlikte) */
-  onPatchQuote?: (id: string, patch: Partial<Pick<Quote, 'followUpAt' | 'validUntil' | 'status' | 'lostReason'>>) => void;
   onDeleteQuote: (id: string) => void;
   /** Ayrı numarayla girilmiş eski sürümler (güncel teklif id → eski kayıtlar); listelerde sayılmazlar */
   olderVersions?: Map<string, Quote[]>;
@@ -106,7 +103,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   onOpenNewQuote,
   canNew,
   onUpdateQuoteStatus,
-  onPatchQuote,
   onDeleteQuote,
   olderVersions,
   onPrintQuote,
@@ -148,9 +144,8 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   }, [requests]);
   const fromRequest = (q: Quote) => reqByQuote.has(q.id) || !!serverReqIds?.has(q.id);
   const togglePay = (k: string) => { setPayFilter(v => (v.includes(k) ? v.filter(x => x !== k) : [...v, k])); setPage(0); };
-  const [saved, setSavedState] = useState<SavedFilter[]>(() => { const v = readJson<SavedFilter[]>(SAVED_KEY, []); return Array.isArray(v) ? v : []; });
+  const [saved, setSavedState] = useState<SavedFilter[]>(() => { const v = readJson<SavedFilter[]>(SAVED_KEY, []); return Array.isArray(v) ? v.filter(f => !['takip', 'expiring'].includes(f.status)) : []; }); // kaldırılan süzgeçler (v1.63.10)
   const setSaved = (v: SavedFilter[]) => { setSavedState(v); writeJson(SAVED_KEY, v); };
-  const today = localDay();
   useEffect(() => {
     const q = focusQuote && quotes.find(x => x.id === focusQuote.id);
     if (q) setSelectedQuote(q);
@@ -219,14 +214,10 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           statusFilter === 'all' ||
           (statusFilter === 'aktif'
             ? isPendingQuote(quote)
-            : statusFilter === 'takip'
-              ? followDue(quote)
-              : statusFilter === 'pasif'
-                ? isPassive(quote)
+            : statusFilter === 'pasif'
+              ? isPassive(quote)
               : statusFilter === 'siparis'
                 ? isOrderWaiting(quote)
-              : statusFilter === 'expiring'
-                ? isExpiring(quote, today)
                 : quote.status === statusFilter);
         const matchesCity = cityFilter === 'all' || quote.city === cityFilter;
         // Gün çevirme yavaş: yalnız tarih süzgeci varken
@@ -237,7 +228,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         return matchesSearch && matchesStatus && matchesCity && matchesDate;
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, byApproved, today]);
+  }, [quotes, searchIndex, deferredSearch, statusFilter, cityFilter, dateFrom, dateTo, byApproved]);
   const filteredQuotes = useMemo(() => {
     const added = new Map<Quote, number>();
     const addedOf = (q: Quote) => { let n = added.get(q); if (n === undefined) { n = addedKey(q); added.set(q, n); } return n; };
@@ -268,9 +259,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const srcCount = useMemo(() => { const n = baseQuotes.filter(fromRequest).length; return { talep: n, direkt: baseQuotes.length - n }; },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [baseQuotes, reqByQuote, serverReqIds]);
-  const followUpCount = useMemo(() => quotes.filter(q => followDue(q)).length, [quotes]);
   const orderCount = useMemo(() => quotes.filter(isOrderWaiting).length, [quotes]);
-  const expiringCount = useMemo(() => quotes.filter(q => isExpiring(q, today)).length, [quotes, today]);
   // Hızlı tarih aralıkları: [etiket, başlangıç, bitiş]
   const datePresets = useMemo((): [string, string, string][] => {
     const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
@@ -330,9 +319,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   useEffect(() => { viewCb.current?.(viewFiltering ? { quotes: filteredQuotes, label: viewLabel } : null); }, [filteredQuotes, viewFiltering, viewLabel]);
   useEffect(() => () => viewCb.current?.(null), []);
 
-  const setFollow = (q: Quote, day: string | undefined) => onPatchQuote?.(q.id, { followUpAt: day });
-
-  // Takip / geçerlilik rozetleri (liste ve kartlarda)
+  // Kontrol / revize rozetleri (liste ve kartlarda)
   /** Talepten gelen teklif rozeti; dokununca talep penceresi açılır */
   const reqBadge = (q: Quote) => (
     <button type="button" onClick={() => onOpenRequestOf?.(q.id)} disabled={!onOpenRequestOf} title="Talebi aç"
@@ -350,29 +337,25 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   const revisedList = revised?.size ? quotes.filter(q => revised.has(q.id)).sort((a, b) => (b.revisedAt || '').localeCompare(a.revisedAt || '')) : [];
   const extraBadges = (q: Quote) => {
     if (!isPendingQuote(q)) return null;
-    const exp = daysToExpiry(q, today);
     return (<>
       {q.reviewPending && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title="Ekip yükledi; kontrol edip müşteriye gönderin">Kontrol bekliyor</span>}
       {isReviseAsked(q) && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-rose-50 text-rose-700 border-rose-200" title={q.reviseNote || ''}>Revize istendi</span>}
-      {q.followUpAt && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 ${q.followUpAt <= today ? 'bg-red-50 text-red-700 border-red-200' : 'bg-[#E6F7F4] text-[#008F79] border-[#00B49A]/30'}`}><BellRing className="w-3 h-3" />{followLabel(q.followUpAt, today)}</span>}
-      {exp !== null && isExpiring(q, today) && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap ${exp < 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-[#EEF2F7] text-[#173F73] border-[#173F73]/15'}`}>{expiryLabel(exp)}</span>}
     </>);
   };
 
-  // Telefonda kartı sola kaydırınca: Onayla / Ara / Yarın ara
+  // Telefonda kartı sola kaydırınca: Onayla / Ara
   const swipeActions = (q: Quote) => {
     const pending = isPendingQuote(q);
     const tel = (q.customerPhone || '').replace(/[^\d+]/g, '');
     return [
       ...(pending && !readOnly ? [{ key: 'ok', label: 'Onayla', icon: <Check className="w-5 h-5" />, cls: 'bg-emerald-600', onClick: () => onUpdateQuoteStatus(q.id, 'onaylandi') }] : []),
       ...(tel ? [{ key: 'tel', label: 'Ara', icon: <Phone className="w-5 h-5" />, cls: 'bg-sky-600', onClick: () => { window.location.href = `tel:${tel}`; } }] : []),
-      ...(pending && !readOnly && onPatchQuote ? [{ key: 'fu', label: 'Yarın ara', icon: <BellRing className="w-5 h-5" />, cls: 'bg-[#00B49A]', onClick: () => setFollow(q, plusDays(1)) }] : []),
     ];
   };
 
   // Kayıtlı filtreler
   const saveCurrent = () => {
-    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', takip: 'Bugün aranacak', expiring: 'Süresi dolan', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', srcFilter === 'talep' ? 'Talepten' : srcFilter === 'direkt' ? 'Direkt' : '', payFilter.map(payLabel).join('+'), searchTerm.trim()].filter(Boolean).join(' · ');
+    const def = [statusFilter !== 'all' ? ({ aktif: 'Beklemede', siparis: 'Sipariş bekleyen', onaylandi: 'Onaylı', iptal: 'İptal' } as Record<string, string>)[statusFilter] : '', cityFilter !== 'all' ? cityFilter : '', activePreset || '', srcFilter === 'talep' ? 'Talepten' : srcFilter === 'direkt' ? 'Direkt' : '', payFilter.map(payLabel).join('+'), searchTerm.trim()].filter(Boolean).join(' · ');
     const name = prompt('Bu filtreye bir ad verin', def || 'Filtrem')?.trim();
     if (!name) return;
     setSaved([...saved.filter(f => f.name !== name), { name, status: statusFilter, city: cityFilter, from: dateFrom, to: dateTo, search: searchTerm, preset: activePreset, pay: payFilter, src: srcFilter }].slice(-8));
@@ -425,8 +408,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               <option value="all">Tüm Teklifler</option>
               <option value="aktif">Beklemede</option>
               <option value="pasif">Pasif (neden seçilmiş)</option>
-              <option value="takip">Bugün aranacak ({followUpCount})</option>
-              <option value="expiring">Süresi Dolanlar ({expiringCount})</option>
               <option value="siparis">Sipariş Bekleyen ({orderCount})</option>
               <option value="onaylandi">Onaylandı</option>
               <option value="iptal">İptal</option>

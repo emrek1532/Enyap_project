@@ -8,8 +8,7 @@ Bu dosya `CLAUDE.md`'den taşındı; içerik aynıdır. Yalnız bu konuda çalı
 
 ## Satış takibi (v1.11.0)
 - Teklifler: "Liste | Pano" (`QuoteBoard.tsx`; seçim `localStorage` `enyap-quote-view`). Pano sütunları: Beklemede (takip tarihi yok), Takipte (`followUpAt` var), Onaylandı, İptal; sürükle-bırak, telefonda "Taşı". Filtreler panoya da uygulanır.
-- Takip tarihi `quotes.follow_up_at` (teklif penceresindeki `FollowUpBox` v1.63.9'da kaldırıldı; "Yarın ara" listede kaydırma ve ana sayfada duruyor): verilmişse "Tekrar Görüşülecek" o güne göre (`needsFollowUp`), verilmemişse eski 3 gün kuralı. Bildirim: `send_followup_reminders()`, cron `followup-reminders` 06:05 UTC; gönderilenler `quote_followup_sent` (teklif + gün).
-- Geçerlilik: `isExpiring` (3 gün kala … 30 gün geçmiş), "Süresi Dolanlar" filtresi, penceredeki `ValidityBox` ("Süreyi 15 gün uzat") v1.63.9'da kaldırıldı.
+- Takip/arama günü (`follow_up_at`) ve geçerlilik (`valid_until`) ekranlardan kaldırıldı (v1.63.10; geri ekleme). Sütunlar, veriler ve sabah cron'u `followup-reminders` duruyor.
 - Revizyon: `quote_revisions` (trigger `quotes_revision_snapshot`, kalem/tutar değişince eski hâl). Eşitlemeye girmez; teklif detayında "Revizyon geçmişi" açılınca okunur (`fetchQuoteRevisions`).
 - Ana sayfa "Takip" kartı (`TodayCalls.tsx`): Bugün aranacak / Süresi dolan; dokununca teklif detayı.
 - Telefonda teklif kartı sola kaydırılınca Onayla / Ara / Yarın ara (`SwipeRow.tsx`). Kayıtlı filtreler `localStorage` `enyap-quote-saved-filters` (en çok 8). Kısayollar (App): `N` yeni teklif, `/` ara.

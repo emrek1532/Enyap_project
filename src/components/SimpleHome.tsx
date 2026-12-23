@@ -5,7 +5,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { dayOf } from '../lib/dates';
 import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, FileText, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
-import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays, isReviseAsked } from '../lib/quoteRules';
+import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, quoteAgeInDays, plusDays, isReviseAsked } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
 import { monthForecast } from '../lib/forecast';
 import { useWide } from './ListUI';
@@ -95,8 +95,6 @@ export const SimpleHome: React.FC<{
   onOpenRequest?: (id: string) => void;
   /** Ana sayfadan teklif durumu (Onayla) */
   onSetStatus?: (id: string, status: QuoteStatus) => void;
-  /** Ana sayfadan takip günü (Yarın ara) */
-  onPatchQuote?: (id: string, patch: { followUpAt?: string }) => void;
   /** Satın alma (yetkisi olana): bellekteki siparişler; ek sorgu yok */
   purchases?: PurchaseOrder[];
   meId?: string;
@@ -105,7 +103,7 @@ export const SimpleHome: React.FC<{
   launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void;
     /** Yeni kartlar (v1.47.0; Düzenle'den kapatılabilir) */
     draft?: Omit<DraftData, 'target'> };
-}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, onPatchQuote, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, onOpenQuoteOver, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, onOpenTool, onSignOut, userEmail }) => {
+}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, onOpenQuoteOver, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, onOpenTool, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
   const now = new Date();
@@ -264,15 +262,7 @@ export const SimpleHome: React.FC<{
 
   // ---------- Yeni ana sayfa (v1.16): işe göre düzen ----------
   // Kullanım: en sık iş teklif girme (PDF) ve bekleyen teklife karar vermek; sonra tahsilat/harcama girmek.
-  const pending = useMemo(() => {
-    const today = localDay();
-    const list = quotes.filter(isPendingQuote);
-    const rank = (q: Quote) => (followDue(q, today) ? 0 : isExpiring(q, today) ? 1 : 2);
-    return list
-      .map(q => ({ q, r: rank(q) }))
-      .sort((a, b) => a.r - b.r || (b.q.createdAt || '').localeCompare(a.q.createdAt || ''))
-      .map(x => x.q);
-  }, [quotes, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const pending = useMemo(() => quotes.filter(isPendingQuote).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || '')), [quotes]);
 
 
   const now2 = now.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
@@ -309,7 +299,7 @@ export const SimpleHome: React.FC<{
     purchases && { id: 'po', title: 'Satın Alma · Terminler', sub: 'Geciken, bugün ve bu hafta gelecekler', icon: Truck },
     launcher?.notifs && { id: 'notif', title: 'Son bildirimler', sub: 'Son 3 bildirim, okunmamış sayısı', icon: BellRing },
     canQuotes && { id: 'sales', title: 'Satış Performansı', sub: 'Son 6 ay / yıl grafiği, ay sonu tahmini', icon: BarChart3 },
-    canQuotes && { id: 'decide', title: 'Takip · karar bekleyenler', sub: 'Bekleyen, bugün aranacak, süresi dolan', icon: Clock },
+    canQuotes && { id: 'decide', title: 'Takip · karar bekleyenler', sub: 'Müşteriden karar bekleyen teklifler', icon: Clock },
     (canQuotes || canMoney) && { id: 'target', title: 'Aylık Hedef', sub: 'Hedefin yüzdesi ve ay sonu tahmini', icon: Target },
     (canQuotes || canMoney) && { id: 'money', title: 'Para özeti', sub: 'Alacak, tahsilat, ürünler', icon: Coins },
     ...(launcher?.draft ? [
@@ -321,7 +311,7 @@ export const SimpleHome: React.FC<{
       { id: 'd-rates', title: 'Döviz kurları (yeni)', sub: 'USD ve EUR teklif kuru', icon: DollarSign },
       { id: 'd-quiet', title: 'Sessizleşen müşteriler (yeni)', sub: '60 gündür teklif istemeyen alıcılar', icon: UserX },
       { id: 'd-todo', title: 'Bugün ne yapmalıyım (yeni)', sub: 'Tüm işler tek listede, önem sırasıyla', icon: Zap },
-      { id: 'd-week', title: 'Bu hafta (yeni)', sub: 'Gün gün aranacak, vadesi gelen, termin', icon: CalendarDays },
+      { id: 'd-week', title: 'Bu hafta (yeni)', sub: 'Gün gün vadesi gelen, termin, görev', icon: CalendarDays },
       canQuotes && { id: 'd-pipe', title: 'Satış hattı (yeni)', sub: 'Talep → teklif → sipariş → tedarik', icon: Layers },
       canQuotes && { id: 'd-likely', title: 'Kazanılması muhtemel (yeni)', sub: 'Bekleyen tekliflerden şansı yüksekler', icon: TrendingUp },
       canQuotes && { id: 'd-coach', title: 'Hedef koçu (yeni)', sub: 'Hedefe kalan ve günlük gereken', icon: Target },
@@ -433,8 +423,7 @@ export const SimpleHome: React.FC<{
           canQuotes && vis('decide') && ['decide', (
             <DecisionList className="order-3 md:col-span-2" pending={pending} rates={rates}
               onOpen={onShowQuote || onOpenQuote} onAll={status => openQuotes({ status })}
-              onApprove={onSetStatus ? q => onSetStatus(q.id, 'onaylandi') : undefined}
-              onTomorrow={onPatchQuote ? q => onPatchQuote(q.id, { followUpAt: plusDays(1) }) : undefined} />
+              onApprove={onSetStatus ? q => onSetStatus(q.id, 'onaylandi') : undefined} />
           )],
           feed.length > 0 && vis('feed') && ['feed', (
             <Card className="order-6 md:col-span-2" title="Son İşlemler" icon={History} right={canQuotes ? <SeeAll onClick={() => openQuotes({ status: 'all' })} /> : undefined}>
@@ -769,77 +758,52 @@ const PeriodArt: React.FC = () => (
   </div>
 );
 
-/** Karar bekleyen teklifler: önce bugün aranacaklar, sonra süresi dolanlar, sonra en yeniler; satırdan Onayla / Yarın ara */
+/** Karar bekleyen teklifler: en yeniler; satırdan Onayla */
 const DecisionList: React.FC<{
   className?: string; pending: Quote[]; rates: ReturnType<typeof useRates>;
   onOpen: (q: Quote) => void; onAll: (status: string) => void;
-  onApprove?: (q: Quote) => void; onTomorrow?: (q: Quote) => void;
-}> = ({ className = '', pending, rates, onOpen, onAll, onApprove, onTomorrow }) => {
-  const today = localDay();
-  type K = 'all' | 'calls' | 'expiring';
-  const calls = pending.filter(q => followDue(q, today));
-  const exp = pending.filter(q => isExpiring(q, today));
-  const tabs = ([['all', 'Bekleyen', pending.length], ['calls', 'Bugün ara', calls.length], ['expiring', 'Süresi dolan', exp.length]] as [K, string, number][]).filter(x => x[0] === 'all' || x[2] > 0);
-  const [tab, setTab] = useState<K>('all');
+  onApprove?: (q: Quote) => void;
+}> = ({ className = '', pending, rates, onOpen, onAll, onApprove }) => {
   const [ask, setAsk] = useState<string | null>(null);
   const [done, setDone] = useState<Record<string, string>>({});
-  const list = (tab === 'calls' ? calls : tab === 'expiring' ? exp : pending).slice(0, 6);
-  const SHOW_ALL: Record<K, string> = { all: 'aktif', calls: 'takip', expiring: 'expiring' };
+  const list = pending.slice(0, 6);
   return (
     <section className={`bg-white rounded-3xl border border-[#E2EAF3] shadow-[0_12px_30px_-24px_rgba(18,52,91,0.45)] min-w-0 overflow-hidden ${className}`}>
       <header className="px-4 sm:px-5 pt-4 pb-2 flex items-center gap-2.5">
         <span className="w-9 h-9 rounded-2xl bg-[#F1F6FC] text-[#006DBB] flex items-center justify-center shrink-0"><BellRing className="w-5 h-5" /></span>
         <span className="flex-1 min-w-0">
           <h2 className="text-base font-black text-[#173F73] truncate">Takip · karar bekleyenler</h2>
-          <p className="text-[11px] text-[#5E7491] truncate">Onayla ya da yarın aramak üzere ertele</p>
+          <p className="text-[11px] text-[#5E7491] truncate">Müşteriden yanıt bekleyen teklifler</p>
         </span>
-        <button onClick={() => onAll(SHOW_ALL[tab])} className="text-[13px] font-bold text-[#006DBB] shrink-0">Tümü ({tab === 'calls' ? calls.length : tab === 'expiring' ? exp.length : pending.length})</button>
+        <button onClick={() => onAll('aktif')} className="text-[13px] font-bold text-[#006DBB] shrink-0">Tümü ({pending.length})</button>
       </header>
-      {tabs.length > 1 && (
-        <div className="px-4 sm:px-5 pb-2 flex gap-1.5 max-[400px]:gap-1 overflow-x-auto no-scrollbar" role="tablist">
-          {tabs.map(([k, l, n]) => (
-            <button key={k} role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
-              className={`shrink-0 h-9 px-3.5 max-[400px]:px-2.5 rounded-full text-xs max-[400px]:text-[11.5px] font-bold border ${tab === k ? 'bg-[#173F73] border-[#173F73] text-white' : 'bg-white border-[#E2EAF3] text-slate-600'}`}>
-              {l} <span className={tab === k ? 'text-sky-200' : 'text-slate-400'}>{n}</span>
-            </button>
-          ))}
-        </div>
-      )}
       {list.length === 0 && <p className="px-5 pb-5 text-sm text-[#5E7491]">Karar bekleyen teklif yok.</p>}
-      <ul className="@container px-2 sm:px-3 pb-2 divide-y divide-[#E2EAF3]">
+      <ul className="px-2 sm:px-3 pb-2 divide-y divide-[#E2EAF3]">
         {list.map((q, i) => {
           const age = quoteAgeInDays(q);
-          const due = followDue(q, today);
-          const d2e = daysToExpiry(q, today);
           const st = done[q.id];
           return (
-            <li key={q.id} className={`${i >= 4 ? 'max-sm:hidden ' : ''}flex flex-col @xl:flex-row @xl:items-center gap-2 px-2 py-3`}>
+            <li key={q.id} className={`${i >= 4 ? 'max-sm:hidden ' : ''}flex items-center gap-2 px-2 py-3`}>
               <button onClick={() => onOpen(q)} className="flex-1 min-w-0 flex items-center gap-3 text-left">
                 <span className="w-10 h-10 rounded-2xl bg-slate-100 text-[#173F73] text-sm font-black flex items-center justify-center shrink-0">{(q.customerName || '?').trim().charAt(0).toLocaleUpperCase('tr')}</span>
                 <span className="flex-1 min-w-0">
                   <span className="flex items-center gap-2 min-w-0">
                     <span className="text-[14px] font-bold text-[#17365D] break-words leading-snug">{q.customerName}</span>
-                    {due && <span className="shrink-0 text-[11px] font-black px-1.5 py-0.5 rounded-md bg-[#E6F7F4] text-[#008F79]">Bugün ara</span>}
-                    {!due && d2e !== null && d2e <= 3 && <span className="shrink-0 text-[11px] font-black px-1.5 py-0.5 rounded-md bg-[#EEF3F8] text-[#173F73]">{d2e < 0 ? 'Süre doldu' : `Süre ${d2e} gün`}</span>}
                   </span>
-                  <span className="block text-[12px] text-[#5E7491] tabular-nums truncate">{quoteNo(q)} · {age === 0 ? 'bugün' : `${age} gün önce`} · <b className="text-slate-700">{lira(quoteTry(q, rates))}</b></span>
+                  <span className="block text-[12px] text-[#5E7491] tabular-nums">{quoteNo(q)} · {age === 0 ? 'bugün' : `${age} gün önce`} · <b className="text-slate-700 whitespace-nowrap">{lira(quoteTry(q, rates))}</b></span>
                 </span>
               </button>
               {st ? (
-                <span className="@xl:w-[208px] h-10 flex items-center justify-center rounded-xl bg-[#E6F7F4] text-[#008F79] text-xs font-bold"><Check className="w-4 h-4 mr-1" />{st}</span>
-              ) : (onApprove || onTomorrow) && (
-                <span className="flex gap-2 @xl:w-[208px] shrink-0">
-                  {onTomorrow && (
-                    <button onClick={() => { onTomorrow(q); setDone(x => ({ ...x, [q.id]: 'Yarın aranacak' })); }}
-                      className="flex-1 h-10 rounded-xl border border-[#E2EAF3] text-xs font-bold text-slate-700 hover:bg-[#F1F6FC] flex items-center justify-center gap-1"><Phone className="w-3.5 h-3.5" />Yarın ara</button>
-                  )}
-                  {onApprove && (ask === q.id ? (
+                <span className="shrink-0 px-3 h-10 flex items-center justify-center rounded-xl bg-[#E6F7F4] text-[#008F79] text-xs font-bold"><Check className="w-4 h-4 mr-1" />{st}</span>
+              ) : onApprove && (
+                <span className="shrink-0">
+                  {ask === q.id ? (
                     <button onClick={() => { onApprove(q); setAsk(null); setDone(x => ({ ...x, [q.id]: 'Onaylandı' })); }}
-                      className="flex-1 h-10 rounded-xl bg-[#00B49A] hover:bg-[#008F79] text-white text-xs font-black">Evet, onayla</button>
+                      className="px-3 h-10 rounded-xl bg-[#00B49A] hover:bg-[#008F79] text-white text-xs font-black">Evet, onayla</button>
                   ) : (
                     <button onClick={() => setAsk(q.id)}
-                      className="flex-1 h-10 rounded-xl bg-[#E6F7F4] text-[#008F79] hover:bg-[#D2F1EB] text-xs font-bold flex items-center justify-center gap-1"><Check className="w-3.5 h-3.5" />Onayla</button>
-                  ))}
+                      className="px-3 h-10 rounded-xl bg-[#E6F7F4] text-[#008F79] hover:bg-[#D2F1EB] text-xs font-bold flex items-center justify-center gap-1"><Check className="w-3.5 h-3.5" />Onayla</button>
+                  )}
                 </span>
               )}
             </li>
