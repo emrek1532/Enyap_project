@@ -13,6 +13,7 @@ import { type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } fro
 import { Bubble, Composer, at, pill } from './JobChat';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
+import { RequestPill, isWaSent } from './RequestsPanel';
 
 type Kind = 'talep' | 'teklif' | 'siparis' | 'cari' | 'genel';
 const KIND: Record<Kind, { label: string; plural: string; icon: typeof Inbox; tone: string }> = {
@@ -284,6 +285,30 @@ const Sheet: React.FC<{ title: string; onClose: () => void; children: React.Reac
   </div>
 );
 
+/** Seçicideki durum sekmeleri (Talepler sayfasıyla aynı mantık); ilki varsayılan */
+const FILTERS: Partial<Record<Kind, { id: string; label: string; ok: (s: Subject) => boolean }[]>> = {
+  talep: [
+    { id: 'acik', label: 'Açık', ok: s => s.req?.status === 'yeni' || s.req?.status === 'hazirlaniyor' },
+    { id: 'kontrol', label: 'Kontrol / revize', ok: s => !!s.req && isHeld(s.req) },
+    { id: 'gonderilen', label: 'Teklifi yüklenen', ok: s => s.req?.status === 'yuklendi' && s.quote?.status !== 'onaylandi' },
+    { id: 'onay', label: 'Onaylanan', ok: s => s.quote?.status === 'onaylandi' },
+  ],
+  teklif: [
+    { id: 'bekleyen', label: 'Bekleyen', ok: s => s.quote?.status !== 'onaylandi' },
+    { id: 'onay', label: 'Onaylanan', ok: s => s.quote?.status === 'onaylandi' },
+  ],
+  siparis: [
+    { id: 'acik', label: 'Açık', ok: s => s.po?.status !== 'geldi' },
+    { id: 'tamam', label: 'Teslim alınan', ok: s => s.po?.status === 'geldi' },
+  ],
+};
+
+const rowPill = (kind: Kind, s: Subject) => {
+  if (s.quote?.status === 'onaylandi' && kind !== 'siparis') return <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Müşteri onayladı</span>;
+  if (kind === 'talep' && s.req) return <RequestPill status={s.req.status} wa={isWaSent(s.req)} check={s.req.checkState} />;
+  return null;
+};
+
 /** Konu seçici: talep / teklif / müşteri / sipariş; veri bellekten, ek sorgu yok */
 const Picker: React.FC<{
   kind: Kind; setKind: (k: Kind) => void; data: { requests: QuoteRequest[]; quotes: Quote[]; customers: Customer[]; purchases: PurchaseOrder[] };
@@ -291,7 +316,10 @@ const Picker: React.FC<{
 }> = ({ kind, setKind, data, subjectOf, onPick, onClose }) => {
   const [q, setQ] = useState('');
   const [n, setN] = useState(40);
-  useEffect(() => setN(40), [q, kind]);
+  // Her türün son seçilen sekmesi; '' = varsayılan (ilk sekme)
+  const [flt, setFlt] = useState<Partial<Record<Kind, string>>>({});
+  const filters = FILTERS[kind] || [], cur = flt[kind] === 'hepsi' ? undefined : filters.find(f => f.id === flt[kind]) || filters[0];
+  useEffect(() => setN(40), [q, kind, flt]);
   const all = useMemo((): { s: Subject; hay: string }[] => {
     const mk = (s: Subject, extra = '') => ({ s, hay: foldTr(`${s.title} ${s.sub} ${extra}`) });
     if (kind === 'talep') return data.requests.filter(r => !r.deletedAt && r.status !== 'iptal').sort(byNew).map(r => { const s = subjectOf({ requestId: r.id, quoteId: r.quoteId, src: 'talep' }); return mk({ ...s, kind: 'talep', title: r.customerName, sub: [`Talep · ${(r.note || r.rawText || '').trim().split('\n')[0] || 'dosyalı talep'}`, s.quote && s.quote.quoteNumber !== '-' && `Teklif ${quoteNo(s.quote)}`].filter(Boolean).join(' · ') }); });
@@ -299,7 +327,9 @@ const Picker: React.FC<{
     if (kind === 'siparis') return data.purchases.filter(p => !p.deletedAt && p.status !== 'iptal').sort(byNew).map(p => mk(subjectOf({ purchaseId: p.id, quoteId: p.quoteId, src: 'siparis' }), p.items.map(i => i.name).join(' ')));
     return [...data.customers].sort((a, b) => a.name.localeCompare(b.name, 'tr')).map(c => mk(subjectOf({ quoteId: `cari:${c.id}`, src: 'teklif' })));
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
-  const words = foldTr(q.trim()).split(/\s+/).filter(Boolean), hits = all.filter(x => words.every(w => x.hay.includes(w)));
+  const words = foldTr(q.trim()).split(/\s+/).filter(Boolean);
+  // Sayılar aramaya göre: aranan firma hangi sekmedeyse görünür
+  const found = all.filter(x => words.every(w => x.hay.includes(w))), hits = cur ? found.filter(x => cur.ok(x.s)) : found;
   return (
     <Sheet title="Ne hakkında soracaksınız?" onClose={onClose}>
       <div className="shrink-0 px-4 pt-1 pb-2 space-y-2">
@@ -308,15 +338,28 @@ const Picker: React.FC<{
         </div>
         <div className="relative"><Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
           <input value={q} onChange={e => setQ(e.target.value)} aria-label="Konu ara" placeholder={kind === 'cari' ? 'Firma ara…' : 'Firma, teklif no ya da ürün ara…'} className="w-full h-11 rounded-xl border border-slate-200 pl-9 pr-3 text-[16px] sm:text-sm focus:outline-none focus:border-[#006DBB]" /></div>
+        {filters.length > 0 && (
+          <div className="flex gap-4 overflow-x-auto no-scrollbar border-b border-slate-200" role="group" aria-label="Durum">
+            {[...filters, { id: 'hepsi', label: 'Hepsi', ok: () => true }].map(f => {
+              const on = (cur?.id || 'hepsi') === f.id;
+              return <button key={f.id} type="button" aria-pressed={on} onClick={() => setFlt(x => ({ ...x, [kind]: f.id }))} className={`shrink-0 h-10 text-[13px] font-bold border-b-2 ${on ? 'border-[#006DBB] text-[#006DBB]' : 'border-transparent text-slate-500'}`}>{f.label} ({found.filter(x => f.ok(x.s)).length})</button>;
+            })}
+          </div>
+        )}
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain divide-y divide-slate-100 px-2 pb-safe">
         {hits.slice(0, n).map(({ s }, i) => (
           <button key={i} type="button" onClick={() => onPick(s)} className="w-full text-left px-2 py-2.5 flex items-start gap-2.5 rounded-xl hover:bg-slate-50">
             <KindIcon kind={s.kind} />
-            <span className="flex-1 min-w-0"><span className="block text-sm font-bold text-slate-900 break-words leading-snug">{s.title}</span><span className="block text-[12px] text-slate-500 break-words line-clamp-2">{s.sub}</span></span>
+            <span className="flex-1 min-w-0"><span className="flex items-center gap-x-2 gap-y-1 flex-wrap"><span className="text-sm font-bold text-slate-900 break-words leading-snug">{s.title}</span>{rowPill(kind, s)}</span><span className="block text-[12px] text-slate-500 break-words line-clamp-2">{s.sub}</span></span>
           </button>
         ))}
-        {!hits.length && <p className="py-10 text-center text-sm text-slate-500">Kayıt bulunamadı.</p>}
+        {!hits.length && (
+          <div className="py-10 text-center text-sm text-slate-500">
+            {cur ? `"${cur.label}" içinde kayıt yok.` : 'Kayıt bulunamadı.'}
+            {cur && found.length > 0 && <button type="button" onClick={() => setFlt(x => ({ ...x, [kind]: 'hepsi' }))} className="block mx-auto mt-2 h-10 px-4 rounded-full bg-[#EAF5FC] font-bold text-[#025295]">Hepsinde göster ({found.length})</button>}
+          </div>
+        )}
         {hits.length > n && <button type="button" onClick={() => setN(n + 80)} className="w-full py-3 text-[13px] font-bold text-[#025295]">Daha fazla göster ({hits.length - n})</button>}
       </div>
     </Sheet>
