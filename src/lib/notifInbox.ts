@@ -30,6 +30,11 @@ export async function markInboxRead(ids?: string[]) {
   await supabase.rpc('mark_notifications_read', { p_ids: ids ? ids.map(Number) : null });
 }
 
+/** Telefonun bildirimine dokunulup açılan kayıt: aynı adresli bildirimler kutuda da okundu olur (canlı bağlantı listeyi günceller) */
+export function markNotifOpened(url: string) {
+  if (url.startsWith('/?')) supabase.rpc('mark_notifications_opened', { p_url: url }).then(() => undefined, () => undefined);
+}
+
 export function useInbox(userId: string | undefined) {
   const [items, setItems] = useState<HomeNotif[]>([]);
   const last = useRef(0);
