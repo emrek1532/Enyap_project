@@ -114,10 +114,12 @@ export async function applyUpdate() {
 /** Açılışta inmiş bir sürüm bekliyorsa hemen ona geçilir (henüz iş yapılmıyor). Bildirim/paylaşım ile açılışta dokunulmaz */
 async function applyWaitingAtStart() {
   const KEY = 'enyap-start-update';
+  // Adres hemen okunur: uygulama bildirim adresini açar açmaz temizliyor, sonra bakılırsa yenileme kaydı kapatırdı
+  const opened = !!window.location.search;
   const reg = await registration();
   if (!reg?.waiting || !reg.active) { sessionStorage.removeItem(KEY); return; }
   // Aynı sürümden ikinci kez denenmez (geçiş olmazsa yenileme döngüsüne girmesin)
-  if (window.location.search || sessionStorage.getItem(KEY) === __APP_VERSION__) return;
+  if (opened || sessionStorage.getItem(KEY) === __APP_VERSION__) return;
   sessionStorage.setItem(KEY, __APP_VERSION__);
   await activate(reg, 3000); // geçiş uzarsa kullanıcı çalışırken yenilenmez
 }

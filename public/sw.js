@@ -208,14 +208,31 @@ self.addEventListener('push', (event) => {
   event.waitUntil(Promise.all([setBadge, ack, show]));
 });
 
+// Süre sınırı: arka planda dondurulmuş sayfa hiç cevap vermeyebilir
+const within = (p, ms) => Promise.race([p, new Promise((ok, no) => setTimeout(() => no(new Error('timeout')), ms))]);
+
+// Açık sayfaya "bu adresi aç" der; sayfa aldığını bildirirse true (sayfa yenilenmez, yarım iş kaybolmaz)
+const askOpen = (w, url) => within(new Promise((ok) => {
+  const ch = new MessageChannel();
+  ch.port1.onmessage = () => ok(true);
+  w.postMessage({ type: 'open-url', url }, [ch.port2]);
+}), 4000).catch(() => false);
+
+// Bildirime dokunma. ÖNCE uygulama öne gelir, sonra kayıt açılır: eskiden önce navigate() bekleniyordu; sayfa
+// yenilenince eldeki pencere geçersiz kalıyor, focus() hata veriyor ve uygulama hiç öne gelmiyordu.
+// Telefon öne getirme iznini dokunuştan sonra kısa süre ve bir kez verir; focus()'tan önce uzun iş ekleme.
 self.addEventListener('notificationclick', (event) => {
   event.notification.close();
   const url = (event.notification.data && event.notification.data.url) || '/';
   event.waitUntil((async () => {
+    // Öne gelemezse: kullanıcı uygulamayı elle açınca da kayıt açılsın (lib/push.ts takePendingOpen)
+    const saved = caches.open(SHARE_CACHE)
+      .then((c) => c.put('/open-url', new Response(JSON.stringify({ url, at: Date.now() })))).catch(() => undefined);
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
-    for (const w of wins) {
-      if ('focus' in w) { await w.navigate(url).catch(() => undefined); return w.focus(); }
-    }
-    return self.clients.openWindow(url);
+    const w = wins.find((x) => x.visibilityState === 'visible') || wins[0];
+    const front = !!w && await within(w.focus(), 3000).then(() => true, () => false);
+    if (!front) await self.clients.openWindow(url).catch(() => undefined);
+    else if (!(await askOpen(w, url))) await within(w.navigate(url), 10000).catch(() => undefined);
+    await saved;
   })());
 });

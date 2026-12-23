@@ -65,7 +65,7 @@ import { useRates } from './lib/rates';
 import { pageStats, QuoteView, LedgerView } from './lib/pageStats';
 import { companyExpenses } from './lib/constants';
 import { UpdateBanner } from './components/UpdateBanner';
-import { answerChatOpen, releasePushOwner, syncPushOwner } from './lib/push';
+import { answerChatOpen, listenNotificationOpen, releasePushOwner, syncPushOwner } from './lib/push';
 
 // Ekranlar ihtiyaç anında yüklenir (ilk açılış hızlı); açıldıktan sonra boşta hepsi önceden indirilir
 const loaders = {
@@ -612,6 +612,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setHighlightNote(id);
   }, []);
 
+  // Sayfa bildirim adresiyle mi açıldı (adres birazdan temizlenir)
+  const [startedFromNotif] = useState(() => /[?&](open-|day-report)/.test(window.location.search));
   // Bildirime dokunulduysa (/?open-quote=ID) o teklifi aç
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-quote'));
   useEffect(() => {
@@ -1075,6 +1077,16 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const userEmail = session.user.email || '';
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
   useEffect(answerChatOpen, []);
+  // Uygulama açıkken telefonun bildirimine dokunulursa kayıt bulunulan sayfanın üstünde açılır
+  const openPushRef = useRef<(url: string) => void>(() => undefined);
+  openPushRef.current = url => {
+    const p = new URLSearchParams(url.split('?')[1] || '');
+    const q = p.get('open-quote'), nt = p.get('open-note');
+    // Kayıt bildirimden yeni olabilir: cihazda yoksa değişenler indirilir, gelince açılır
+    if ((q && !data.quotes.some(x => x.id === q)) || (nt && !data.notes.some(x => x.id === nt))) performSync();
+    openNotif({ id: '', title: '', at: new Date().toISOString(), read: true, kind: 'other', url });
+  };
+  useEffect(() => listenNotificationOpen(url => openPushRef.current(url), startedFromNotif), [startedFromNotif]);
   useEffect(() => { syncPushOwner(userEmail).catch(() => {}); }, [userEmail]);
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
   const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';
