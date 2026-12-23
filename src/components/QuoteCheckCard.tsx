@@ -43,7 +43,7 @@ export function QuoteCheckCard({ rows, linking, onLink, onFix }: {
           className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-[13px] sm:flex-nowrap">
           <span className={`min-w-0 basis-full font-semibold text-slate-900 sm:flex-1 sm:basis-0 ${on ? 'break-words' : 'truncate'}`} title={r.item.productName}>{r.item.productName}</span>
           <span className="whitespace-nowrap text-slate-500 sm:w-24">Bu teklif <b className={`tabular-nums ${r.level === 'red' ? 'text-rose-700' : 'text-slate-900'}`}>{pct(r.item.discount || 0)}</b></span>
-          <span className="whitespace-nowrap text-slate-500 sm:w-24">Önceki <b className="tabular-nums text-slate-900">{r.prev ? pct(r.prev.discount) : '–'}</b></span>
+          <span className="whitespace-nowrap text-slate-500 sm:w-24">{!r.prev && r.list && r.list.discount > 0 ? 'Liste' : 'Önceki'} <b className="tabular-nums text-slate-900">{r.prev ? pct(r.prev.discount) : r.list && r.list.discount > 0 ? pct(r.list.discount) : '–'}</b></span>
           <span className="ml-auto flex items-center justify-end gap-1.5 sm:ml-0 sm:w-28">
             <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${look.pill}`}>{look.label}</span>
             <ChevronDown size={16} className={`shrink-0 text-slate-400 ${on ? 'rotate-180' : ''}`} />
