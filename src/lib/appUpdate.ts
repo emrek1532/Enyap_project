@@ -60,12 +60,13 @@ async function download(reg: ServiceWorkerRegistration, ms: number): Promise<Rea
   ]);
 }
 
-/** İnmiş (bekleyen) sürüme geçer ve sayfayı yeniler */
-async function activate(reg: ServiceWorkerRegistration) {
-  const changed = new Promise<void>(r => navigator.serviceWorker.addEventListener('controllerchange', () => r(), { once: true }));
+/** İnmiş (bekleyen) sürüme geçer ve sayfayı yeniler. ms içinde geçilemezse false (sayfa yenilenmez) */
+async function activate(reg: ServiceWorkerRegistration, ms: number): Promise<boolean> {
+  const changed = new Promise<boolean>(r => navigator.serviceWorker.addEventListener('controllerchange', () => r(true), { once: true }));
   reg.waiting?.postMessage('skip-waiting');
-  await Promise.race([changed, wait(4000, undefined)]);
+  if (!await Promise.race([changed, wait(ms, false)])) return false;
   window.location.reload();
+  return true;
 }
 
 /** Bozuk/eksik önbellekte son çare: sunucuya ulaşılıyorsa uygulama dosyaları silinip baştan indirilir (veriler durur) */
@@ -102,7 +103,7 @@ export async function applyUpdate() {
   const reg = await registration();
   if (!reg?.active) { window.location.reload(); return; }
   const r = await download(reg, 45000);
-  if (r === 'ready') { await activate(reg); return; }
+  if (r === 'ready') { if (!await activate(reg, 10000)) window.location.reload(); return; }
   if (r === 'none') { window.location.reload(); return; }
   if (r === 'failed' && ++failed >= 2) { await hardReload(); return; }
   set({ busy: false, latest: null, message: r === 'slow'
@@ -118,7 +119,7 @@ async function applyWaitingAtStart() {
   // Aynı sürümden ikinci kez denenmez (geçiş olmazsa yenileme döngüsüne girmesin)
   if (window.location.search || sessionStorage.getItem(KEY) === __APP_VERSION__) return;
   sessionStorage.setItem(KEY, __APP_VERSION__);
-  await activate(reg);
+  await activate(reg, 3000); // geçiş uzarsa kullanıcı çalışırken yenilenmez
 }
 
 /** Sürüm numarasına tıklanınca: yeni sürüm varsa yükle, yoksa "Güncelsiniz" */

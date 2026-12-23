@@ -108,6 +108,14 @@ self.addEventListener('fetch', (event) => {
     return;
   }
   if (req.method !== 'GET') return;
+  // Sürüm sorgusu en çok 6 sn: yanıtsız kalırsa service worker meşgul sayılır, yeni sürüme geçilemezdi
+  if (shareUrl.origin === self.location.origin && shareUrl.pathname === '/version.json') {
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 6000);
+    event.respondWith(fetch(req.url, { cache: 'no-store', signal: ctl.signal })
+      .catch(() => new Response('', { status: 504 })).finally(() => clearTimeout(t)));
+    return;
+  }
   // Sürüm kontrolü gibi "önbellek kullanma" denen istekler doğrudan ağa gider
   if (req.cache === 'no-store') return;
   const url = new URL(req.url);
