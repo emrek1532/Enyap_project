@@ -196,13 +196,14 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   const regions = useMemo(() => (isCollection ? [] : withExisting([], records.map(r => (r as Expense).region)).sort((a, b) => a.localeCompare(b, 'tr'))), [records, isCollection]);
 
   // Aranacak yazılar bir kez sadeleştirilir; liste yazarken bir adım geriden gelir (kutu takılmaz)
-  const searchIndex = useMemo(() => new Map(records.map(r => [r.id, fold(searchText(r))])), [records]); // eslint-disable-line react-hooks/exhaustive-deps
+  const searching = !!search.trim(); // yalnız arama yapılınca kurulur
+  const searchIndex = useMemo(() => new Map((searching ? records : []).map(r => [r.id, fold(searchText(r))])), [records, searching]); // eslint-disable-line react-hooks/exhaustive-deps
   const deferredSearch = useDeferredValue(search);
   const filtered = useMemo(() => {
     const q = fold(deferredSearch.trim());
     return records
       .filter(r => {
-        if (q && !(searchIndex.get(r.id) ?? '').includes(q)) return false;
+        if (q && searchIndex.size && !(searchIndex.get(r.id) ?? '').includes(q)) return false;
         if (dueView) {
           const due = (r as Collection).dueDate;
           if (!due || !HAS_DUE.includes(r.method)) return false;
