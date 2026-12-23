@@ -1175,6 +1175,14 @@ async function route(req: Request, env: Env, ctx: { waitUntil: (p: Promise<unkno
     if (url.pathname === '/api/ai/agent' && req.method === 'POST') return handleAgent(req, env);
     if (url.pathname === '/api/inbox/quote-pdf' && req.method === 'POST') return handleInboxPdf(req, env);
     if (url.pathname === '/api/push/send' && req.method === 'POST') return handlePushSend(req);
+    // Mesajın bildirimi telefona düştü (sw.js): sohbette çift tik
+    if (url.pathname === '/api/chat/delivered' && req.method === 'POST') {
+      const id = ((await req.json().catch(() => null)) as { id?: unknown } | null)?.id;
+      if (typeof id !== 'string' || !/^[0-9a-f-]{36}$/.test(id)) return json({ error: 'bad_request' }, 400);
+      const key = env.SUPABASE_PUBLISHABLE_KEY || SUPABASE_KEY;
+      const r = await fetch(`${env.SUPABASE_URL || SUPABASE_URL}/rest/v1/rpc/job_message_delivered`, { method: 'POST', headers: { apikey: key, 'content-type': 'application/json' }, body: JSON.stringify({ p_id: id }) });
+      return json({ ok: r.ok }, r.ok ? 200 : 502);
+    }
     if (url.pathname === '/api/rates') return handleRates();
     if (url.pathname === '/share-target') return handleShare(req, url);
     if (url.pathname.startsWith('/api/')) return json({ error: 'not_found' }, 404);

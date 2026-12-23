@@ -2,7 +2,7 @@
  * Mesajlar (WhatsApp düzeni): listede her konu (talep, teklif, sipariş, müşteri) ve düz "Sohbet" tek satır: başlık + son mesaj.
  * Dokununca konuşma açılır (telefonda tam ekran, geniş ekranda listenin sağında). Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Archive, ArrowLeft, Building2, Check, ExternalLink, FileText, Inbox, MessageCircle, MoreVertical, PencilLine, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
@@ -11,6 +11,7 @@ import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobMessage, type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
 import { Bubble, Composer, RemoveAsk, pill, useWide } from './JobChat';
+import { TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
@@ -102,7 +103,10 @@ export const MessagesPanel: React.FC<{
   const sel = subject && rows.find(x => same(subject.job, x.s.job));
   const list = subject ? chat.of(subject.job) : [];
   const live = subject ? sel?.s || subjectOf(subject.job, subject.title) : null;
-  const leave = () => { setSubject(null); setTalkKey(null); setItem(''); setReply(''); setErr(''); setPick(null); setItemPick(false); };
+  // Sohbette cevap verilen mesaj
+  const [quote, setQuote] = useState<JobMessage | null>(null);
+  const onReply = useCallback((m: JobMessage) => setQuote(m), []);
+  const leave = () => { setQuote(null); setSubject(null); setTalkKey(null); setItem(''); setReply(''); setErr(''); setPick(null); setItemPick(false); };
   const choose = (s: Subject) => {
     leave(); setSubject(s);
     chat.load(s.job).catch(() => setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.'));
@@ -175,14 +179,14 @@ export const MessagesPanel: React.FC<{
       )}
       {live.items.length > 0 && !item && <div className="px-3 pt-2"><button type="button" onClick={() => setItemPick(true)} className="h-9 px-3 rounded-lg border border-[#cfe3f3] text-[12.5px] font-bold text-[#025295]">Kalem seç</button></div>}
       <Composer job={live.job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} revise={revise}
-        onSent={m => { if (tab === 'eski') setTab('acik'); keep(m.thread); }} />
+        onSent={m => { if (tab === 'eski') setTab('acik'); if (m) keep(m.thread); }} />
     </Room>
   ) : talkKey ? (
-    <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
+    <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
       onClose={!oldTalk && talkRoom && chat.closeTalk ? () => { chat.closeTalk!(talkRoom.last.createdAt).then(leave, () => setErr('Kapatılamadı, tekrar deneyin.')); } : undefined}
       onRemove={talkRoom && chat.remove ? async () => { for (const m of talkRoom.msgs) await chat.remove!({ id: m.id }); leave(); } : undefined}>
       {oldTalk ? <div className="px-3 py-3 text-center text-[13px] text-slate-500">{err ? <span className="text-rose-700">{err}</span> : 'Bu sohbet kapatıldı.'} <button type="button" onClick={() => { setTab('acik'); openTalk(TALK); }} className="font-bold text-[#025295] h-9 px-1">Yeni mesaj yaz</button></div>
-        : <Composer job={talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL} list={[]} item="" setItem={setItem} reply="" setReply={setReply} err={err} setErr={setErr} quick={false} placeholder="Mesaj yazın" />}
+        : <Composer job={talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL} list={[]} item="" setItem={setItem} reply="" setReply={setReply} err={err} setErr={setErr} quick={false} quote={quote} onQuoteClear={() => setQuote(null)} placeholder="Mesaj yazın" />}
     </Room>
   ) : null;
 
@@ -289,9 +293,11 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?:
 /** Açık konuşma: telefonda tam ekran (geri tuşu arka plana dokunmuş sayılır, listeye döner), geniş ekranda listenin sağında */
 const Room: React.FC<{
   wide: boolean; plain?: boolean; icon: React.ReactNode; title: string; sub?: string; status?: React.ReactNode; msgs: JobMessage[]; children: React.ReactNode;
+  /** Düz sohbette kaydırarak cevap (kapatılmış sohbette yok) */
+  onReply?: (m: JobMessage) => void;
   onBack: () => void; onOpen?: () => void; openLabel?: string; onAnswer?: (m: JobMessage) => (() => void) | undefined; onClose?: () => void; onRemove?: () => Promise<void>; onError: (s: string) => void;
-}> = ({ wide, plain, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
-  const { meId, markRead } = useJobChat()!;
+}> = ({ wide, plain, onReply, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
+  const { meId, markRead, edit, retry, remove } = useJobChat()!;
   const [n, setN] = useState(30);
   const [menu, setMenu] = useState(false);
   const [del, setDel] = useState(false);
@@ -308,6 +314,7 @@ const Room: React.FC<{
     f(); document.addEventListener('visibilitychange', f);
     return () => document.removeEventListener('visibilitychange', f);
   }, [unread, markRead]);
+  const byId = useMemo(() => new Map(msgs.map(m => [m.id, m])), [msgs]);
   const shown = msgs.slice(-n), lastMine = [...msgs].reverse().find(m => m.createdBy === meId);
   const icoBtn = 'w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 shrink-0';
   const body = (
@@ -343,7 +350,8 @@ const Room: React.FC<{
           return (
             <React.Fragment key={m.id}>
               {newDay && <div className="self-center my-0.5 rounded-full bg-white px-3 py-1 text-[11.5px] font-bold text-slate-500">{day}</div>}
-              <Bubble m={m} list={msgs} plain={plain ? (newDay || p.createdBy !== m.createdBy ? 'ad' : 'adsiz') : undefined} showSeen={m === lastMine} onError={onError} onAnswer={onAnswer?.(m)} />
+              {plain ? <TalkBubble m={m} q={m.replyTo ? byId.get(m.replyTo) : undefined} meId={meId} name={newDay || p.createdBy !== m.createdBy} onReply={onReply} edit={onReply ? edit : undefined} retry={retry} remove={remove} onError={onError} />
+                : <Bubble m={m} list={msgs} showSeen={m === lastMine} onError={onError} onAnswer={onAnswer?.(m)} />}
             </React.Fragment>
           );
         })}
