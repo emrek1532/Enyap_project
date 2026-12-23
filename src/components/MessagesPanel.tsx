@@ -10,7 +10,7 @@ import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobMessage, type JobRef, type Thread, cariId, isGenel, isSettled, openRevise, useJobChat } from '../lib/jobChat';
-import { Bubble, Composer, RemoveAsk, pill, replyTarget, useWide } from './JobChat';
+import { Bubble, Composer, RemoveAsk, TypingOr, pill, replyTarget, typingKeys, useWide } from './JobChat';
 import { Ticks, TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
@@ -168,7 +168,7 @@ export const MessagesPanel: React.FC<{
   const canFix = !!live?.quote && !!openRevise(msgs) && live.req?.checkState === 'revize' && canEdit && (live.req.assignedTo === meId || isAdmin);
   const pane = live ? (
     <Room key={`${subject!.job.requestId || ''}|${subject!.job.quoteId || ''}|${subject!.job.purchaseId || ''}`} wide={wide} onBack={leave} onError={setErr}
-      icon={<KindIcon kind={live.kind} />} title={live.title} sub={live.sub} status={st && statusPill(st, toCheck(live))} msgs={msgs}
+      typing={typingKeys(live.job)} icon={<KindIcon kind={live.kind} />} title={live.title} sub={live.sub} status={st && statusPill(st, toCheck(live))} msgs={msgs}
       onOpen={openRecord(live)} openLabel={`${KIND[live.kind].label} aç`} onReply={onJobReply} onAnswer={m => (st?.ask.includes(m) ? () => onJobReply(m) : undefined)}
       onClose={canClose ? () => closeTopic(sel!.t) : undefined}
       onRemove={st && chat.remove ? async () => { await chat.remove!({ thread: st.key }); leave(); } : undefined}>
@@ -183,7 +183,7 @@ export const MessagesPanel: React.FC<{
         onSent={m => { if (tab === 'eski') setTab('acik'); if (m) keep(m.thread); }} />
     </Room>
   ) : talkKey ? (
-    <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
+    <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain typing={oldTalk ? NONE : TALK_KEYS} onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
       onClose={!oldTalk && talkRoom && chat.closeTalk ? () => { chat.closeTalk!(talkRoom.last.createdAt).then(leave, () => setErr('Kapatılamadı, tekrar deneyin.')); } : undefined}
       onRemove={talkRoom && chat.remove ? async () => { for (const m of talkRoom.msgs) await chat.remove!({ id: m.id }); leave(); } : undefined}>
       {oldTalk ? <div className="px-3 py-3 text-center text-[13px] text-slate-500">{err ? <span className="text-rose-700">{err}</span> : 'Bu sohbet kapatıldı.'} <button type="button" onClick={() => { setTab('acik'); openTalk(TALK); }} className="font-bold text-[#025295] h-9 px-1">Yeni mesaj yaz</button></div>
@@ -210,9 +210,9 @@ export const MessagesPanel: React.FC<{
           <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col">
             <div className="divide-y divide-slate-100">
               {flow.map(({ x, talk: k }) => k
-                ? <Row key={k.key} icon={TALK_ICON} title="Sohbet" last={k.last} msgs={k.msgs} meId={meId} active={talkKey === k.key} onClick={() => openTalk(k.key)} />
-                : <Row key={x!.t.key} icon={<KindIcon kind={x!.s.kind} />} title={x!.s.title} sub={x!.s.sub} last={x!.t.last} msgs={x!.t.msgs} meId={meId} status={statusPill(x!.t, toCheck(x!.s), true)} active={st?.key === x!.t.key} onClick={() => choose(x!.s)} />)}
-              {tab === 'acik' && !talk && <Row icon={TALK_ICON} title="Sohbet" msgs={[]} meId={meId} active={talkKey === TALK} onClick={() => openTalk(TALK)} />}
+                ? <Row key={k.key} icon={TALK_ICON} title="Sohbet" last={k.last} msgs={k.msgs} meId={meId} typing={k.key === TALK ? TALK_KEYS : NONE} active={talkKey === k.key} onClick={() => openTalk(k.key)} />
+                : <Row key={x!.t.key} icon={<KindIcon kind={x!.s.kind} />} title={x!.s.title} sub={x!.s.sub} last={x!.t.last} msgs={x!.t.msgs} meId={meId} status={statusPill(x!.t, toCheck(x!.s), true)} typing={typingKeys(x!.s.job)} active={st?.key === x!.t.key} onClick={() => choose(x!.s)} />)}
+              {tab === 'acik' && !talk && <Row icon={TALK_ICON} title="Sohbet" msgs={[]} meId={meId} typing={TALK_KEYS} active={talkKey === TALK} onClick={() => openTalk(TALK)} />}
             </div>
             {!flow.length && tab !== 'acik' && (
               <div className="m-auto text-center text-[13px] text-slate-500 px-6 py-8 max-w-sm">
@@ -253,7 +253,7 @@ const dayLabel = (iso: string) => {
   const d = new Date(iso), n = new Date(), y = new Date(); y.setDate(n.getDate() - 1);
   return d.toDateString() === n.toDateString() ? 'Bugün' : d.toDateString() === y.toDateString() ? 'Dün' : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric' });
 };
-const TALK = 'sohbet';
+const TALK = 'sohbet', TALK_KEYS = ['genel'], NONE: string[] = [];
 interface Talk { key: string; msgs: JobMessage[]; last: JobMessage }
 const TALK_ICON = <span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><MessageCircle className="w-4 h-4" /></span>;
 const hour = (iso: string) => new Date(iso).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
@@ -270,7 +270,7 @@ const statusPill = (t: Thread, check: boolean, short = false) => t.ask.length ? 
   : short || !isSettled(t.msgs) ? null : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
 
 /** Listedeki tek satır: başlık, iş bilgisi, son mesaj (kendi mesajımsa önünde tik: gönderildi / ulaştı / okundu); sağda saat ve okunmamış sayısı */
-const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?: JobMessage; msgs: JobMessage[]; meId: string; status?: React.ReactNode; active: boolean; onClick: () => void }> = ({ icon, title, sub, last, msgs, meId, status, active, onClick }) => {
+const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?: JobMessage; msgs: JobMessage[]; meId: string; status?: React.ReactNode; active: boolean; typing?: string[]; onClick: () => void }> = ({ icon, title, sub, last, msgs, meId, status, active, typing = NONE, onClick }) => {
   const unread = msgs.filter(m => m.toUser === meId && !m.readAt).length;
   return (
     <button type="button" onClick={onClick} className={`w-full text-left px-3 py-3 flex items-start gap-3 ${active ? 'bg-[#EAF5FC]' : 'hover:bg-slate-50'}`}>
@@ -282,7 +282,7 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?:
         </span>
         {sub && <span className="block truncate text-[12px] text-slate-500">{sub}</span>}
         <span className="flex items-center gap-2 mt-0.5">
-          <span className={`flex-1 min-w-0 truncate text-[13.5px] ${unread ? 'font-bold text-slate-900' : 'text-slate-600'}`}>{last ? <>{last.createdBy === meId && (last.local === 'hata' ? <span className="font-bold text-rose-700">Gönderilemedi · </span> : <Ticks m={last} cls="w-4 h-4 mr-1" />)}{last.createdBy === meId ? 'Siz' : last.authorName}: {last.body}</> : 'Mesaj yazmak için dokunun'}</span>
+          <span className={`flex-1 min-w-0 truncate text-[13.5px] ${unread ? 'font-bold text-slate-900' : 'text-slate-600'}`}><TypingOr keys={typing}>{last ? <>{last.createdBy === meId && (last.local === 'hata' ? <span className="font-bold text-rose-700">Gönderilemedi · </span> : <Ticks m={last} cls="w-4 h-4 mr-1" />)}{last.createdBy === meId ? 'Siz' : last.authorName}: {last.body}</> : 'Mesaj yazmak için dokunun'}</TypingOr></span>
           {status}
           {unread > 0 && <span aria-label={`${unread} okunmamış`} className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-[#006DBB] text-white text-[11px] font-bold inline-flex items-center justify-center">{unread}</span>}
         </span>
@@ -293,11 +293,11 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?:
 
 /** Açık konuşma: telefonda tam ekran (geri tuşu arka plana dokunmuş sayılır, listeye döner), geniş ekranda listenin sağında */
 const Room: React.FC<{
-  wide: boolean; plain?: boolean; icon: React.ReactNode; title: string; sub?: string; status?: React.ReactNode; msgs: JobMessage[]; children: React.ReactNode;
+  wide: boolean; plain?: boolean; typing?: string[]; icon: React.ReactNode; title: string; sub?: string; status?: React.ReactNode; msgs: JobMessage[]; children: React.ReactNode;
   /** Kaydırarak cevap (kapatılmış sohbette yok) */
   onReply?: (m: JobMessage) => void;
   onBack: () => void; onOpen?: () => void; openLabel?: string; onAnswer?: (m: JobMessage) => (() => void) | undefined; onClose?: () => void; onRemove?: () => Promise<void>; onError: (s: string) => void;
-}> = ({ wide, plain, onReply, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
+}> = ({ wide, plain, typing = NONE, onReply, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
   const { meId, markRead, edit, retry, remove } = useJobChat()!;
   const [n, setN] = useState(30);
   const [menu, setMenu] = useState(false);
@@ -316,6 +316,7 @@ const Room: React.FC<{
     return () => document.removeEventListener('visibilitychange', f);
   }, [unread, markRead]);
   const byId = useMemo(() => new Map(msgs.map(m => [m.id, m])), [msgs]);
+  const [openedAt] = useState(() => new Date().toISOString());
   const shown = msgs.slice(-n);
   const icoBtn = 'w-10 h-10 flex items-center justify-center rounded-full hover:bg-slate-100 shrink-0';
   const body = (
@@ -326,7 +327,7 @@ const Room: React.FC<{
           {icon}
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-x-2 gap-y-0.5 flex-wrap"><h3 className="text-[14.5px] font-black text-slate-900 leading-snug break-words">{title}</h3>{status}</div>
-            {sub && <div className="text-[12px] text-slate-500 truncate">{sub}</div>}
+            <div className="text-[12px] text-slate-500 truncate empty:hidden"><TypingOr keys={typing}>{sub}</TypingOr></div>
           </div>
           {onOpen && <button type="button" onClick={onOpen} aria-label={openLabel} title={openLabel} className={`${icoBtn} text-[#025295]`}><ExternalLink className="w-[18px] h-[18px]" /></button>}
           {(onClose || onRemove) && <button type="button" onClick={() => { setMenu(!menu); setDel(false); }} aria-expanded={menu} aria-label="Konuşma işlemleri" className={`${icoBtn} text-slate-600`}><MoreVertical className="w-5 h-5" /></button>}
@@ -351,7 +352,7 @@ const Room: React.FC<{
           return (
             <React.Fragment key={m.id}>
               {newDay && <div className="self-center my-0.5 rounded-full bg-white px-3 py-1 text-[11.5px] font-bold text-slate-500">{day}</div>}
-              {plain ? <TalkBubble m={m} q={m.replyTo ? byId.get(m.replyTo) : undefined} meId={meId} name={newDay || p.createdBy !== m.createdBy} onReply={onReply} edit={onReply ? edit : undefined} retry={retry} remove={remove} onError={onError} />
+              {plain ? <TalkBubble m={m} fresh={m.createdAt > openedAt} q={m.replyTo ? byId.get(m.replyTo) : undefined} meId={meId} name={newDay || p.createdBy !== m.createdBy} onReply={onReply} edit={onReply ? edit : undefined} retry={retry} remove={remove} onError={onError} />
                 : <Bubble m={m} list={msgs} name={newDay || p.createdBy !== m.createdBy} onError={onError} onReply={onReply!} onAnswer={onAnswer?.(m)} />}
             </React.Fragment>
           );

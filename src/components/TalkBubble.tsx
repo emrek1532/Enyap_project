@@ -27,7 +27,9 @@ export interface TalkActions {
 export const TalkBubble = React.memo<{ m: JobMessage; q?: JobMessage; meId: string; name: boolean;
   /** İş konuşması ekleri: üstte revize/kalem, metin sonunda termin tarihi, altta soru durumu ve düğmeleri, saat yazısı */
   top?: React.ReactNode; tail?: React.ReactNode; foot?: React.ReactNode; time?: string; first?: boolean;
-} & TalkActions>(({ m, q, meId, name, top, tail, foot, time, first, onReply, edit, retry, remove, onError }) => {
+  /** Konuşma açıkken gelen/yazılan mesaj: hafif belirerek girer */
+  fresh?: boolean;
+} & TalkActions>(({ m, q, meId, name, top, tail, foot, time, first, fresh, onReply, edit, retry, remove, onError }) => {
   const me = m.createdBy === meId, onlyFile = !!m.file && m.body === m.file.name;
   const [mode, setMode] = useState<'' | 'menu' | 'edit' | 'sil'>('');
   const [text, setText] = useState('');
@@ -85,7 +87,7 @@ export const TalkBubble = React.memo<{ m: JobMessage; q?: JobMessage; meId: stri
   const copy = () => { setMode(''); navigator.clipboard?.writeText(m.body).catch(() => onError('Kopyalanamadı.')); };
 
   return (
-    <div ref={row} data-mid={m.id} className={`relative flex flex-col ${first ? 'mt-auto' : ''} ${me ? 'items-end' : 'items-start'}`}>
+    <div ref={row} data-mid={m.id} className={`relative flex flex-col ${fresh ? 'chat-in' : ''} ${first ? 'mt-auto' : ''} ${me ? 'items-end' : 'items-start'}`}>
       <span ref={icon} aria-hidden style={{ opacity: 0 }} className="absolute left-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-slate-100 text-[#025295] flex items-center justify-center"><Reply className="w-4 h-4" /></span>
       <div ref={box} onPointerDown={down} onPointerMove={drag} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}
         onContextMenu={e => { if ((e.target as Element).closest('a,textarea')) return; e.preventDefault(); if (!mode && !m.local) { end(false); setMode('menu'); } }}

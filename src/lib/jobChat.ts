@@ -7,6 +7,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase';
 import { closeChatNotification } from './push';
+import { typingDone } from './typing';
 import { useLiveList } from './liveList';
 import { uploadFile, type ReqFile } from './requests';
 
@@ -135,15 +136,18 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const [map, setMap] = useState<Map<string, JobMessage>>(() => new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const loaded = useRef(new Set<string>());
+  const readHere = useRef(new Set<string>());
   const put = useCallback((rows: JobMessage[]) => setMap(m => {
-    // Geç gelen eski hâl yeniyi ezmesin
-    const fresh = rows.filter(r => !m.has(r.id) || m.get(r.id)!.updatedAt <= r.updatedAt);
+    // Geç gelen eski hâl yeniyi ezmesin; burada okunan mesaj "ulaştı" kaydıyla yeniden okunmamış olmasın; aynısı gelirse çizim olmasın
+    const fresh = rows.filter(r => !m.has(r.id) || m.get(r.id)!.updatedAt <= r.updatedAt)
+      .map(r => (!r.readAt && readHere.current.has(r.id) ? { ...r, readAt: m.get(r.id)?.readAt || r.updatedAt } : r))
+      .filter(r => { const o = m.get(r.id); return !o || JSON.stringify(o) !== JSON.stringify(r); });
     if (!fresh.length) return m;
     const n = new Map(m); fresh.forEach(r => n.set(r.id, r)); return n;
   }), []);
   // "Daha eskileri getir" buradan sürer: ilk liste sınıra takıldıysa son gelen mesajdan, takılmadıysa 14 gün öncesinden
   const oldest = useRef<string | null>(null);
-  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => put([m])), setAll: rows => { if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt; put(rows); }, upsert: r => put([r]) });
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => { if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }), setAll: rows => { if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt; put(rows); }, upsert: r => put([r]) });
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
@@ -234,7 +238,11 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     const at = new Date().toISOString();
     setMap(old => { const n = new Map(old); old.forEach(m => { if (m.thread === thread && m.toUser === meId && !m.readAt) n.set(m.id, { ...m, readAt: at }); }); return n; });
     closeChatNotification(thread).catch(() => undefined);
-    supabase.rpc('job_thread_read', { p_thread: thread }).then(() => undefined, () => undefined);
+    const ids = [...mapRef.current.values()].filter(m => m.thread === thread && m.toUser === meId && !m.readAt).map(m => m.id);
+    ids.forEach(i => readHere.current.add(i));
+    // Sunucuya yazılamadıysa sonraki okumada yeniden okunmamış görünür ve tekrar denenir
+    const undo = () => ids.forEach(i => readHere.current.delete(i));
+    supabase.rpc('job_thread_read', { p_thread: thread }).then(r => { if (r.error) undo(); }, undo);
   }, [meId]);
   const close = useCallback(async (id: string) => {
     must(await supabase.rpc('job_question_close', { p_id: id }));

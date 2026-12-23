@@ -8,6 +8,7 @@ import { JobMessage, JobRef, canEditMsg, cariId, isGenel, isAnswered, isOpenQ, i
 import { fileUrl } from '../lib/requests';
 import { localDay } from '../lib/dates';
 import { TalkBubble } from './TalkBubble';
+import { sendTyping, stopTyping, useTyping } from '../lib/typing';
 
 /** Hazır sorular (cevap elle yazılır; hazır cevap düğmesi yok, kullanıcı istemedi) */
 const ASK: Record<string, string> = {
@@ -182,6 +183,16 @@ export const replyTarget = (m: JobMessage, asks: JobMessage[]) => asks.find(q =>
 
 const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İskonto', 'Vade / ödeme', 'Adet / birim'];
 
+/** "yazıyor…" için konuşmanın anahtarları; düz sohbetin hepsi tek konuşmadır */
+export const typingKeys = (j: Pick<JobRef, 'quoteId' | 'requestId' | 'purchaseId'>) => (isGenel(j.quoteId) ? ['genel'] : [j.quoteId, j.requestId, j.purchaseId].filter((x): x is string => !!x));
+/** Biri yazıyorsa "Sıla yazıyor…", değilse verilen içerik */
+export const TypingOr: React.FC<{ keys: string[]; children?: React.ReactNode }> = ({ keys, children }) => {
+  const who = useTyping(keys);
+  return who ? <span className="font-bold text-emerald-700" aria-live="polite">{who} yazıyor<span className="typing-dots" aria-hidden><i>.</i><i>.</i><i>.</i></span></span> : <>{children}</>;
+};
+/** Tarayıcı kutuyu kendi büyütüyorsa her harfte ölçüm yapılmaz (uzun konuşmada yazarken takılıyordu) */
+const GROWS = typeof CSS !== 'undefined' && !!CSS.supports?.('field-sizing', 'content');
+
 /** Yazma kutusu: hazır sorular, dosya, (Mesajlar'da) revize */
 export const Composer: React.FC<{
   job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void; reply: string; setReply: (s: string) => void;
@@ -205,10 +216,12 @@ export const Composer: React.FC<{
   const kinds = topic ? [] : item ? ['termin', 'stok', 'muadil', 'fiyat'] : job.src === 'siparis' ? ['yol', 'termin'] : job.quoteId ? ['termin', 'stok', 'fiyat'] : ['ne_zaman', 'termin', 'stok'];
   useEffect(() => { setRev(false); }, [job.quoteId, job.requestId, job.purchaseId]);
 
+  useEffect(() => stopTyping, []);
   useLayoutEffect(() => { if (quote) { setRev(false); ta.current?.focus(); } }, [quote]);
   useLayoutEffect(() => { if (reply && reply !== 'yeni') ta.current?.focus(); }, [reply]);
 
   const done = (sent: string) => {
+    stopTyping();
     setText(t => (t === sent ? '' : t)); setItem(''); setReply(''); setRev(false);
     if (ta.current) ta.current.style.height = '';
   };
@@ -266,9 +279,13 @@ export const Composer: React.FC<{
           <input type="file" className="hidden" accept="image/*,.pdf,.xlsx,.xls,.csv,.doc,.docx" onChange={e => { const f = e.target.files?.[0]; e.target.value = ''; if (f) go(text, { file: f }); }} />
         </label>
         <textarea ref={ta} value={text} rows={1} aria-label="Mesaj" placeholder={rev ? 'Ne düzeltilsin?' : target || quote ? 'Cevabınızı yazın' : placeholder || 'Sorunuzu yazın'}
-          onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(110, e.target.scrollHeight + 2)}px`; }}
+          onChange={e => { 
+            const v = e.target.value; setText(v);
+            if (v.trim() && !rev) sendTyping(typingKeys(job)); else stopTyping();
+            if (!GROWS) { e.target.style.height = 'auto'; e.target.style.height = `${Math.min(110, e.target.scrollHeight + 2)}px`; }
+          }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); go(text); } }}
-          className="flex-1 min-w-0 resize-none rounded-3xl border border-slate-300 px-4 py-2.5 text-[16px] sm:text-[14px] leading-snug focus:outline-none focus:border-[#006DBB]" />
+          className="flex-1 min-w-0 max-h-[110px] [field-sizing:content] resize-none rounded-3xl border border-slate-300 px-4 py-2.5 text-[16px] sm:text-[14px] leading-snug focus:outline-none focus:border-[#006DBB]" />
         <button type="submit" onMouseDown={e => e.preventDefault()} disabled={busy || !text.trim()} aria-label="Gönder" className="w-11 h-11 rounded-full bg-[#006DBB] text-white flex items-center justify-center shrink-0 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}</button>
       </form>
     </>
@@ -309,6 +326,7 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
         ))}
       </div>
       <div className="shrink-0 bg-white border-t border-slate-200 pb-safe">
+        <div className="px-4 text-[12.5px] empty:hidden pt-1.5"><TypingOr keys={typingKeys(job)} /></div>
         <Composer job={job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quote={quote} onQuoteClear={() => setQuote(null)} />
       </div>
     </>
