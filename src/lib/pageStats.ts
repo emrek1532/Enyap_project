@@ -2,7 +2,7 @@ import { companyExpenses, notIade } from './constants';
 import { trNum, trMoney } from './num';
 import { AppData, Collection, Expense, Quote } from '../types';
 import { dayOf } from './dates';
-import { followDue, isPassive, isPendingQuote } from './quoteRules';
+import { isPassive, isPendingQuote } from './quoteRules';
 import { Rates, quoteTry } from './rates';
 
 /** Sayfa başlığındaki (koyu bant) özet rakam */
@@ -15,7 +15,6 @@ const n = (v: number) => trNum(v);
 /** Bekleyen + pasif: "8 teklif · 3 pasif" */
 const pendSub = (l: Quote[]) => { const p = l.filter(isPassive).length; return `${n(l.length)} teklif${p ? ` · ${n(p)} pasif` : ''}`; };
 /** Takip edilecek (3 günden uzun cevapsız) sayısı bekleyen kutusunun alt satırında */
-const followSub = (f: number) => (f ? ` · ${n(f)} takip` : '');
 const sumTry = (l: (Collection | Expense)[]) => l.filter(x => (x.currency || 'TRY') === 'TRY').reduce((t, x) => t + (x.amount || 0), 0);
 
 /**
@@ -42,19 +41,17 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
     const all = view.quotes.filter(q => q.status !== 'iptal');
     const won = all.filter(q => q.status === 'onaylandi');
     const pend = view.quotes.filter(q => q.status === 'gonderildi');
-    const follow = view.quotes.filter(q => followDue(q)).length;
     const av = all.reduce((a, q) => a + qv(q), 0), wv = won.reduce((a, q) => a + qv(q), 0);
     return [
       { label: `${view.label} verilen`, value: lira(av), sub: `${n(all.length)} teklif` },
       { label: `${view.label} onaylanan`, value: lira(wv), sub: `${n(won.length)} teklif · %${av ? Math.round((wv / av) * 100) : 0} dönüşüm` },
-      { label: `${view.label} bekleyen`, value: lira(pend.reduce((a, q) => a + qv(q), 0)), sub: pendSub(pend) + followSub(follow) },
+      { label: `${view.label} bekleyen`, value: lira(pend.reduce((a, q) => a + qv(q), 0)), sub: pendSub(pend) },
     ];
   }
   if (tab === 'quotes') {
     const month = quotes.filter(q => inR(q.createdAt, mFrom) && q.status !== 'iptal');
     const won = month.filter(q => q.status === 'onaylandi');
     const pend = month.filter(q => q.status === 'gonderildi');
-    const follow = quotes.filter(q => followDue(q)).length;
     const mv = month.reduce((a, q) => a + qv(q), 0), wv = won.reduce((a, q) => a + qv(q), 0);
     const pv = pend.reduce((a, q) => a + qv(q), 0);
     // Geçen ayın aynı gün aralığı (1 → bugünün günü; ay kısaysa ay sonu)
@@ -65,7 +62,7 @@ export function pageStats(tab: string, d: AppData, rates: Rates, now = new Date(
     return [
       { label: 'Bu ay verilen', value: lira(mv), sub: `${n(month.length)} teklif`, trend: trend(mv, sum(prev)) },
       { label: 'Bu ay onaylanan', value: lira(wv), sub: `${n(won.length)} teklif · %${mv ? Math.round((wv / mv) * 100) : 0} dönüşüm`, trend: trend(wv, sum(prev.filter(q => q.status === 'onaylandi'))) },
-      { label: 'Bu ay bekleyen', value: lira(pv), sub: pendSub(pend) + followSub(follow), trend: trend(pv, sum(prev.filter(q => q.status === 'gonderildi'))) },
+      { label: 'Bu ay bekleyen', value: lira(pv), sub: pendSub(pend), trend: trend(pv, sum(prev.filter(q => q.status === 'gonderildi'))) },
     ];
   }
   if (tab === 'customers') {

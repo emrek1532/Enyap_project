@@ -3,7 +3,7 @@ import React, { useRef, useState } from 'react';
 export interface SwipeAction { key: string; label: string; icon?: React.ReactNode; cls: string; onClick: () => void }
 
 /**
- * Telefonda kartı sola kaydırınca hızlı işlem düğmeleri açılır (Onayla, Ara, Yarın ara…).
+ * Telefonda kartı sola kaydırınca hızlı işlem düğmeleri açılır (Onayla, Ara…).
  * Dikey kaydırmayı bozmaz: hareket yataysa kart kayar, dikeyse sayfa kayar.
  */
 export const SwipeRow: React.FC<{ actions: SwipeAction[]; children: React.ReactNode }> = ({ actions, children }) => {
