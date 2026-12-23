@@ -49,7 +49,6 @@ import { HERO_IMG, PageHeader, SECTION_META, SECTION_SUB } from './components/Se
 import { Sidebar } from './components/Sidebar';
 import { isOrderWaiting, nextRev, quoteNo, supersededMap } from './lib/quoteRules';
 import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
-import type { VoiceResult } from './components/VoiceCommand';
 import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
 import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
@@ -259,7 +258,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [openMikro, setOpenMikro] = useState<boolean | File>(false); // File: paylaşılan Mikro bakiye dosyası
   // Ana sayfadan "Tahsilat / Harcama Ekle" ile gelince form açık başlasın
   const [ledgerStartNew, setLedgerStartNew] = useState<'collections' | 'expenses' | null>(null);
-  // Hızlı kısayol penceresi (Ara, Tekliflere sor, Teklif hazırla, Sesle kayıt)
+  // Hızlı kısayol penceresi (Ara · Sor)
   const [toolMode, setToolMode] = useState<ToolMode | null>(null);
 
   // Sayfa geçişleri tarayıcı geçmişine yazılır: telefonun geri tuşu pencereyi kapatır, sayfadan ana sayfaya döner
@@ -345,7 +344,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [quoteCustomer, setQuoteCustomer] = useState<Customer | null>(null);
   // Sesli asistanın hazırladığı taslaklar
   const [quoteDraft, setQuoteDraft] = useState<Partial<Quote> | null>(null);
-  const [ledgerDraft, setLedgerDraft] = useState<Partial<Collection & Expense> | null>(null);
   const [printableQuote, setPrintableQuote] = useState<Quote | null>(null);
   const [editingQuote, setEditingQuote] = useState<Quote | null>(null);
   // Satın Alma'dan açılan teklif: sayfa değişmez, teklif siparişin üstünde açılır; kapatınca sipariş yerinde kalır
@@ -1155,15 +1153,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
   const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';
   const toolAllow = { quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') };
-  const tools = toolList(tabAllowed('quotes'), toolAllow, allowed(profile, 'ai'));
+  const tools = toolList(tabAllowed('quotes'));
   const canRemove = allowed(profile, 'remove');
   const canCustomers = can(profile, 'customers', 'edit');
-  const handleVoice = (r: VoiceResult) => {
-    if (r.kind === 'quote') { setQuoteDraft(r.draft); setIsNewQuoteOpen(true); return; }
-    setLedgerDraft(r.draft);
-    setLedgerStartNew(r.kind === 'collection' ? 'collections' : 'expenses');
-    setActiveTab(r.kind === 'collection' ? 'collections' : 'expenses');
-  };
   const noRemove = () => setShareError('Kayıt silme yetkiniz yok. Yöneticinizden isteyin.');
   const openTool = (m: ToolMode) => { setToolMode(m); try { localStorage.setItem('home-assistant', m); } catch { /* */ } };
 
@@ -1448,8 +1440,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onDelete={canRemove ? handleDeleteCollection : noRemove}
             startNew={ledgerStartNew === 'collections'}
             canNew={toolAllow.collection}
-            startDraft={ledgerDraft}
-            onStartNewHandled={() => { setLedgerStartNew(null); setLedgerDraft(null); }}
+            onStartNewHandled={() => setLedgerStartNew(null)}
             onViewChange={setLedgerView}
             userName={userName}
             quotes={liveQuotes}
@@ -1478,8 +1469,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onDelete={canRemove ? handleDeleteExpense : noRemove}
             startNew={ledgerStartNew === 'expenses'}
             canNew={toolAllow.expense}
-            startDraft={ledgerDraft}
-            onStartNewHandled={() => { setLedgerStartNew(null); setLedgerDraft(null); }}
+            onStartNewHandled={() => setLedgerStartNew(null)}
             onViewChange={setLedgerView}
           />
         )}
@@ -1523,8 +1513,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           onClose={() => setToolMode(null)}
           quotes={liveQuotes}
           customers={data.customers || []}
-          allow={toolAllow}
-          onVoice={handleVoice}
           onOpenQuote={showQuote}
           onOpenCustomer={name => { setFocusCustomer(name); setActiveTab('customers'); }}
           ai={allowed(profile, 'ai')}

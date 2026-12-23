@@ -1,8 +1,6 @@
 /**
  * Enyap Worker: statik siteyi sunar, /api/* isteklerini burada karşılar.
- * POST /api/ai/voice — kaydedilen sesi Whisper ile yazıya çevirir, sonra yapılandırılmış taslağa çevirir.
  * POST /api/inbox/quote-pdf — iPhone/iPad Kestirmeler'den teklif PDF'i (kişiye özel anahtarla); teklif olarak kaydeder (PDF saklanmaz).
- * POST /api/ai/request — müşteri talebini (el yazısı fotoğrafı ya da yazı) ürün satırlarına ayırır.
  * Anlama: ANTHROPIC_API_KEY tanımlıysa Claude, değilse Cloudflare Workers AI (ücretsiz kota) kullanılır.
  * Anahtarlar tarayıcıya hiç gitmez.
  */
@@ -12,7 +10,7 @@ import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, quoteTotals, readOwnPd
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
-  /** Cloudflare Workers AI (ücretsiz günlük kota): ses → yazı (Whisper) ve metni anlama (Llama) */
+  /** Cloudflare Workers AI (ücretsiz günlük kota): fiyat listesi, eşleştirme ve sorular */
   AI?: { run: (model: string, input: Record<string, unknown>) => Promise<any> };
   ANTHROPIC_API_KEY?: string;
   SUPABASE_URL?: string;
@@ -21,18 +19,11 @@ interface Env {
 
 const SUPABASE_URL = 'https://aaduhhdwemnyqhnttcat.supabase.co';
 const SUPABASE_KEY = 'sb_publishable_r-RVHM4n_fEKQ5pX-L_kvQ_Cg2CDu5r';
-const MODEL = 'claude-opus-5-5';
 // Fiyat listesi sayfaları için hızlı ve ucuz Claude modeli
 const PRICELIST_MODEL = 'claude-haiku-5-5';
-const WHISPER = '@cf/openai/whisper-large-v3-turbo';
 const LLAMA = '@cf/meta/llama-3.3-70b-instruct-fp8-fast';
 // Fiyat listesi sayfaları için küçük ve ucuz model (68 sayfalık katalog günlük ücretsiz kotaya sığsın)
 const LLAMA_SMALL = '@cf/meta/llama-3.1-8b-instruct-fast';
-
-// Whisper'a sektör kelimelerini önceden söyler: "kollektör", "PPR", "yarım parmak" gibi kelimeler doğru yazılsın
-const VOCAB = 'Teklif, tahsilat, harcama. Radyatör vanası, köşe vana, düz vana, termostatik vana, kollektör, PPR boru, ' +
-  'PEX boru, kombi, baca, genleşme tankı, sirkülasyon pompası, dirsek, manşon, nipel, rakor, küresel vana, panel radyatör, ' +
-  'yarım parmak, üç çeyrek, bir parmak, yüzde otuz iskonto, adet, metre, takım, peşin, 60 gün vade, çek, havale, Halkbank, Ziraat.';
 
 const json = (body: unknown, status = 200) =>
   new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -84,250 +75,14 @@ function withUsage(req: Request, env: Env, ctx: { waitUntil: (p: Promise<unknown
 const nullable = (schema: Record<string, unknown>) => ({ anyOf: [schema, { type: 'null' }] });
 const str = { type: 'string' };
 const num = { type: 'number' };
-const currency = { type: 'string', enum: ['TRY', 'USD', 'EUR'] };
 const obj = (properties: Record<string, unknown>) => ({
   type: 'object', properties, required: Object.keys(properties), additionalProperties: false,
 });
 
-const SCHEMA = obj({
-  intent: { type: 'string', enum: ['quote', 'collection', 'expense', 'unknown'] },
-  reply: str,
-  quote: nullable(obj({
-    customerName: nullable(str),
-    city: nullable(str),
-    paymentTerm: nullable({ type: 'string', enum: ['PEŞİN', 'KREDİ KARTI', '60 GÜN', '90 GÜN'] }),
-    notes: nullable(str),
-    items: {
-      type: 'array',
-      items: obj({
-        query: str,
-        code: nullable(str),
-        quantity: nullable(num),
-        unit: nullable({ type: 'string', enum: ['Adet', 'Metre', 'Takım', 'Paket', 'Kg', 'Set'] }),
-        unitPrice: nullable(num),
-        currency: nullable(currency),
-        discount: nullable(num),
-      }),
-    },
-  })),
-  collection: nullable(obj({
-    customerName: nullable(str),
-    amount: nullable(num),
-    currency: nullable(currency),
-    method: nullable(str),
-    date: nullable(str),
-    bankName: nullable(str),
-    bankBranch: nullable(str),
-    checkNo: nullable(str),
-    dueDate: nullable(str),
-    description: nullable(str),
-  })),
-  expense: nullable(obj({
-    category: nullable(str),
-    amount: nullable(num),
-    currency: nullable(currency),
-    method: nullable(str),
-    region: nullable(str),
-    date: nullable(str),
-    description: nullable(str),
-  })),
-});
-
-const SYSTEM = `Sen Enyap Isı'nın (ısıtma / tesisat malzemesi satan bir firma) teklif ve takip uygulamasındaki sesli asistansın.
-Kullanıcı araç kullanırken konuşarak kayıt giriyor; konuşma metni Türkçe ses tanımadan geliyor ve hatalı yazılmış kelimeler, sayıların yazıyla söylenmesi ("iki yüz elli", "bir buçuk"), noktalama eksikliği içerebilir.
-
-Görevin metni üç kayıt türünden birine çevirmek:
-- quote: müşteriye fiyat teklifi (müşteri, şehir, ödeme vadesi, malzeme kalemleri, not)
-- collection: yapılan tahsilat (müşteriden alınan çek / nakit / havale vb.)
-- expense: yapılan harcama (yakıt, yemek, konaklama vb.)
-Hiçbirine uymuyorsa intent = "unknown".
-
-Kurallar:
-- Sadece söyleneni yaz; söylenmeyen alanı null bırak. Fiyat, miktar, tarih uydurma.
-- Müşteri adını verilen KAYITLI MÜŞTERİLER listesinde en yakın eşleşmeyle yaz (ör. "enorpa" → "Enorpa Enerji"). Listede yoksa söylendiği gibi yaz.
-- Malzeme kaleminde "query" alanına malzemeyi katalogda aramaya uygun kısa bir ifade yaz (ör. "1/2 köşe radyatör vanası kalde"). Ölçüleri 1/2, 3/4, 1 1/4 gibi rakamla yaz ("yarım parmak" → 1/2, "üç çeyrek" → 3/4). Kod söylendiyse "code" alanına büyük harfle yaz.
-- İskonto yüzde olarak sayı ("yüzde kırk beş" → 45). Para birimi söylenmediyse null; "dolar" USD, "euro/avro" EUR, "lira/TL" TRY.
-- Tarihler YYYY-AA-GG biçiminde; "bugün", "dün", "ayın sonu" gibi ifadeleri BUGÜN'e göre hesapla.
-- Tahsilat şekli şunlardan biri olmalı: Çek, Nakit, Havale/EFT, Kredi Kartı, Senet.
-- Harcamada kategori ve ödeme şekli için verilen listelerden en uygununu seç.
-- reply: kullanıcıya sesli okunacak, ne anladığını özetleyen tek kısa Türkçe cümle (ör. "Enorpa Enerji için 2 kalemli teklif hazırladım, kontrol edip kaydedin."). Eksik önemli bilgi varsa reply'da kısaca belirt.`;
-
-type Body = {
-  text?: string; audio?: string; today?: string; customers?: string[]; expenseCategories?: string[];
-  expenseMethods?: string[]; regions?: string[]; banks?: string[]; textOnly?: boolean;
-};
-
-class ParseError extends Error {
-  constructor(public code: string, message: string, public status = 502) { super(message); }
-}
-
-const fold = (s: string) => s.replace(/[İIı]/g, 'i').replace(/[Şş]/g, 's').replace(/[Ğğ]/g, 'g').replace(/[Üü]/g, 'u')
-  .replace(/[Öö]/g, 'o').replace(/[Çç]/g, 'c').toLowerCase();
-const GENERIC = new Set(['ltd', 'sti', 'san', 'tic', 'ins', 'insaat', 'enerji', 'muh', 'muhendislik', 'mekanik', 'isi', 'sistemleri',
-  'ticaret', 'sanayi', 'limited', 'sirketi', 'as', 've', 'yapi', 'tesisat', 'dogalgaz']);
-
-/** Söylenen metne benzeyen müşterileri öne alır (modele 1500 müşteri yerine en olası 30'u gider) */
-function likelyCustomers(text: string, customers: string[], max = 30): string[] {
-  const words = fold(text).split(/[^a-z0-9]+/).filter(w => w.length >= 3);
-  const scored = customers.map(c => {
-    let sc = 0;
-    for (const t of fold(c).split(/[^a-z0-9]+/).filter(t => t.length >= 3)) {
-      const p = t.slice(0, 4);
-      if (words.some(w => w.startsWith(p) || p.startsWith(w.slice(0, 4)))) sc += GENERIC.has(t) ? 0.3 : 1 + t.length / 10;
-    }
-    return { c, sc };
-  }).filter(x => x.sc >= 1).sort((a, b) => b.sc - a.sc);
-  return scored.slice(0, max).map(x => x.c);
-}
-
-function referenceText(body: Body, text: string, full: boolean) {
-  const list = (xs: string[] | undefined, max: number) => (xs || []).slice(0, max).map(x => String(x).slice(0, 80)).join('\n');
-  const customers = full ? body.customers : likelyCustomers(text, body.customers || []);
-  return [
-    `KAYITLI MÜŞTERİLER${full ? '' : ' (söylenene en çok benzeyenler)'}:\n${list(customers, 1500) || '(benzeyen yok)'}`,
-    `HARCAMA KATEGORİLERİ:\n${list(body.expenseCategories, 100)}`,
-    `HARCAMA ÖDEME ŞEKİLLERİ:\n${list(body.expenseMethods, 50)}`,
-    `BÖLGELER:\n${list(body.regions, 200)}`,
-    `BANKALAR:\n${list(body.banks, 100)}`,
-  ].join('\n\n');
-}
-
-const userText = (body: Body, text: string) =>
-  `BUGÜN: ${body.today || new Date().toISOString().slice(0, 10)}\n\nKONUŞMA:\n${text}`;
-
-async function parseWithClaude(text: string, body: Body, env: Env) {
-  const client = new Anthropic({ apiKey: env.ANTHROPIC_API_KEY });
-  try {
-    const response = await client.beta.messages.create({
-      model: MODEL,
-      max_tokens: 4000,
-      betas: ['server-side-fallback-2026-07-01'],
-      fallbacks: 'default',
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
-      system: [
-        { type: 'text', text: SYSTEM },
-        { type: 'text', text: referenceText(body, text, true), cache_control: { type: 'ephemeral' } },
-      ],
-      messages: [{ role: 'user', content: userText(body, text) }],
-    });
-    if (response.stop_reason === 'refusal') throw new ParseError('refusal', 'Bu istek işlenemedi.', 422);
-    const out = response.content.find(b => b.type === 'text');
-    if (!out || out.type !== 'text') throw new ParseError('empty', 'Cevap alınamadı.');
-    return JSON.parse(out.text);
-  } catch (err) {
-    if (err instanceof ParseError) throw err;
-    if (err instanceof Anthropic.AuthenticationError) throw new ParseError('bad_key', 'Yapay zeka anahtarı geçersiz.', 503);
-    if (err instanceof Anthropic.RateLimitError) throw new ParseError('rate_limit', 'Çok fazla istek, biraz sonra tekrar deneyin.', 429);
-    if (err instanceof Anthropic.APIError) throw new ParseError('api', `Yapay zeka hatası (${err.status}).`);
-    if (err instanceof SyntaxError) throw new ParseError('parse', 'Cevap okunamadı.');
-    throw new ParseError('unknown', 'Beklenmeyen hata.', 500);
-  }
-}
-
-// Llama için şema: anyOf yerine ["tip", "null"] (JSON modunun desteklediği sade biçim)
-const n = (type: string, extra: Record<string, unknown> = {}) => ({ type: [type, 'null'], ...extra });
-const lobj = (properties: Record<string, unknown>, nullable = false) => ({
-  type: nullable ? ['object', 'null'] : 'object', properties, required: Object.keys(properties),
-});
-const LLAMA_SCHEMA = lobj({
-  intent: { type: 'string', enum: ['quote', 'collection', 'expense', 'unknown'] },
-  reply: { type: 'string' },
-  quote: lobj({
-    customerName: n('string'), city: n('string'), paymentTerm: n('string'), notes: n('string'),
-    items: {
-      type: 'array',
-      items: lobj({
-        query: { type: 'string' }, code: n('string'), quantity: n('number'), unit: n('string'),
-        unitPrice: n('number'), currency: n('string'), discount: n('number'),
-      }),
-    },
-  }, true),
-  collection: lobj({
-    customerName: n('string'), amount: n('number'), currency: n('string'), method: n('string'), date: n('string'),
-    bankName: n('string'), bankBranch: n('string'), checkNo: n('string'), dueDate: n('string'), description: n('string'),
-  }, true),
-  expense: lobj({
-    category: n('string'), amount: n('number'), currency: n('string'), method: n('string'),
-    region: n('string'), date: n('string'), description: n('string'),
-  }, true),
-});
-
-const LLAMA_EXTRA = `
-Cevabın SADECE istenen JSON olsun. Kullanılmayan kayıt türlerini null yaz.
-paymentTerm şunlardan biri ya da null: "PEŞİN", "KREDİ KARTI", "60 GÜN", "90 GÜN".
-unit şunlardan biri ya da null: "Adet", "Metre", "Takım", "Paket", "Kg", "Set". currency: "TRY", "USD", "EUR" ya da null.
-Her söylenen malzeme ayrı bir kalemdir; miktarı ve birimi o kalemin önünde/arkasında söylenendir.
-Örnek: "Enorpa için teklif, 50 adet yarım parmak köşe radyatör vanası Kalde, 20 metre 20'lik PPR boru, yüzde 30 iskonto"
-→ items: [{query:"1/2 köşe radyatör vanası kalde", quantity:50, unit:"Adet", discount:30, ...}, {query:"20 ppr boru", quantity:20, unit:"Metre", discount:30, ...}]`;
-
-async function parseWithWorkersAI(text: string, body: Body, env: Env) {
-  if (!env.AI) throw new ParseError('no_ai', 'Yapay zeka kullanılamıyor.', 503);
-  let r: any;
-  try {
-    r = await env.AI.run(LLAMA, {
-      messages: [
-        { role: 'system', content: `${SYSTEM}\n${LLAMA_EXTRA}\n\n${referenceText(body, text, false)}` },
-        { role: 'user', content: userText(body, text) },
-      ],
-      response_format: { type: 'json_schema', json_schema: LLAMA_SCHEMA },
-      max_tokens: 1500,
-      temperature: 0,
-    });
-  } catch (err) {
-    const msg = String((err as Error)?.message || err);
-    if (/neuron|quota|limit|4006/i.test(msg)) throw new ParseError('quota', 'Günlük ücretsiz yapay zeka kotası doldu; yarın yenilenir.', 429);
-    throw new ParseError('api', 'Yapay zeka şu an cevap veremedi.');
-  }
-  const out = r?.response;
-  try {
-    return typeof out === 'string' ? JSON.parse(out) : out;
-  } catch {
-    throw new ParseError('parse', 'Cevap okunamadı.');
-  }
-}
-
-function parseText(text: string, body: Body, env: Env) {
-  return env.ANTHROPIC_API_KEY ? parseWithClaude(text, body, env) : parseWithWorkersAI(text, body, env);
-}
+type Body = { text?: string };
 
 async function readBody(req: Request): Promise<Body | null> {
   try { return await req.json(); } catch { return null; }
-}
-
-/** Ses kaydı → Whisper ile yazı → taslak. Anlama başarısız olsa da yazı döner (tarayıcı kendi çözer). */
-async function handleVoice(req: Request, env: Env): Promise<Response> {
-  if (!env.AI) return json({ error: 'no_ai', message: 'Sunucuda ses tanıma tanımlı değil.' }, 503);
-  if (!(await isLoggedIn(req, env))) return json({ error: 'unauthorized', message: 'Oturum açın.' }, 401);
-  const body = await readBody(req);
-  // Telefonun kendi konuşma tanıması yazıyı hazır gönderebilir; o zaman Whisper (ve kotası) atlanır
-  const sentText = typeof body?.text === 'string' ? body.text.trim().slice(0, 2000) : '';
-  if (!sentText && (!body?.audio || body.audio.length > 8_000_000)) return json({ error: 'bad_request', message: 'Ses kaydı alınamadı.' }, 400);
-
-  let text = sentText;
-  if (!text) try {
-    const opts = { task: 'transcribe', language: 'tr', vad_filter: true, condition_on_previous_text: false, initial_prompt: VOCAB };
-    let tr: any;
-    try {
-      tr = await env.AI.run(WHISPER, { audio: body.audio, ...opts });
-    } catch {
-      // Bazı sürümler sesi bayt dizisi olarak bekler
-      const bytes = Uint8Array.from(atob(body.audio), c => c.charCodeAt(0));
-      tr = await env.AI.run(WHISPER, { audio: Array.from(bytes), ...opts });
-    }
-    text = String(tr?.text || '').trim();
-  } catch (err) {
-    const msg = String((err as Error)?.message || err);
-    if (/neuron|quota|limit|4006/i.test(msg)) return json({ error: 'quota', message: 'Günlük ücretsiz ses tanıma kotası doldu; yarın yenilenir.' }, 429);
-    return json({ error: 'stt', message: 'Ses yazıya çevrilemedi, tekrar deneyin.' }, 502);
-  }
-  if (!text) return json({ error: 'no_speech', message: 'Ses anlaşılamadı, biraz daha yüksek sesle tekrar deneyin.' }, 422);
-  if (body.textOnly) return json({ text });
-
-  try {
-    return json({ text, result: await parseText(text, body, env) });
-  } catch (err) {
-    return json({ text, result: null, error: err instanceof ParseError ? err.code : 'unknown' });
-  }
 }
 
 const PDF_SCHEMA = {
@@ -931,24 +686,8 @@ async function handleAsk(req: Request, env: Env): Promise<Response> {
   }
 }
 
-// ---- Müşteri talebi okuma (el yazısı fotoğrafı, WhatsApp yazısı, Excel metni) ----
-// Model yalnızca talebi satırlara çevirir; doğru ürünü seçmek uygulamada kurallarla ve kullanıcı onayıyla yapılır.
+// Taranmış fiyat listesi sayfalarını okuyan görsel model
 const VISION = '@cf/mistralai/mistral-small-3.1-24b-instruct';
-const VISION_BACKUP = '@cf/meta/llama-3.2-11b-vision-instruct';
-
-const REQUEST_PROMPT = `Isıtma/tesisat malzemesi satan bir firmaya gelen müşteri talebini satırlara ayırırsın.
-Her ürün için bir satır yaz:
-- "text": talepte yazdığı haliyle (okuduğun gibi, düzeltmeden)
-- "item": ürünün açık hali, Türkçe (ör. "200 lt genleşme tankı", "1000 lt tek serpantinli boyler", "2\\" küresel vana")
-- "qty": adet sayısı. "1+1+1+1" ya da "=4" gibi toplamları hesapla. Adet yazmıyorsa 1.
-- "unit": "Adet", "Metre", "Takım", "Paket", "Kg" ya da "Set"
-- "unsure": okumadığın ya da emin olmadığın satırda true
-KURALLAR:
-- Tırnak/aynen işaretleri (", 〃, "aynı", "aynen") üstteki satırın o sütundaki kelimesi demektir; yerine koy.
-- El yazısında "lt" harfleri "Ct", "lf" gibi görünebilir; litre sayısı olan tank/boyler satırlarında "lt" kabul et.
-- Marka yazılmamışsa marka EKLEME. Ölçü, basınç (bar), adet uydurma.
-- Ürün olmayan şeyleri (tarih, imza, logo, başlık, toplam çizgisi) satır yapma.
-CEVAP: Yalnızca şu JSON: {"customer": "talepte firma adı geçiyorsa, yoksa boş", "lines": [{"text": "", "item": "", "qty": 1, "unit": "Adet", "unsure": false}]}`;
 
 /** Serbest model cevabından JSON (nesne ya da dizi) çıkarır; ```json bloklarını da tanır */
 const parseLooseAny = (raw: string): any => {
@@ -959,184 +698,6 @@ const parseLooseAny = (raw: string): any => {
   }
   return null;
 };
-
-const parseLoose = (raw: unknown) => {
-  if (raw && typeof raw === 'object') return raw as any;
-  const s = String(raw || '').replace(/<think>[\s\S]*?<\/think>/g, '');
-  const a = s.indexOf('{'), b = s.lastIndexOf('}');
-  if (a < 0 || b <= a) return null;
-  try { return JSON.parse(s.slice(a, b + 1)); } catch { return null; }
-};
-
-async function readImageRequest(env: Env, image: string): Promise<any> {
-  try {
-    const r = await env.AI!.run(VISION, {
-      messages: [
-        { role: 'system', content: REQUEST_PROMPT },
-        { role: 'user', content: [{ type: 'text', text: 'Bu talebi satırlara ayır.' }, { type: 'image_url', image_url: { url: image } }] },
-      ],
-      max_tokens: 2000,
-      temperature: 0,
-    });
-    const out = parseLoose(r?.response ?? r?.choices?.[0]?.message?.content);
-    if (out?.lines) return out;
-  } catch (err) {
-    if (/neuron|quota|4006|429/i.test(String((err as Error)?.message || err))) throw err;
-  }
-  // Yedek model: ilk kullanımda Meta lisansının kabulü istenir
-  const run = () => env.AI!.run(VISION_BACKUP, {
-    messages: [{ role: 'system', content: REQUEST_PROMPT }, { role: 'user', content: 'Bu talebi satırlara ayır.' }],
-    image,
-    max_tokens: 2000,
-    temperature: 0,
-  });
-  let r: any;
-  try { r = await run(); } catch (err) {
-    if (!/agree/i.test(String((err as Error)?.message || err))) throw err;
-    await env.AI!.run(VISION_BACKUP, { prompt: 'agree' }).catch(() => undefined);
-    r = await run();
-  }
-  return parseLoose(r?.response);
-}
-
-async function handleRequestRead(req: Request, env: Env): Promise<Response> {
-  if (!env.AI) return json({ error: 'no_ai' }, 503);
-  if (!(await isLoggedIn(req, env))) return json({ error: 'unauthorized' }, 401);
-  const body = await req.json().catch(() => null) as { image?: string; text?: string } | null;
-  const image = String(body?.image || '');
-  const text = String(body?.text || '').slice(0, 12000);
-  if (!image && !text.trim()) return json({ lines: [] });
-  if (image && (!/^data:image\/(jpeg|png|webp);base64,/.test(image) || image.length > 4_000_000)) return json({ error: 'bad_image' }, 400);
-  try {
-    const out = image ? await readImageRequest(env, image) : parseLoose(await qwenText(env, REQUEST_PROMPT, [{ role: 'user', content: text }], 3000));
-    const lines = (Array.isArray(out?.lines) ? out.lines : []).slice(0, 80).map((l: any) => ({
-      text: String(l?.text || l?.item || '').slice(0, 200),
-      item: String(l?.item || l?.text || '').slice(0, 200),
-      qty: Number(l?.qty) > 0 ? Number(l.qty) : 1,
-      unit: ['Adet', 'Metre', 'Takım', 'Paket', 'Kg', 'Set'].includes(l?.unit) ? l.unit : 'Adet',
-      unsure: !!l?.unsure,
-    })).filter((l: any) => l.item.trim());
-    return json({ customer: String(out?.customer || '').slice(0, 120), lines });
-  } catch (err) {
-    return aiError(err);
-  }
-}
-
-// ---- Teklif taslağı ajanı ----
-// Döngü cihazda döner: model her adımda araç ister, araçları uygulama cihazdaki veriyle (ve katalog aramasıyla) çalıştırır,
-// sonuçları geri yollar; model yeterli bilgiyi toplayınca taslağı verir. Worker sadece modele aracılık eder, veri tutmaz.
-const AGENT_PROMPT = `Enyap Isı'nın (ısıtma/tesisat malzemesi satıcısı) teklif taslağı ajanısın. Kullanıcının isteğinden bir fiyat teklifi TASLAĞI hazırlarsın; kaydetmeyi kullanıcı yapar.
-
-ARAÇLAR (her adımda bir veya birkaç araç çağırabilirsin, aynı adımdaki çağrılar birlikte çalışır):
-- cari_bul(arg: firma adı): kayıtlı carilerde en benzer firmaları verir.
-- son_teklifler(arg: carinin TAM adı): o firmaya verilen son teklifleri (ödeme vadesi, kalemler, iskontolar) verir.
-- urun_ara(arg: kısa ürün ifadesi, ör. "küresel vana 2\""): kendi kataloğumuzda kod, ad, liste fiyatı verir.
-- fiyat_gecmisi(arg: kod ya da ürün ifadesi): bu ürünü en son kime kaçtan, kaç iskontoyla verdiğimizi verir.
-
-ÇALIŞMA SIRASI:
-1. Firmayı cari_bul ile bul; aynı adımda her ürün için urun_ara çağır.
-2. Firma bulunduysa son_teklifler ile vadesini ve o firmaya genelde verilen iskontoyu öğren.
-3. Bir ürün için birden çok aday varsa ölçüsü (DN, inç), tipi ve markası istenene uyanı seç; firmaya daha önce verilmiş olan öncelikli. Uygun aday yoksa farklı bir ifadeyle bir kez daha ara.
-4. Bilgi yeterliyse done = true yap ve draft'ı doldur.
-
-KURALLAR:
-- Kod, fiyat, iskonto UYDURMA: sadece araç sonuçlarında ya da kullanıcının isteğinde geçen değerleri kullan. Bulamadığın ürünü code boş, adını isteğe göre yazarak ekle.
-- İskonto: kullanıcı söylediyse onu; "geçen seferki/her zamanki" dediyse ya da söylemediyse firmanın son tekliflerinde o ürüne veya benzer ürünlere verilen iskontoyu kullan; hiç yoksa 0.
-- Miktar söylenmediyse 1. Birim: Adet, Metre, Takım, Paket, Kg, Set.
-- En fazla 6 adımda bitir. done = false iken draft boş kalabilir.
-- reply: kullanıcıya ne yaptığını ve emin olmadığın noktaları anlatan 1-2 kısa Türkçe cümle.`;
-
-const AGENT_TOOLS = ['cari_bul', 'son_teklifler', 'urun_ara', 'fiyat_gecmisi'];
-
-const agentItem = {
-  code: str, name: str, quantity: num, unit: str, unitPrice: num, currency: str, discount: num,
-};
-const AGENT_SCHEMA = obj({
-  calls: { type: 'array', items: obj({ tool: { type: 'string', enum: AGENT_TOOLS }, arg: str }) },
-  done: { type: 'boolean' },
-  reply: str,
-  draft: nullable(obj({
-    customerName: str,
-    paymentTerm: str,
-    notes: str,
-    items: { type: 'array', items: obj(agentItem) },
-  })),
-});
-
-const AGENT_SCHEMA_LLAMA = {
-  type: 'object',
-  properties: {
-    calls: { type: 'array', items: { type: 'object', properties: { tool: { type: 'string', enum: AGENT_TOOLS }, arg: { type: 'string' } }, required: ['tool', 'arg'] } },
-    done: { type: 'boolean' },
-    reply: { type: 'string' },
-    draft: {
-      type: 'object',
-      properties: {
-        customerName: { type: 'string' }, paymentTerm: { type: 'string' }, notes: { type: 'string' },
-        items: { type: 'array', items: { type: 'object', properties: Object.fromEntries(Object.entries(agentItem).map(([k, v]) => [k, { type: v.type }])), required: ['name', 'quantity'] } },
-      },
-      required: ['customerName', 'items'],
-    },
-  },
-  required: ['calls', 'done', 'reply'],
-};
-
-/** Ajan adımı Qwen ile: JSON şeması yerine talimatla JSON istenir, cevaptaki ilk { … } alınır; biçim tutmazsa null */
-async function agentWithQwen(env: Env, messages: Msg[]): Promise<Step | null> {
-  const last = messages.length - 1;
-  const r = await env.AI!.run(QWEN, {
-    messages: [
-      { role: 'system', content: `${AGENT_PROMPT}\n\nCEVAP BİÇİMİ: Yalnızca tek bir JSON nesnesi yaz, başka hiçbir şey yazma: {"calls":[{"tool":"...","arg":"..."}],"done":false,"reply":"...","draft":null} — bitince done=true ve draft={"customerName":"","paymentTerm":"","notes":"","items":[{"code":"","name":"","quantity":1,"unit":"Adet","unitPrice":0,"currency":"TRY","discount":0}]}` },
-      ...messages.map((m, i) => (i === last ? { ...m, content: `${m.content}\n/no_think` } : m)),
-    ],
-    max_tokens: 2000,
-    temperature: 0,
-  });
-  const raw = r?.response ?? r?.choices?.[0]?.message?.content ?? '';
-  const text = (typeof raw === 'string' ? raw : JSON.stringify(raw)).replace(/<think>[\s\S]*?<\/think>/g, '');
-  const a = text.indexOf('{'), b = text.lastIndexOf('}');
-  if (a < 0 || b <= a) return null;
-  try {
-    const step = JSON.parse(text.slice(a, b + 1));
-    return Array.isArray(step?.calls) && typeof step?.done === 'boolean' ? step : null;
-  } catch {
-    return null;
-  }
-}
-
-type Step = { calls: { tool: string; arg: string }[]; done: boolean; reply?: string; draft?: unknown };
-
-async function handleAgent(req: Request, env: Env): Promise<Response> {
-  if (!env.ANTHROPIC_API_KEY && !env.AI) return json({ error: 'no_ai' }, 503);
-  if (!(await isLoggedIn(req, env))) return json({ error: 'unauthorized' }, 401);
-  const body = await req.json().catch(() => null) as { request?: string; today?: string; steps?: { answer: string; results: string }[] } | null;
-  const request = String(body?.request || '').slice(0, 1000);
-  if (!request.trim()) return json({ error: 'empty' }, 400);
-  const steps = (body?.steps || []).slice(0, 8);
-  // Sohbet geçmişi: istek → modelin araç istekleri → araç sonuçları → ...
-  const messages: Msg[] = [{ role: 'user', content: `BUGÜN: ${String(body?.today || '').slice(0, 10)}\nİSTEK: ${request}` }];
-  for (const s of steps) {
-    messages.push({ role: 'assistant', content: String(s.answer).slice(0, 4000) });
-    messages.push({ role: 'user', content: `ARAÇ SONUÇLARI:\n${String(s.results).slice(0, 8000)}` });
-  }
-  // Son adımda araç kullanmadan bitirmesi istenir
-  if (steps.length >= 6) messages[messages.length - 1].content += '\n\nARTIK ARAÇ ÇAĞIRMA: done = true yap ve eldeki bilgiyle taslağı ver.';
-  try {
-    // Claude anahtarı yoksa önce ~6 kat ucuz Qwen denenir (günlük ücretsiz kota daha çok taslağa yeter); olmazsa Llama 70B
-    if (!env.ANTHROPIC_API_KEY) {
-      const cheap = await agentWithQwen(env, messages).catch(err => {
-        if (/neuron|quota|4006|429/i.test(String((err as Error)?.message || err))) throw err;
-        return null;
-      });
-      if (cheap) return json({ answer: JSON.stringify(cheap), step: cheap });
-    }
-    const out = await askModel(env, AGENT_PROMPT, messages, { claude: AGENT_SCHEMA, llama: AGENT_SCHEMA_LLAMA }, 3000);
-    const parsed = JSON.parse(out || '{}');
-    return json({ answer: out, step: parsed });
-  } catch (err) {
-    return aiError(err);
-  }
-}
 
 /**
  * Tarayıcı güvenlik başlıkları (her cevaba): site başka sitenin içine gömülemez (tıklama tuzağı),
@@ -1166,15 +727,12 @@ export default {
 async function route(req: Request, env: Env, ctx: { waitUntil: (p: Promise<unknown>) => void }): Promise<Response> {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/api/ai/') && req.method === 'POST') env = withUsage(req, env, ctx, url.pathname.slice(8));
-    if (url.pathname === '/api/ai/voice' && req.method === 'POST') return handleVoice(req, env);
     if (url.pathname === '/api/ai/pdf' && req.method === 'POST') return handlePdf(req, env);
-    if (url.pathname === '/api/ai/request' && req.method === 'POST') return handleRequestRead(req, env);
     if (url.pathname === '/api/ai/pricelist' && req.method === 'POST') return handlePriceList(req, env, ctx);
     // Fiyat listesi okuma yolu: Claude anahtarı varsa her sayfa resim + yazıyla Claude'a okutulur
     if (url.pathname === '/api/ai/pricelist-mode') return json({ claude: !!env.ANTHROPIC_API_KEY });
     if (url.pathname === '/api/ai/match' && req.method === 'POST') return handleMatch(req, env);
     if (url.pathname === '/api/ai/ask' && req.method === 'POST') return handleAsk(req, env);
-    if (url.pathname === '/api/ai/agent' && req.method === 'POST') return handleAgent(req, env);
     if (url.pathname === '/api/inbox/quote-pdf' && req.method === 'POST') return handleInboxPdf(req, env);
     if (url.pathname === '/api/push/send' && req.method === 'POST') return handlePushSend(req);
     // Mesajın bildirimi telefona düştü (sw.js): sohbette çift tik
