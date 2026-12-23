@@ -1,8 +1,8 @@
 /**
  * Mikro teklif kontrolü: PDF'teki kalemleri fiyat listeleri ve geçmiş tekliflerle karşılaştırır.
  *
- * Seviyeler: "red" kritik (iskonto bu firmaya en son verilenden fazla ya da aynı teklifte markanın çoğundan farklı; kaydederken onay ve
- * sebep istenir), "warn" sarı (diğer fiyat/iskonto uyuşmazlıkları), "info" gri (bilgi: listeye bağlı değil, ilk kez veriliyor).
+ * Seviyeler: "red" kritik (iskonto bu firmaya en son verilenden fazla ya da firmanın o markada geçmişi yokken aynı teklifte markanın
+ * çoğundan farklı; kaydederken onay ve sebep istenir), "warn" sarı (diğer fiyat/iskonto uyuşmazlıkları), "info" gri (bilgi: listeye bağlı değil, ilk kez veriliyor).
  *
  * Kurallar (697 teklifin analizinden):
  * - Fiyat: teklifteki birim fiyat güncel liste fiyatıyla karşılaştırılır. Liste güncellenince Mikro'daki fiyatlar bir süre eski kalır
@@ -254,10 +254,12 @@ export function applyBrandRules(rows: CheckRow[], brandRefs: BrandRef[], term: T
         if (term === 'cash') add('info', text);
         else { add('warn', text); if (now > ld) r.expected = ld; }
       }
-      // Markanın çoğundan farklı; bu firmaya son verilen oranda olan kalem doğrudur, işaretlenmez
-      if (differs(now, mode) && !(own && !differs(now, own.discount))) {
-        add('red', `Aynı teklifte ${brand} kalemlerinin çoğunda ${pct(mode)}, bu kalemde ${pct(now)}.`);
-        if (r.expected === undefined) r.expected = own && mode > own.discount ? own.discount : mode;
+      // Kalem başına tek iskonto uyarısı: "çoğundan farklı" yalnız firmanın bu markada geçmişi yokken bakılır ve liste uyarısının yerine geçer.
+      // Liste iskontosunda olan kalem doğrudur, işaretlenmez.
+      if (!own && differs(now, mode) && !(ld > 0 && !differs(now, ld))) {
+        r.issues = r.issues.filter(x => x.kind !== 'discount');
+        add('red', `Aynı teklifte ${brand} kalemlerinin çoğunda ${pct(mode)}, bu kalemde ${pct(now)}${ld > 0 ? ` (liste iskontosu ${pct(ld)})` : ''}.`);
+        r.expected = ld > 0 && term !== 'cash' && mode > ld ? ld : mode;
       }
       r.level = levelOf(r.issues);
     }
