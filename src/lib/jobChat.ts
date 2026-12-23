@@ -90,6 +90,8 @@ export interface JobChatValue {
   closeThread: (thread: string, until: string) => Promise<void>;
   /** Yalnız yöneticide: mesajı ya da bütün konuşmayı siler (kuralı sunucu denetler) */
   remove?: (x: { id: string } | { thread: string }) => Promise<void>;
+  /** Yalnız yöneticide: Sohbet kartının tamamını tek istekte siler */
+  removeTalk?: (msgs: JobMessage[]) => Promise<void>;
   /** Yalnız yöneticide: açık sohbeti (verilen mesaja kadar) kapatır */
   closeTalk?: (until: string) => Promise<void>;
   refresh: () => void;
@@ -147,7 +149,7 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   }), []);
   // "Daha eskileri getir" buradan sürer: ilk liste sınıra takıldıysa son gelen mesajdan, takılmadıysa 14 gün öncesinden
   const oldest = useRef<string | null>(null);
-  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => { if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }), setAll: rows => { if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt; put(rows); }, upsert: r => put([r]) });
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => { if (m.deletedAt) closeChatNotification(m.thread).catch(() => undefined); if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }), setAll: rows => { if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt; put(rows); }, upsert: r => put([r]) });
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
@@ -257,13 +259,19 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     const at = new Date().toISOString();
     setMap(old => { const n = new Map(old); old.forEach(m => { if ('id' in x ? m.id === x.id : m.thread === x.thread) n.set(m.id, { ...m, deletedAt: at }); }); return n; });
   }, []);
+  const removeTalkRows = useCallback(async (msgs: JobMessage[]) => {
+    const last = [...msgs].reverse().find(m => !m.local);
+    if (last) must(await supabase.rpc('job_talk_remove', { p_last: last.id }));
+    const at = new Date().toISOString(), ids = new Set(msgs.map(m => m.id));
+    setMap(old => { const n = new Map(old); old.forEach(m => { if (ids.has(m.id)) n.set(m.id, { ...m, deletedAt: at }); }); return n; });
+  }, []);
   const closeRow = useCallback(async (until: string) => {
     const at = must(await supabase.rpc('job_talk_close', { p_until: until })) as string;
     setMap(old => { const n = new Map(old); old.forEach(m => { if (isGenel(m.quoteId) && !m.doneAt && !m.deletedAt && m.createdAt <= until) n.set(m.id, { ...m, doneAt: at }); }); return n; });
   }, []);
   const closeTalk = isAdmin ? closeRow : undefined;
-  const remove = isAdmin ? removeRow : undefined;
+  const remove = isAdmin ? removeRow : undefined, removeTalk = isAdmin ? removeTalkRows : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, closeTalk, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus]);
 }

@@ -1,6 +1,7 @@
 // @ts-nocheck Deno (Supabase Edge Function) dosyası; uygulamanın tip kontrolüne girmez
 // Haftalık yedek: her tabloyu JSON olarak okuyup sıkıştırır, gizli `backups` kovasına yazar.
 // Yalnız veritabanındaki zamanlayıcı çağırır (x-backup-key; anahtar private.backup_config'te).
+// Gövde {"scrub":true,"files":[…]} ise yedek alınmaz: silinen sohbet mesajları eski yedeklerden, dosyaları depodan çıkarılır.
 // Gövde {"verify":"<klasör>","table":"<tablo>"} ise yedek alınmaz, var olan dosya açılıp sayılır.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
@@ -19,6 +20,37 @@ Deno.serve(async (req) => {
   if (allowed !== true) return json({ error: 'Yetkisiz' }, 401);
   const body = await req.json().catch(() => ({}));
   const store = db.storage.from(BUCKET);
+
+  const folders = async () => {
+    const { data } = await store.list('', { limit: 1000 });
+    return (data || []).map((d) => d.name).filter((n) => /^\d{4}-\d{2}-\d{2}_\d{4}$/.test(n)).sort();
+  };
+  const scrub = async (extra: string[] = []) => {
+    const { data: info, error } = await db.rpc('chat_scrub_info');
+    if (error) throw error;
+    const gone = new Set(info.ids), out = { files: 0, rows: 0, errors: [] as string[] };
+    const files = [...new Set([...extra.filter((f) => typeof f === 'string' && f.startsWith('chat/')), ...info.files])];
+    for (let i = 0; i < files.length; i += 100) {
+      const r = await db.storage.from('requests').remove(files.slice(i, i + 100));
+      if (r.error) out.errors.push(r.error.message); else out.files += r.data.length;
+    }
+    for (const dir of await folders()) {
+      const path = `${dir}/job_messages.json.gz`;
+      const { data } = await store.download(path);
+      if (!data) continue;
+      const d = await new Response(data.stream().pipeThrough(new DecompressionStream('gzip'))).json();
+      const rows = d.rows.filter((r) => !gone.has(r.id));
+      if (rows.length === d.rows.length) continue;
+      const gz = await new Response(new Blob([JSON.stringify({ ...d, count: rows.length, rows })]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
+      const up = await store.upload(path, gz, { contentType: 'application/gzip', upsert: true });
+      if (up.error) out.errors.push(up.error.message); else out.rows += d.rows.length - rows.length;
+    }
+    return out;
+  };
+  if (body.scrub) {
+    try { const r = await scrub(Array.isArray(body.files) ? body.files : []); return json(r, r.errors.length ? 500 : 200); }
+    catch (e) { return json({ error: String((e as Error)?.message || e) }, 500); }
+  }
 
   if (body.verify) {
     const { data, error } = await store.download(`${body.verify}/${body.table}.json.gz`);
@@ -56,8 +88,7 @@ Deno.serve(async (req) => {
   const removed: string[] = [];
   // Eski yedekler yalnız yenisi eksiksiz alındıysa silinir
   if (ok) {
-    const { data: dirs } = await store.list('', { limit: 1000 });
-    const old = (dirs || []).map((d) => d.name).filter((n) => /^\d{4}-\d{2}-\d{2}_\d{4}$/.test(n)).sort().slice(0, -KEEP);
+    const old = (await folders()).slice(0, -KEEP);
     for (const dir of old) {
       const { data: list } = await store.list(dir, { limit: 1000 });
       const paths = (list || []).map((f) => `${dir}/${f.name}`);
@@ -66,5 +97,7 @@ Deno.serve(async (req) => {
   }
   const info = { tables: Object.keys(files).length, bytes: Object.values(files).reduce((a, b) => a + b, 0), files, errors, removed };
   await db.rpc('backup_finish', { p_folder: folder, p_ok: ok, p_info: info });
+  // Silinen sohbet mesajları yedeklerde de kalmaz (silerken gidemediyse burada tamamlanır)
+  await scrub().catch(() => undefined);
   return json({ ok, folder, ...info }, ok ? 200 : 500);
 });
