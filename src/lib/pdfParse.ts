@@ -23,6 +23,8 @@ export interface PdfQuote {
   warnings: string[];
   /** Kalemler yapay zekayla mı okundu */
   viaAi?: boolean;
+  /** Sistemin kendi "Resmi Teklif" çıktısı: taban teklif no ve revize sırası */
+  own?: { no: string; rev: number };
 }
 
 /** "1.234,56" → 1234.56 */
@@ -310,3 +312,52 @@ export function reviewReasons(q: PdfQuote): string[] {
   return out;
 }
 
+
+/**
+ * Sistemin kendi teklif PDF'i sayfa resmidir (yazı katmanı yok). Okunabilsin diye PDF'te görünen bilgiler
+ * PDF'in "Keywords" alanına da yazılır; "PDF'ten doldur" ve Kestirme önce buraya bakar.
+ */
+export const OWN_CREATOR = 'Enyap Isı Teklif & Takip';
+const EMBED_PREFIX = 'enyap1:';
+
+export interface OwnPdfData {
+  no: string; rev: number; customer: string; phone?: string; date?: string; term?: string; by?: string;
+  items: Pick<QuoteItem, 'productName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
+}
+
+export function embedQuoteData(d: OwnPdfData): string {
+  let bin = '';
+  for (const b of new TextEncoder().encode(JSON.stringify(d))) bin += String.fromCharCode(b);
+  return EMBED_PREFIX + btoa(bin);
+}
+
+/** PDF bilgisinden (getMetadata().info) sistem çıktısını tanır; eski çıktılarda gömülü veri yoktur, `items` boş döner */
+export function readOwnPdf(info: any, fileName = ''): PdfQuote | null {
+  if (String(info?.Creator || '') !== OWN_CREATOR) return null;
+  const base = (no: string, rev: number): PdfQuote => ({
+    fileName, quoteNumber: /\d/.test(no) ? no : null, customerName: null, city: null, date: null, paymentTerm: null, preparedBy: null,
+    items: [], totals: null, warnings: [], own: { no, rev },
+  });
+  const kw = String(info?.Keywords || '').trim();
+  if (kw.startsWith(EMBED_PREFIX)) {
+    try {
+      const d: OwnPdfData = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(kw.slice(EMBED_PREFIX.length)), c => c.charCodeAt(0))));
+      const items: QuoteItem[] = d.items.map((it, i) => ({
+        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.notes ? { notes: String(it.notes) } : {}),
+        quantity: Number(it.quantity) || 0, unit: it.unit || 'Adet', unitPrice: Number(it.unitPrice) || 0, discount: Number(it.discount) || 0,
+        vatRate: 20, currency: it.currency || 'TRY', totalPrice: 0,
+      }));
+      for (const it of items) it.totalPrice = Math.round(it.quantity * it.unitPrice * (1 - it.discount / 100) * 1.2 * 100) / 100;
+      const t = quoteTotals(items);
+      return {
+        ...base(d.no, d.rev), customerName: d.customer || null, phone: d.phone || null, date: d.date || null,
+        paymentTerm: d.term || null, preparedBy: d.by || null, items, totals: t.gross, netTotals: t.net, vat: t.vat,
+      };
+    } catch { /* bozuk veri: eski çıktı gibi yalnız teklif no */ }
+  }
+  // Eski çıktılar: konu "Fiyat Teklifi 70383-R1", başlık "… 70383R1 23-12-2026" (revize eki konuda olmayabilir)
+  const m = /^Fiyat Teklifi\s+(.+?)(?:\s*[-/ ]\s*R(\d+))?$/i.exec(String(info?.Subject || '').trim());
+  if (!m || !/\d/.test(m[1])) return null;
+  const rev = m[2] || /\d-?R(\d+)\s+\d{2}-\d{2}-\d{4}$/i.exec(String(info?.Title || '').trim())?.[1];
+  return base(m[1], Number(rev || 0));
+}

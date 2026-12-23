@@ -57,7 +57,7 @@ import { MessagesPanel } from './components/JobChat';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
-import { readQuotePdf } from './lib/pdfQuote';
+import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
 import { useRates } from './lib/rates';
@@ -651,12 +651,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         const name = decodeURIComponent(res.headers.get('x-file-name') || 'teklif.pdf');
         const file = new File([await res.blob()], name, { type: 'application/pdf' });
         const pdf = await readQuotePdf(file, { ai: false }).catch(() => null);
-        const no = (s?: string) => (s || '').trim().toLocaleUpperCase('tr');
-        const existing = pdf?.quoteNumber ? quotesRef.current.find(q => no(q.quoteNumber) === no(pdf.quoteNumber)) : undefined;
+        const existing = pdf ? findPdfQuote(pdf, quotesRef.current) : undefined;
         // Sistemdeki bir teklifin PDF'i: soru sormadan o teklif açılır (revize)
         if (existing) { setSharedPdf(file); setEditingQuote(existing); return; }
         // Değilse sor: müşteri talebi mi, teklif mi? Kalemleri okunabilen PDF'te "Teklif" önerilir
-        setShareAsk({ file, pdf: true, guess: pdf?.items?.length ? 'quote' : MIKRO_NAME.test(name) ? 'mikro' : 'request' });
+        setShareAsk({ file, pdf: true, guess: pdf?.items?.length || pdf?.own ? 'quote' : MIKRO_NAME.test(name) ? 'mikro' : 'request' });
       } catch {
         setShareError('Paylaşılan PDF açılamadı.');
       }
