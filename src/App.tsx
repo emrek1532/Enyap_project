@@ -51,7 +51,7 @@ import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/
 import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useLiveList } from './lib/liveList';
-import { JobChatContext, useJobChatStore } from './lib/jobChat';
+import { ChatProvider, type ChatCounts } from './components/ChatProvider';
 import { MessagesPanel } from './components/MessagesPanel';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
@@ -725,14 +725,13 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
   const overReqLive = overReq ? requests.find(x => x.id === overReq.id) || overReq : null;
   // ---- İş üzerinden soru-cevap: talep, teklif ve sipariş pencerelerindeki konuşma + Mesajlar sayfası ----
-  const chat = useJobChatStore(profile.id, tabAllowed('messages'), profile.isAdmin);
+  // Mesajlar ChatProvider'da durur; burada yalnız rozet sayıları
+  const [chatCounts, setChatCounts] = useState<ChatCounts>({ waiting: 0, badge: 0 });
   // Bildirimden (/?open-chat=konuşma): Mesajlar sayfası o konuşma öne gelmiş açılır
   const [openChatId, setOpenChatId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-chat'));
   useEffect(() => {
     if (!openChatId) return;
     if (new URLSearchParams(window.location.search).has('open-chat')) window.history.replaceState(window.history.state, '', '/');
-    chat.setFocus(openChatId);
-    chat.load({ quoteId: openChatId, requestId: openChatId, purchaseId: openChatId, src: 'talep' }).catch(() => undefined);
     setActiveTab('messages');
     setOpenChatId(null);
   }, [openChatId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -1023,7 +1022,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const orderWaiting = !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).length : 0;
   // Satın alma: takibi bende olan, termini bugün ya da geçmiş açık siparişler
   const myUrgentPo = purchases.filter(p => isUrgentFor(p, profile.id)).length;
-  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo, messages: chat.threads.filter(t => t.ask.length || t.unread).length };
+  const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo, messages: chatCounts.badge };
   const navSections = MENU_ORDER.filter(tabAllowed).map(id => ({ id, ...SECTION_META[id], title: MENU_TITLE[id] || SECTION_META[id].title, badge: navBadge[id] || 0 }));
   // Bildirim kutusu: gönderilen bildirimlerin kaydı; dokununca bildirimdeki adres uygulama içinde açılır
   const inbox = useInbox(profile.id);
@@ -1069,10 +1068,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const notifPoLive = notifPo ? purchases.find(x => x.id === notifPo) || null : null;
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
-    const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo + chat.waiting;
+    const total = myOpenRequests + reviewCount + myOpenTasks + orderWaiting + myUrgentPo + chatCounts.waiting;
     if (!nav.setAppBadge) return;
     (total > 0 ? nav.setAppBadge(total) : nav.clearAppBadge?.())?.catch(() => undefined);
-  }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting, myUrgentPo, chat.waiting]);
+  }, [myOpenRequests, reviewCount, myOpenTasks, orderWaiting, myUrgentPo, chatCounts.waiting]);
   const userEmail = session.user.email || '';
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
   useEffect(answerChatOpen, []);
@@ -1125,7 +1124,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // "Yeni …" düğmeleri bandın altında değil, her listenin arama kutusunun yanında (NewButton)
 
   return (
-    <JobChatContext.Provider value={chat}>
+    <ChatProvider meId={profile.id} name={userName.split(' ')[0]} enabled={tabAllowed('messages')} isAdmin={profile.isAdmin} openId={openChatId} onCounts={setChatCounts}>
     <div className="min-h-screen bg-gradient-to-br from-[#eef4fb] via-[#F1F6FC] to-[#eaf1fa] text-slate-900 flex flex-col pb-[calc(96px+env(safe-area-inset-bottom,0px))] md:pb-8 md:pl-60">
 
       <Sidebar
@@ -1619,6 +1618,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       </Suspense>
 
     </div>
-    </JobChatContext.Provider>
+    </ChatProvider>
   );
 }
