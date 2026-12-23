@@ -57,8 +57,22 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('message', (event) => {
-  if (event.data === 'skip-waiting') event.waitUntil(self.skipWaiting());
+  if (event.data === 'skip-waiting') event.waitUntil(takeOver());
 });
+
+// Eski service worker bitmemiş bir işi yüzünden yerini bırakmayabilir ("Güncelle" sonrası hep eski sürüm açılıyordu).
+// 1,5 sn'de geçilemezse yeni sürümün sayfası eski önbelleklere de yazılır: yenilemede yeni sürüm açılır,
+// dosyalarını eski service worker da bulur (cachedAsset bütün önbelleklere bakar).
+async function takeOver() {
+  self.skipWaiting();
+  await new Promise((ok) => setTimeout(ok, 1500));
+  if (!self.registration.waiting) return;
+  const page = await (await caches.open(CACHE)).match('/index.html');
+  if (!page) return;
+  for (const k of await caches.keys()) {
+    if (k.startsWith('enyap-shell-') && k !== CACHE) await (await caches.open(k)).put('/index.html', page.clone());
+  }
+}
 
 self.addEventListener('activate', (event) => {
   // Bir önceki sürümün dosyaları tutulur (başka sekmede hâlâ açık olabilir), daha eskiler silinir
@@ -193,7 +207,7 @@ self.addEventListener('push', (event) => {
     : Promise.resolve();
   // Sohbette çift tik: mesaj bu telefona ulaştı
   const msg = /[?&]m=([0-9a-f-]{36})/.exec(d.url || '');
-  const ack = msg ? fetch('/api/chat/delivered', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: msg[1] }) }).catch(() => undefined) : undefined;
+  const ack = msg ? fetch('/api/chat/delivered', { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: msg[1] }) }).catch(() => undefined) : undefined;
   // Aynı tag'li ikinci bildirim, renotify olmadan öncekinin yerine sessizce yazılır (ses ve pencere çıkmaz).
   // Konuşma zaten ekrandaysa sessiz kalır. renotify tag'siz, silent titreşimle birlikte hata verir.
   const show = (async () => {
@@ -233,7 +247,8 @@ self.addEventListener('notificationclick', (event) => {
     // Kayıt, uygulama öne gelirken açılmaya başlasın: adres focus() beklenmeden yollanır
     const asked = w && askOpen(w, url);
     const front = !!w && await within(w.focus(), 3000).then(() => true, () => false);
-    if (!front) await self.clients.openWindow(url).catch(() => undefined);
+    // openWindow cevabı süresiz beklenmez: bitmeyen olay service worker'ı meşgul tutar, yeni sürüme geçilemez
+    if (!front) await within(self.clients.openWindow(url), 5000).catch(() => undefined);
     else if (!(await asked)) await within(w.navigate(url), 10000).catch(() => undefined);
     await saved;
   })());
