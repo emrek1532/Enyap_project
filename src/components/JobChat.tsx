@@ -2,7 +2,7 @@
  * İş penceresinin içindeki konuşma: ChatSplit pencereyi ikiye böler (telefonda "Bilgiler / Konuşma" sekmesi, geniş ekranda yan yana).
  * Sağlayıcı (JobChatContext) yoksa yalnız içerik çizilir.
  */
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, CheckCheck, Clock, FileSpreadsheet, Loader2, MessageCircle, Paperclip, RotateCcw, Send, Trash2, X } from 'lucide-react';
 import { JobMessage, JobRef, cariId, isGenel, isAnswered, isRevise, lastReply, lastTermin, openAsk, openGot, openWait, srcLabel, useJobChat } from '../lib/jobChat';
 import { fileUrl } from '../lib/requests';
@@ -117,7 +117,7 @@ export const ChatSplit: React.FC<{ job: JobRef; children: React.ReactNode; class
 };
 
 const isImg = (t?: string) => !!t?.startsWith('image/');
-const FileLink: React.FC<{ f: NonNullable<JobMessage['file']> }> = ({ f }) => {
+export const FileLink: React.FC<{ f: NonNullable<JobMessage['file']> }> = ({ f }) => {
   const [url, setUrl] = useState('');
   useEffect(() => { let off = false; fileUrl(f.path).then(u => { if (!off) setUrl(u); }, () => undefined); return () => { off = true; }; }, [f.path]);
   return (
@@ -144,8 +144,7 @@ export const RemoveAsk: React.FC<{ text: string; onYes: () => Promise<void>; onN
 };
 
 /** Tek mesaj balonu (iş pencereleri ve Mesajlar sayfası) */
-export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; /** Düz sohbet: 'adsiz' aynı kişinin art arda mesajı; çöp kutusu mesaja dokununca çıkar */
-  plain?: 'ad' | 'adsiz'; showSeen?: boolean; first?: boolean; answering?: boolean; onAnswer?: () => void; onError: (s: string) => void }> = ({ m, list, plain, showSeen, first, answering, onAnswer, onError }) => {
+export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: boolean; first?: boolean; answering?: boolean; onAnswer?: () => void; onError: (s: string) => void }> = ({ m, list, showSeen, first, answering, onAnswer, onError }) => {
   const chat = useJobChat()!;
   const me = m.createdBy === chat.meId, q = m.replyTo ? list.find(x => x.id === m.replyTo) : undefined, open = m.isQuestion && !m.doneAt, rev = isRevise(m);
   const got = open && !rev && isAnswered(list, m);
@@ -153,11 +152,10 @@ export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; /** Düz sohb
   const decide = !me && !!q && !q.doneAt && q.createdBy === chat.meId && lastReply(list, q) === m;
   const [busy, setBusy] = useState(false);
   const [del, setDel] = useState(false);
-  const [tap, setTap] = useState(false);
   const act = async (f: () => Promise<unknown>) => { if (busy) return; setBusy(true); try { await f(); } catch { onError('Olmadı, internet bağlantınızı kontrol edip tekrar deneyin.'); } finally { setBusy(false); } };
   return (
-    <div onClick={plain && chat.remove ? () => setTap(!tap) : undefined} className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${first ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white border border-slate-100 rounded-bl-md'}`}>
-      {!me && plain !== 'adsiz' && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
+    <div className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${first ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white border border-slate-100 rounded-bl-md'}`}>
+      {!me && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
       {rev && <div className="text-[12px] font-extrabold text-rose-700 flex items-center gap-1"><RotateCcw className="w-3 h-3" />{m.isQuestion ? 'Revize istendi' : 'Revize'}</div>}
       {m.item && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">Kalem: {m.item}</div>}
       {q && <div className="text-[12px] rounded-lg bg-slate-900/5 text-slate-700 px-2 py-1 my-1">{q.createdBy === m.createdBy ? 'Soru' : 'Cevap'}: {q.item ? `${q.item} · ` : ''}{q.body}</div>}
@@ -178,7 +176,7 @@ export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; /** Düz sohb
         </div>
       )}
       {del && chat.remove && <RemoveAsk text="Bu mesaj herkesten silinsin mi?" onYes={() => chat.remove!({ id: m.id })} onNo={() => setDel(false)} onError={onError} />}
-      <div className="text-[11px] text-slate-500 text-right mt-0.5">{plain ? new Date(m.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) : `${srcLabel(m)} · ${at(m.createdAt)}`}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}{chat.remove && !del && (!plain || tap) && <button type="button" onClick={e => { e.stopPropagation(); setDel(true); }} aria-label="Mesajı sil" title="Mesajı sil" className="inline-flex items-center justify-center align-middle w-8 h-8 -my-1.5 -mr-1.5 ml-0.5 rounded-lg text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>}</div>
+      <div className="text-[11px] text-slate-500 text-right mt-0.5">{srcLabel(m)} · {at(m.createdAt)}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}{chat.remove && !del && <button type="button" onClick={e => { e.stopPropagation(); setDel(true); }} aria-label="Mesajı sil" title="Mesajı sil" className="inline-flex items-center justify-center align-middle w-8 h-8 -my-1.5 -mr-1.5 ml-0.5 rounded-lg text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>}</div>
     </div>
   );
 };
@@ -189,10 +187,12 @@ const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İsk
 export const Composer: React.FC<{
   job: JobRef; list: JobMessage[]; item: string; setItem: (s: string) => void; reply: string; setReply: (s: string) => void;
   /** Hazır sorular gösterilsin (konu seçili) */
-  quick?: boolean; placeholder?: string; err: string; setErr: (s: string) => void; onSent?: (m: JobMessage) => void;
+  quick?: boolean; placeholder?: string; err: string; setErr: (s: string) => void; onSent?: (m?: JobMessage) => void;
+  /** Sohbette cevap verilen mesaj */
+  quote?: JobMessage | null; onQuoteClear?: () => void;
   /** Revize iste: talebi revizeye çevirir (yoksa düğme çıkmaz) */
   revise?: { hint: string; run: (note: string) => Promise<void> };
-}> = ({ job, list, item, setItem, reply, setReply, quick = true, placeholder, err, setErr, onSent, revise }) => {
+}> = ({ job, list, item, setItem, reply, setReply, quick = true, placeholder, err, setErr, onSent, revise, quote, onQuoteClear }) => {
   const chat = useJobChat()!;
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -206,6 +206,8 @@ export const Composer: React.FC<{
   const kinds = topic ? [] : item ? ['termin', 'stok', 'muadil', 'fiyat'] : job.src === 'siparis' ? ['yol', 'termin'] : job.quoteId ? ['termin', 'stok', 'fiyat'] : ['ne_zaman', 'termin', 'stok'];
   useEffect(() => { setRev(false); }, [job.quoteId, job.requestId, job.purchaseId]);
 
+  useLayoutEffect(() => { if (quote) ta.current?.focus(); }, [quote]);
+
   const done = (sent: string) => {
     setText(t => (t === sent ? '' : t)); setItem(''); setReply(''); setRev(false);
     if (ta.current) ta.current.style.height = '';
@@ -213,14 +215,16 @@ export const Composer: React.FC<{
   const go = async (body: string, extra: { qkind?: string; file?: File } = {}) => {
     const b = body.trim();
     if (busy || (!b && !extra.file)) return;
+    // Sohbet: beklemeden ekrana düşer, kutu hemen boşalır
+    if (plain && !extra.file) { setErr(''); chat.say(job, b, quote?.id); done(body); onQuoteClear?.(); onSent?.(); return; }
     setBusy(true); setErr('');
     try {
       if (rev && revise && !extra.file) { await revise.run(b); done(body); return; }
       const quick = !!extra.qkind, isAsk = !plain && !target && (quick || b.includes('?'));
       // Cevabı yazılmış ama soranın henüz kapatmadığı soru: sonradan yazılan da o soruya cevaptır
       const to = target || (plain || isAsk || item || reply === 'yeni' ? null : [...list].reverse().find(q => q.isQuestion && !q.doneAt && !isRevise(q) && q.toUser === chat.meId) || null);
-      const m = await chat.send(job, { body: b || extra.file!.name, item: target ? undefined : item || undefined, replyTo: to?.id, isQuestion: isAsk, due: to?.qkind === 'termin' ? dueOf(b) : undefined, ...extra });
-      done(body); onSent?.(m);
+      const m = await chat.send(job, { body: b || extra.file!.name, item: target ? undefined : item || undefined, replyTo: to?.id || (plain ? quote?.id : undefined), isQuestion: isAsk, due: to?.qkind === 'termin' ? dueOf(b) : undefined, ...extra });
+      done(body); if (plain) onQuoteClear?.(); onSent?.(m);
     } catch (e) { setErr(`Gönderilemedi: ${(e as Error)?.message || 'tekrar deneyin'}`); } finally { setBusy(false); }
   };
   const chip = 'shrink-0 h-9 px-3.5 rounded-full text-[13px] font-bold disabled:opacity-50';
@@ -229,6 +233,12 @@ export const Composer: React.FC<{
   return (
     <>
       {err && <div className="mx-3 mt-2 text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
+      {plain && quote && (
+        <div className="px-3 pt-2 flex items-center gap-2 text-[12.5px]">
+          <span className="flex-1 min-w-0 rounded-lg bg-slate-100 border-l-[3px] border-[#006DBB] px-2.5 py-1.5"><b className="block text-[#025295]">{quote.createdBy === chat.meId ? 'Siz' : quote.authorName}</b><span className="line-clamp-2 break-words">{quote.body}</span></span>
+          <button type="button" onClick={onQuoteClear} aria-label="Cevabı bırak" className="w-9 h-9 flex items-center justify-center text-slate-500 shrink-0"><X className="w-4 h-4" /></button>
+        </div>
+      )}
       {(target || item || rev) && (
         <div className="px-3 pt-2 flex items-center gap-2 text-[12.5px]">
           <span className={`flex-1 min-w-0 break-words rounded-lg px-2.5 py-1.5 ${rev ? 'bg-rose-50 text-rose-800' : 'bg-slate-100'}`}>{rev ? <><b>Revize iste:</b> {revise?.hint}</> : <><b>{target ? 'Cevap' : 'Kalem'}:</b> {target ? `${target.item ? `${target.item} · ` : ''}${target.body}` : item}</>}</span>
@@ -257,7 +267,7 @@ export const Composer: React.FC<{
           onChange={e => { setText(e.target.value); e.target.style.height = 'auto'; e.target.style.height = `${Math.min(110, e.target.scrollHeight + 2)}px`; }}
           onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && matchMedia('(pointer: fine)').matches) { e.preventDefault(); go(text); } }}
           className="flex-1 min-w-0 resize-none rounded-3xl border border-slate-300 px-4 py-2.5 text-[16px] sm:text-[14px] leading-snug focus:outline-none focus:border-[#006DBB]" />
-        <button type="submit" disabled={busy || !text.trim()} aria-label="Gönder" className="w-11 h-11 rounded-full bg-[#006DBB] text-white flex items-center justify-center shrink-0 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}</button>
+        <button type="submit" onMouseDown={e => e.preventDefault()} disabled={busy || !text.trim()} aria-label="Gönder" className="w-11 h-11 rounded-full bg-[#006DBB] text-white flex items-center justify-center shrink-0 disabled:opacity-40">{busy ? <Loader2 className="w-5 h-5 animate-spin" /> : <Send className="w-5 h-5" />}</button>
       </form>
     </>
   );

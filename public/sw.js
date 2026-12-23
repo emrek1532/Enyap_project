@@ -102,7 +102,10 @@ self.addEventListener('push', (event) => {
   const setBadge = typeof d.badge === 'number' && self.navigator && 'setAppBadge' in self.navigator
     ? (d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge()).catch(() => undefined)
     : Promise.resolve();
-  event.waitUntil(Promise.all([setBadge, self.registration.showNotification(d.title || 'Enyap', {
+  // Sohbette çift tik: mesaj bu telefona ulaştı
+  const msg = /[?&]m=([0-9a-f-]{36})/.exec(d.url || '');
+  const ack = msg ? fetch('/api/chat/delivered', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: msg[1] }) }).catch(() => undefined) : undefined;
+  event.waitUntil(Promise.all([setBadge, ack, self.registration.showNotification(d.title || 'Enyap', {
     body: d.body || '', tag: d.tag, data: { url: d.url || '/' },
     icon: '/icon-192.png', badge: '/icon-192.png', vibrate: [120, 60, 120],
   })]));

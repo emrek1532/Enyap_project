@@ -2,7 +2,7 @@
  * Mesajlar: bütün işlerin soru-cevabı tek sayfada; konu seçilmeden yazılanlar tek "Sohbet" kartında. Her konu (talep, teklif, sipariş, müşteri) kendi başlığıyla aynı akışta durur;
  * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
@@ -11,6 +11,7 @@ import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobMessage, type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
 import { Bubble, Composer, RemoveAsk, at, pill } from './JobChat';
+import { TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
@@ -100,7 +101,10 @@ export const MessagesPanel: React.FC<{
   const sel = subject && rows.find(x => same(subject.job, x.s.job));
   const list = subject ? chat.of(subject.job) : [];
   const live = subject ? sel?.s || subjectOf(subject.job, subject.title) : null;
+  const [quote, setQuote] = useState<JobMessage | null>(null);
+  const onReply = useCallback((m: JobMessage) => { setSubject(null); setItem(''); setReply(''); setQuote(m); }, []);
   const choose = (s: Subject | null, r = '') => {
+    setQuote(null);
     setSubject(s); setItem(''); setReply(r); setErr(''); setPick(null); setItemPick(false);
     if (!s) return;
     const t = threads.find(x => same(s.job, x.last));
@@ -190,7 +194,7 @@ export const MessagesPanel: React.FC<{
         )}
         {flow.map(({ x, talk: k }, i) => {
           const first = i === 0 && tab !== 'eski';
-          if (k) return <TalkCard key={k.key} t={k} first={first} old={tab === 'eski'} onError={setErr} onWrite={subject && tab === 'acik' ? () => { choose(null); setScrollTo(TALK); } : undefined} />;
+          if (k) return <TalkCard key={k.key} t={k} first={first} old={tab === 'eski'} onError={setErr} onReply={tab === 'acik' ? onReply : undefined} onWrite={subject && tab === 'acik' ? () => { choose(null); setScrollTo(TALK); } : undefined} />;
           const { t, s } = x!;
           return <Topic key={t.key} t={t} s={s} first={first} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
             onSelect={r => choose(s, r)} onClose={tab === 'eski' || openRevise(t.msgs) || toCheck(s) || t.msgs.some(m => m.isQuestion && !m.doneAt && m.createdBy !== meId) ? undefined : () => closeTopic(t)}
@@ -216,9 +220,9 @@ export const MessagesPanel: React.FC<{
             })}
           </div>
         )}
-        <Composer job={live?.job || (talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL)} list={live ? list : []} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quick={!!live} revise={revise}
+        <Composer job={live?.job || (talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL)} list={live ? list : []} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quick={!!live} revise={revise} quote={live ? null : quote} onQuoteClear={() => setQuote(null)}
           placeholder={live ? 'Sorunuzu yazın' : 'Mesaj yazın'}
-          onSent={m => { if (tab === 'eski' || (tab === 'cevap' && !m.replyTo)) setTab('acik'); if (!live) { setScrollTo(TALK); return; } keep(m.thread); setScrollTo(m.thread); if (m.replyTo) setSubject(null); }} />
+          onSent={m => { if (tab === 'eski' || (tab === 'cevap' && !m?.replyTo)) setTab('acik'); if (!live || !m) { setScrollTo(TALK); return; } keep(m.thread); setScrollTo(m.thread); if (m.replyTo) setSubject(null); }} />
       </div>
       {pick && <Picker kind={pick} setKind={setPick} data={{ requests, quotes, customers, purchases }} subjectOf={subjectOf} onPick={choose} onClose={() => setPick(null)} />}
       {itemPick && live && (
@@ -241,8 +245,8 @@ const dayLabel = (iso: string) => {
 const TALK = 'sohbet';
 interface Talk { key: string; msgs: JobMessage[]; last: JobMessage }
 /** İşe bağlı olmayan yazışma: akışta tek kart, içi WhatsApp gibi düz (konu, durum yok); yönetici kapatana dek açık kalır */
-const TalkCard: React.FC<{ t: Talk; first: boolean; old: boolean; onWrite?: () => void; onError: (s: string) => void }> = ({ t, first, old, onWrite, onError }) => {
-  const { meId, markRead, remove, closeTalk } = useJobChat()!;
+const TalkCard: React.FC<{ t: Talk; first: boolean; old: boolean; onWrite?: () => void; onReply?: (m: JobMessage) => void; onError: (s: string) => void }> = ({ t, first, old, onWrite, onReply, onError }) => {
+  const { meId, markRead, remove, closeTalk, edit, retry } = useJobChat()!;
   const [n, setN] = useState(30);
   const [exp, setExp] = useState(false);
   const [del, setDel] = useState(false);
@@ -256,7 +260,7 @@ const TalkCard: React.FC<{ t: Talk; first: boolean; old: boolean; onWrite?: () =
     io.observe(el.current); document.addEventListener('visibilitychange', f);
     return () => { io.disconnect(); document.removeEventListener('visibilitychange', f); };
   }, [unread, markRead]);
-  const folded = old && !exp, msgs = t.msgs.slice(-n), lastMine = [...t.msgs].reverse().find(m => m.createdBy === meId);
+  const folded = old && !exp, msgs = t.msgs.slice(-n), byId = useMemo(() => new Map(t.msgs.map(m => [m.id, m])), [t.msgs]);
   const head = <><span className="w-9 h-9 rounded-xl bg-slate-100 text-slate-600 flex items-center justify-center shrink-0"><MessageCircle className="w-4 h-4" /></span>
     <span className="flex-1 min-w-0"><span className="block text-sm font-black text-slate-900">Sohbet</span>
       {old && <span className="block text-[12px] text-slate-500">{at(t.last.createdAt)}</span>}
@@ -273,7 +277,7 @@ const TalkCard: React.FC<{ t: Talk; first: boolean; old: boolean; onWrite?: () =
             return (
               <React.Fragment key={m.id}>
                 {newDay && <div className="self-center my-0.5 rounded-full bg-slate-100 px-3 py-1 text-[11.5px] font-bold text-slate-500">{day}</div>}
-                <Bubble m={m} list={t.msgs} plain={newDay || p.createdBy !== m.createdBy ? 'ad' : 'adsiz'} showSeen={m === lastMine} onError={onError} />
+                <TalkBubble m={m} q={m.replyTo ? byId.get(m.replyTo) : undefined} meId={meId} name={newDay || p.createdBy !== m.createdBy} onReply={onReply} edit={old ? undefined : edit} retry={retry} remove={remove} onError={onError} />
               </React.Fragment>
             );
           })}
