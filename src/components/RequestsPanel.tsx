@@ -9,6 +9,7 @@ import { quoteAmountParts } from '../lib/money';
 import { formatTl, quoteTry, useRates } from '../lib/rates';
 import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
+import { markRequestSeen, useRequestNews } from '../lib/requestNews';
 import { ChatSplit, ChatTag, chatBox } from './JobChat';
 import { useJobChat, type JobRef } from '../lib/jobChat';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
@@ -96,6 +97,8 @@ export const RequestsPanel: React.FC<{
     if (requests.some(r => r.id === openId)) { setDetailId(openId); onOpenedId?.(); }
   }, [openId, requests]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Bakılmamış gelişme: satırda ve sekmede kırmızı işaret (talep açılınca söner)
+  const news = useRequestNews(requests, meId, !!isAdmin);
   const isOpen = (r: QuoteRequest) => r.status === 'yeni' || r.status === 'hazirlaniyor';
   const counts = {
     open: requests.filter(isOpen).length,
@@ -127,6 +130,11 @@ export const RequestsPanel: React.FC<{
   const hhmm = (t: number) => new Date(t).toLocaleString('tr-TR', period === 'today' || period === 'yesterday' ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const STEP: Partial<Record<Metric, string>> = { done: 'Yüklendi', approved: 'Onay', ordered: 'Sipariş', cancel: 'İptal' };
 
+  const tabLabel = (text: string, hit: (r: QuoteRequest) => boolean) => {
+    const n = requests.filter(r => news.has(r.id) && hit(r)).length;
+    return n ? <span className="inline-flex items-center gap-1.5">{text}<span aria-label={`${n} yeni`} className="w-2 h-2 rounded-full bg-rose-500" /></span> : text;
+  };
+
   return (
     <div className={`${listCard} p-3 sm:p-5 space-y-3`}>
       <div className="flex gap-2 items-center">
@@ -146,10 +154,10 @@ export const RequestsPanel: React.FC<{
       ) : null}
       {!metric && (
         <UnderlineTabs<Tab> value={tab} onChange={setTab} items={[
-          { key: 'open', label: `Açık (${counts.open})` },
-          { key: 'mine', label: `Bana atanan (${counts.mine})` },
-          ...(counts.check || tab === 'check' ? [{ key: 'check' as Tab, label: `Kontrol / revize (${counts.check})` }] : []),
-          { key: 'done', label: `Teklifi yüklenen (${counts.done})` },
+          { key: 'open', label: tabLabel(`Açık (${counts.open})`, isOpen) },
+          { key: 'mine', label: tabLabel(`Bana atanan (${counts.mine})`, r => isOpen(r) && r.assignedTo === meId) },
+          ...(counts.check || tab === 'check' ? [{ key: 'check' as Tab, label: tabLabel(`Kontrol / revize (${counts.check})`, isHeld) }] : []),
+          { key: 'done', label: tabLabel(`Teklifi yüklenen (${counts.done})`, r => r.status === 'yuklendi') },
           { key: 'cancel', label: `İptal (${counts.cancel})` },
         ]} />
       )}
@@ -165,13 +173,15 @@ export const RequestsPanel: React.FC<{
           const f = flows.get(r.id)!;
           return (
             <button key={r.id} onClick={() => setDetailId(r.id)} className="w-full text-left py-2.5 px-1 sm:px-2 flex items-start gap-2.5 hover:bg-brand-50/40 rounded-xl">
-              <span className="w-8 h-8 rounded-xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0">
+              <span className="relative w-8 h-8 rounded-xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0">
+                {news.has(r.id) && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500 ring-2 ring-white" />}
                 {r.files.some(f => f.type.startsWith('image/')) ? <ImageIcon className="w-4 h-4" /> : r.files.length ? <FileSpreadsheet className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
               </span>
               <span className="flex-1 min-w-0">
                 <span className="flex items-center gap-2 flex-wrap">
                   <span title={r.customerName} className="text-sm font-black text-slate-900 leading-snug">{twoWords(r.customerName)}</span>
-                  {pill(r)}
+                  {news.has(r.id) && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold whitespace-nowrap bg-rose-500 text-white">{news.get(r.id)!.label}</span>}
+                  {!(news.has(r.id) && r.checkState === 'revize' && isHeld(r)) && pill(r)}
                   <ChatTag job={{ requestId: r.id, quoteId: r.quoteId, src: 'talep' }} />
                 </span>
                 {r.status === 'iptal' && r.cancelReason && <span className="block text-[11px] font-bold text-slate-600 line-clamp-1">İptal: {r.cancelReason}</span>}
@@ -416,6 +426,8 @@ const RequestDetail: React.FC<{
   onExcelQuote: (file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
   wide?: boolean;
 }> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
+  // Talep açıldı (ya da açıkken değişti): kırmızı işaret söner
+  useEffect(() => { markRequestSeen(req, meId, isAdmin); }, [req, meId, isAdmin]);
   // Excel teklif yükle: dosya + isteğe bağlı tutar
   const [xlsOpen, setXlsOpen] = useState(false);
   const [cancelOpen, setCancelOpen] = useState(false);
