@@ -127,7 +127,7 @@ export const EditHomeModal: React.FC<{ widgets: WidgetDef[]; hiddenW: string[]; 
         ))}
       </Group>
       <Group title="Uygulamalar" foot="Kapatılan bölüm menüde durur, yalnız ana sayfada görünmez. Alt menüdekiler burada listelenmez; sıralamak ya da alt menüye taşımak için simgeye basılı tutup sürükleyin.">
-        {apps.filter(a => !base.dock.includes(a.id)).map(a => (
+        {apps.filter(a => !base.dock.includes(a.id) && a.id !== base.side).map(a => (
           <li key={a.id} className="flex items-center gap-3 px-2 py-2.5">
             <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${a.tone}`}><a.icon className="w-4.5 h-4.5" /></span>
             <span className="flex-1 min-w-0 text-[14px] font-bold text-[#17365D]">{a.title}</span>
@@ -147,11 +147,11 @@ export const notifAgo = (iso: string) => {
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : 'Dün';
 };
 const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void }> = ({ n, onClick }) => {
-  const { icon, tone, text } = notifLook(n.title, n.kind);
+  const { icon, text } = notifLook(n.title, n.kind);
   return (
     <li>
       <button onClick={onClick} className="w-full flex items-start gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
-        <span className={`relative w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ring-1 ring-inset ${tone}`}><span aria-hidden className="text-[20px] leading-none">{icon}</span>{!n.read && <span className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-[#009FE3] ring-2 ring-white" />}</span>
+        <span className="relative w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 bg-[#F3F6FA]"><span aria-hidden className="text-[22px] leading-none">{icon}</span>{!n.read && <span className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-[#009FE3] ring-2 ring-white" />}</span>
         <span className="flex-1 min-w-0">
           <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{text}</span>
           {n.body && <span className="block text-[12px] text-[#5E7491] truncate">{n.body}</span>}
