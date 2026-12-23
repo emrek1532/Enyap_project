@@ -13,13 +13,18 @@ export function subscribeUpdate(f: (s: State) => void) { subs.add(f); return () 
 
 /** Yayındaki sürüm (okunamazsa null) */
 async function fetchLatest(): Promise<string | null> {
+  // Yanıtsız kalan istek sonraki kontrolleri kilitlemesin
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), 8000);
   try {
-    const res = await fetch('/version.json?v=' + Date.now(), { cache: 'no-store' });
+    const res = await fetch('/version.json?v=' + Date.now(), { cache: 'no-store', signal: ctl.signal });
     if (!res.ok) return null;
     const v = (await res.json())?.version;
     return typeof v === 'string' && v ? v : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(t);
   }
 }
 
@@ -107,10 +112,12 @@ export async function applyUpdate() {
 
 /** Açılışta inmiş bir sürüm bekliyorsa hemen ona geçilir (henüz iş yapılmıyor). Bildirim/paylaşım ile açılışta dokunulmaz */
 async function applyWaitingAtStart() {
-  if (window.location.search || sessionStorage.getItem('enyap-start-update') === __APP_VERSION__) return; // aynı sürümden ikinci kez denenmez (döngü olmasın)
+  const KEY = 'enyap-start-update';
   const reg = await registration();
-  if (!reg?.waiting || !reg.active) return;
-  sessionStorage.setItem('enyap-start-update', __APP_VERSION__);
+  if (!reg?.waiting || !reg.active) { sessionStorage.removeItem(KEY); return; }
+  // Aynı sürümden ikinci kez denenmez (geçiş olmazsa yenileme döngüsüne girmesin)
+  if (window.location.search || sessionStorage.getItem(KEY) === __APP_VERSION__) return;
+  sessionStorage.setItem(KEY, __APP_VERSION__);
   await activate(reg);
 }
 

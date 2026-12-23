@@ -141,21 +141,26 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Statik dosyalar: önce önbellek, arka planda güncelle
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
-        .then((res) => {
-          if (res.ok && !isHtml(res)) {
-            const copy = res.clone();
-            caches.open(CACHE).then((cache) => cache.put(req, copy)).catch(() => undefined);
-          }
-          return res;
-        })
-        .catch(() => cached);
-      return cached || network;
-    })
-  );
+  // Diğer statik dosyalar (resim vb.): bu sürümün önbelleği; eski sürümden geldiyse arka planda tazelenir.
+  // Tazeleme 3 sn ile sınırlı: yanıtsız kalan istek service worker'ı meşgul tutup yeni sürüme geçişi bekletiyordu
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    const own = await cache.match(req);
+    if (own) return own;
+    const save = (res) => {
+      if (res.ok && !isHtml(res)) {
+        const copy = res.clone();
+        event.waitUntil(cache.put(req, copy).catch(() => undefined));
+      }
+      return res;
+    };
+    const old = await caches.match(req);
+    if (!old) return save(await fetch(req));
+    const ctl = new AbortController();
+    const t = setTimeout(() => ctl.abort(), 3000);
+    event.waitUntil(fetch(req, { signal: ctl.signal }).then(save).catch(() => undefined).finally(() => clearTimeout(t)));
+    return old;
+  })());
 });
 
 // Bildirim (teklif hatırlatma): sunucudan gelir, uygulama kapalıyken de gösterilir
