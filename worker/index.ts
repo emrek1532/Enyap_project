@@ -8,7 +8,7 @@
  */
 import Anthropic from '@anthropic-ai/sdk';
 import { getDocumentProxy } from 'unpdf';
-import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, quoteTotals, readOwnPdf, reviewReasons, titleTr } from '../src/lib/pdfParse';
+import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, quoteTotals, readOwnPdf, readPdfLines, reviewReasons, titleTr } from '../src/lib/pdfParse';
 
 interface Env {
   ASSETS: { fetch: (req: Request) => Promise<Response> };
@@ -722,7 +722,7 @@ async function pdfTextLines(bytes: Uint8Array, name: string): Promise<{ lines: s
   let own: PdfQuote | null = null;
   try {
     own = readOwnPdf(await doc.getMetadata().then((m: any) => m.info, () => null), name);
-    for (let p = 1; !own && p <= Math.min(doc.numPages, 30); p++) {
+    for (let p = 1; p <= Math.min(doc.numPages, 30); p++) {
       const page = await doc.getPage(p);
       const content = await page.getTextContent();
       const items = (content.items as any[])
@@ -776,10 +776,10 @@ async function handleInboxPdf(req: Request, env: Env): Promise<Response> {
   try { ({ lines, own } = await pdfTextLines(file.bytes.slice(), name)); } catch (e) {
     return text(`❌ PDF açılamadı: ${String((e as Error)?.message || e).slice(0, 120)}`, 422);
   }
-  if (own && !own.items.length) return text(`❌ ${own.own!.no}: bu PDF sistemin eski çıktısı, sayfası resim olduğu için kalemleri okunamıyor. Teklifi uygulamadan açın.`, 422);
+  const q: PdfQuote = readPdfLines(lines, own, name);
+  if (own && !q.items.length) return text(`❌ ${own.own!.no}: bu PDF sistemin eski çıktısı, sayfası resim olduğu için kalemleri okunamıyor. Teklifi uygulamadan açın.`, 422);
   if (!own && !lines.some(l => l.trim())) return text('❌ PDF\'te yazı yok (taranmış/resim PDF). Teklifi uygulamadan elle girin.', 422);
 
-  const q: PdfQuote = own || parseQuoteLines(lines, name);
   if (!q.items.length && env.AI) {
     try {
       const items = aiRowsToItems(await pdfItemsWithLlama(env, lines.join('\n')));

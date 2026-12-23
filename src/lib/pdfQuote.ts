@@ -5,7 +5,7 @@
 import { Quote, QuoteItem } from '../types';
 import { Material, foldTr, searchMaterials } from './materials';
 import { supabase } from './supabase';
-import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, readOwnPdf, titleTr } from './pdfParse';
+import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, readOwnPdf, readPdfLines } from './pdfParse';
 import { revBase, revOf } from './quoteRules';
 
 export type { PdfQuote } from './pdfParse';
@@ -60,18 +60,14 @@ export async function pdfLines(data: ArrayBuffer): Promise<string[]> {
  * yapay zekaya gönderilir; o da kalemleri çıkarır. Okunamayan PDF metni tanı için kaydedilir.
  */
 export async function readQuotePdf(file: File, opts: { ai?: boolean } = {}): Promise<PdfQuote> {
-  // Sistemin kendi çıktısı sayfa resmidir: bilgiler PDF'in içine gömülü veriden okunur
+  // Sistemin kendi çıktısı da Mikro PDF'iyle aynı kuralla satırlardan okunur (eski resim çıktıda satır yoktur)
   const doc = await openPdf(await file.arrayBuffer());
   const info = await doc.getMetadata().then(m => m.info, () => null).finally(() => doc.destroy());
   const own = readOwnPdf(info, file.name);
-  if (own) {
-    if (opts.ai !== false) logPdfRead(file, own, 0);
-    return own;
-  }
   const lines = await pdfLines(await file.arrayBuffer());
-  const q = parseQuoteLines(lines, file.name);
+  const q = readPdfLines(lines, own, file.name);
   if (opts.ai !== false) logPdfRead(file, q, lines.length);
-  if (q.items.length || opts.ai === false || !lines.length) return q;
+  if (q.items.length || own || opts.ai === false || !lines.length) return q;
 
   logUnreadPdf(file.name, lines);
   try {
