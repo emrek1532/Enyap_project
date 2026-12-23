@@ -17,7 +17,6 @@ import { Quote } from '../types';
 import { PageHeader, SECTION_SUB } from './Sections';
 import { CodeChip, DetailTarget, MaterialDetail, ProductThumb } from './MaterialDetail';
 import { SupLink, bestLink, discountFor, fetchLinks, useProductPhotos } from '../lib/productPhotos';
-import { soldIndex } from '../lib/materialSales';
 import type { PurchaseOrder } from '../lib/purchases';
 
 const PAGE = 25;
@@ -25,7 +24,6 @@ const CURRENCIES: Currency[] = ['TRY', 'USD', 'EUR'];
 const EMPTY: Material = { code: '', name: '', price: 0, currency: 'TRY', unit: 'Adet', vatRate: 20, stock: null };
 
 const selectCls = `${ctrl} w-full text-xs !border-[#E2EAF3] !text-[#17365D]`;
-const dmy = (s: string) => s.split('-').reverse().join('.');
 const fmtStock = (v?: number | null) => (v == null ? '-' : v.toLocaleString('tr-TR', { maximumFractionDigits: 2 }));
 
 /** Stok: eksi → koyu lacivert + "Eksi" etiketi, 0/boş → gri + "Yok"; kırmızı kullanılmaz */
@@ -43,7 +41,7 @@ const StockCell: React.FC<{ v?: number | null; right?: boolean }> = ({ v, right 
 };
 
 const OwnMaterials: React.FC<{
-  quotes: Quote[]; newRequest?: number; importRequest?: number;
+  newRequest?: number; importRequest?: number;
   onChanged?: () => void;
   /** Düğmeler (true: telefonda da Excel görünür) */
   actions?: (all: boolean) => React.ReactNode;
@@ -53,7 +51,7 @@ const OwnMaterials: React.FC<{
   /** Dışarıdan (malzeme kartından) düzenleme isteği */
   editRequest?: Material | null;
   onEditDone?: () => void;
-}> = ({ quotes, onOpen, editRequest, onEditDone, newRequest, importRequest, onChanged, onConsumed, actions }) => {
+}> = ({ onOpen, editRequest, onEditDone, newRequest, importRequest, onChanged, onConsumed, actions }) => {
   const [page, setPage] = useState(0);
   useEffect(() => { if (newRequest) { setEditing({ m: { ...EMPTY } }); onConsumed?.('new'); } }, [newRequest]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
@@ -73,7 +71,6 @@ const OwnMaterials: React.FC<{
   const me = useAccess();
   const canSup = can(me, 'suppliers');
   const photo = useProductPhotos();
-  const soldOf = useMemo(() => soldIndex(quotes), [quotes]);
   // Sayfadaki malzemelerin firma kalemleri (iskonto, grup, fotoğraf): sayfa başına tek sorgu
   const [links, setLinks] = useState<Record<string, SupLink[]>>({});
   const reqId = useRef(0);
@@ -112,11 +109,11 @@ const OwnMaterials: React.FC<{
   // Arama / filtre değişince ilk sayfaya dön
   useEffect(() => setPage(0), [query, filters, sort]);
 
-  // Satır: fotoğraf, iskonto, net, satılan
+  // Satır: fotoğraf, iskonto, net
   const view = (m: Material) => {
     const link = bestLink(m, links[m.code]);
     const disc = discountFor(m, link);
-    return { link, disc, net: m.price * (1 - disc / 100), url: photo({ own: m.code, sup: link }).url, sold: soldOf(m.code, m.name) };
+    return { link, disc, net: m.price * (1 - disc / 100), url: photo({ own: m.code, sup: link }).url };
   };
 
   const anything = activeFilters > 0 || query || sort.key !== 'default';
@@ -183,8 +180,7 @@ const OwnMaterials: React.FC<{
                   <CodeChip code={m.code} />
                   <span className="whitespace-nowrap text-sm font-black tabular-nums text-[#17365D]">{m.price > 0 ? <>{trMoney(v.net)} <span className="text-[11px] font-bold text-[#5E7491]">{CURRENCY_LABEL[m.currency]}</span></> : <span className="text-xs font-semibold text-[#5E7491]">fiyat yok</span>}</span>
                 </span>
-                <span className="mt-1 flex justify-between gap-2 text-[11px] text-[#5E7491]">
-                  <span>{v.sold ? <>Satılan <b className="text-[#008F79]">{trNum(v.sold.qty)}</b></> : 'Satış yok'}</span>
+                <span className="mt-1 block text-right text-[11px] text-[#5E7491]">
                   {m.price > 0 && <span className="tabular-nums">{v.disc > 0 ? `liste ${trMoney(m.price)} · %${trNum(v.disc)}` : 'liste fiyatı'}</span>}
                 </span>
               </span>
@@ -200,12 +196,9 @@ const OwnMaterials: React.FC<{
           <thead className={`${theadCls} text-left`}>
             <tr className="[&>th]:whitespace-nowrap [&>th]:text-[12px] [&>th]:font-bold [&>th]:text-[#17365D]">
               <SortHeader className="pl-4" label="Malzeme" active={sort.key === 'name'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'name', 'asc'))} />
-              <SortHeader label="Bizim kod" active={sort.key === 'code'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'code', 'asc'))} />
               <SortHeader label="Liste fiyatı" align="right" active={sort.key === 'price'} dir={sort.dir} onClick={() => setSort(s => nextSort(s, 'price', 'desc'))} />
               <th className="px-3 py-3 text-right">İskonto</th>
               <th className="px-3 py-3 text-right">Net fiyat</th>
-              <th className="px-3 py-3 text-right">Satılan</th>
-              <th className="px-3 py-3">Son satış</th>
               <th aria-hidden />
             </tr>
           </thead>
@@ -214,26 +207,23 @@ const OwnMaterials: React.FC<{
               const v = view(m);
               return (
                 <tr key={m.code} onClick={() => onOpen({ own: m })} className="cursor-pointer hover:bg-[#F1F8FE]">
-                  <td className="py-2 pl-4 pr-3">
+                  <td className="w-full py-2 pl-4 pr-3">
                     <div className="flex items-center gap-3">
                       <ProductThumb url={v.url} />
                       <div className="min-w-0">
                         <button type="button" className="break-words rounded-sm text-left text-[13px] font-bold leading-snug text-[#17365D] hover:text-[#006DBB] focus-visible:outline-2 focus-visible:outline-[#006DBB]">{m.name || '-'}</button>
-                        <div className="mt-0.5 text-xs text-[#5E7491]">{v.link?.grp ? `${v.link.grp} · ` : ''}{m.unit}</div>
+                        <div className="mt-1 flex items-center gap-2 text-xs text-[#5E7491]"><CodeChip code={m.code} />{m.unit}</div>
                       </div>
                     </div>
                   </td>
-                  <td className="px-3"><CodeChip code={m.code} /></td>
                   <td className="whitespace-nowrap px-3 text-right tabular-nums text-[#5E7491]">{m.price > 0 ? <>{trMoney(m.price)}{!v.disc && <span className="ml-1 text-[11px] font-bold">{CURRENCY_LABEL[m.currency]}</span>}</> : '—'}</td>
                   <td className="px-3 text-right tabular-nums text-[#5E7491]">{v.disc > 0 ? `%${trNum(v.disc)}` : '—'}</td>
                   <td className="whitespace-nowrap px-3 text-right font-black tabular-nums text-[#17365D]">{m.price > 0 && v.disc > 0 ? <>{trMoney(v.net)} <span className="text-[11px] font-bold text-[#5E7491]">{CURRENCY_LABEL[m.currency]}</span></> : '—'}</td>
-                  <td className="px-3 text-right font-bold tabular-nums text-[#008F79]">{v.sold ? trNum(v.sold.qty) : <span className="font-normal text-[#5E7491]">—</span>}</td>
-                  <td className="w-[200px] px-3 py-2 text-xs">{v.sold && <><div className="break-words font-semibold leading-snug text-[#17365D]">{v.sold.firm}</div><div className="text-[#5E7491]">{dmy(v.sold.last)}</div></>}</td>
                   <td className="pr-3"><ChevronRight className="h-4 w-4 text-[#9DB2C9]" /></td>
                 </tr>
               );
             })}
-            {!loading && items.length === 0 && <tr><td colSpan={8}><EmptyState /></td></tr>}
+            {!loading && items.length === 0 && <tr><td colSpan={5}><EmptyState /></td></tr>}
           </tbody>
         </table>
       </div></WideOnly>
@@ -457,7 +447,7 @@ export const MaterialsPanel: React.FC<{
         </div>}
         {tab === 'top' ? <TopSellers quotes={quotes} onOpenQuote={onOpenQuote} /> : null}
         {tab === 'top' ? null : tab === 'own'
-          ? <OwnMaterials key={version} quotes={quotes} onOpen={setDetail} editRequest={editReq} onEditDone={() => setEditReq(null)} newRequest={newLocal} importRequest={importReq}
+          ? <OwnMaterials key={version} onOpen={setDetail} editRequest={editReq} onEditDone={() => setEditReq(null)} newRequest={newLocal} importRequest={importReq}
               actions={all => <>
                 {canImport && <button type="button" onClick={() => setImportReq(n => n + 1)} title="Excel'den Malzeme Aktar" className={`${all ? 'inline-flex' : 'hidden sm:inline-flex'} h-10 items-center gap-1.5 rounded-xl border border-[#C9DDF1] bg-white px-3 text-sm font-bold text-[#173F73] hover:bg-[#F1F6FC]`}><FileSpreadsheet className="h-4 w-4 text-[#008F79]" />Excel</button>}
                 {canAdd && <button type="button" onClick={() => setNewLocal(n => n + 1)} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#006DBB] px-3 text-sm font-bold text-white hover:bg-[#173F73]"><Plus className="h-4 w-4" />Yeni</button>}

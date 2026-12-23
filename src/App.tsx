@@ -40,7 +40,7 @@ import {
   subscribeToChanges,
   PendingOp,
   setQuoteReviewed,
-  requestQuoteRevise,
+  requestQuoteRevise, undoQuoteReviewed,
   resubmitQuote,
 } from './lib/db';
 import { findCustomer } from './lib/customers';
@@ -986,6 +986,13 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     await requestQuoteRevise(q.id, note);
     patchReview(q.id, { reviewPending: false, reviewBy: q.reviewBy || q.ownerId || null, reviseNote: note, reviseBy: profile.fullName || session.user.email || null, reviseAt: new Date().toISOString() });
   };
+  // Yanlışlıkla "Kontrol ettim": yeniden "Kontrol bekliyor" olur
+  const undoReview = async (q: Quote) => {
+    const req = requests.find(r => r.quoteId === q.id && r.status !== 'iptal' && !r.deletedAt) ?? await fetchRequestByQuote(q.id);
+    if (req && req.status !== 'iptal' && !req.deletedAt) throw new Error('Bu teklif bir talebe bağlı; talepten "Revize iste" deyin.');
+    await undoQuoteReviewed(q.id);
+    patchReview(q.id, { reviewPending: true });
+  };
   const resubmit = async (q: Quote) => {
     await resubmitQuote(q.id);
     patchReview(q.id, { reviewPending: true, reviewBy: profile.id });
@@ -1385,6 +1392,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onEditQuote={setEditingQuote}
             onMarkReviewed={markReviewed}
             onRevise={reviseQuote}
+            onUndoReview={undoReview}
             onResubmit={resubmit}
             onMarkProcessed={markProcessed}
             readOnly={!can(profile, 'quotes', 'edit')}
@@ -1672,6 +1680,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           onEditQuote={q => { setQuoteRaised(true); setEditingQuote(q); }}
           onMarkReviewed={markReviewed}
           onRevise={reviseQuote}
+            onUndoReview={undoReview}
           onResubmit={resubmit}
           onMarkProcessed={markProcessed}
           onOpenCustomer={name => { setDetailQuote(null); setOverCustomer(null); setFocusCustomer(name); setActiveTab('customers'); }}
