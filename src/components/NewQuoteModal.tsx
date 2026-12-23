@@ -16,7 +16,7 @@ import { nextQuoteNumber, quoteNo, revBase, revOf } from '../lib/quoteRules';
 import { allowed, useAccess } from '../lib/access';
 import { supabase } from '../lib/supabase';
 import { shareQuoteWithMe } from '../lib/db';
-import { catalogCode, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
+import { catalogCode, findPdfQuote, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
 import { BrandNote, CheckRow, Suggestion, runQuoteCheck, termClass, totalsMismatch } from '../lib/quoteCheck';
 import { SuggestMatchBox } from './SuggestMatchBox';
 import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
@@ -395,7 +395,6 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const checkCtx = useRef<{ customer: string | null; quoteNo: string | null; term: string | null }>({ customer: null, quoteNo: null, term: null });
   // PDF'teki teklif no sistemde zaten var mı (yeni teklif açarken)
   const [existing, setExisting] = useState<{ q: Quote; file: File } | null>(null);
-  const normNo = (s?: string) => (s || '').trim().toLocaleUpperCase('tr');
 
   // PDF'ten okunan kalem adları: kayıtta eksik kalem varsa tanı kaydı için
   const pdfRead = useRef<string[] | null>(null);
@@ -452,9 +451,28 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         setPdfMsg({ ok: false, text: 'PDF okunamadı (taranmış / resim PDF olabilir).' });
         return;
       }
+      const found = findPdfQuote(pdf, quotes);
+      if (pdf.own && found) pdf.quoteNumber = found.quoteNumber;
+      // Eski sistem çıktısı (yalnız sayfa resmi): kalemler kayıttan gelir, ama yalnız kayıt aynı revizedeyse
+      if (pdf.own && !pdf.items.length) {
+        const label = (no: string, rev: number) => (rev ? `${no}-R${rev}` : no);
+        const pdfNo = label(pdf.own.no, pdf.own.rev);
+        const rev = found ? revOf(found.quoteNumber) + (found.rev || 0) : 0;
+        if (!found?.items?.length || rev !== pdf.own.rev) {
+          setPdfMsg({ ok: false, text: `Bu PDF sistemin eski çıktısı (${pdfNo}); sayfası resim olduğu için kalemleri okunamıyor. ${!found ? 'Teklif sizin listenizde bulunamadı.'
+            : rev !== pdf.own.rev ? `Sistemdeki teklif şu an ${label(revBase(found.quoteNumber), rev)}, kalemler farklı olabileceği için form değiştirilmedi.` : 'Sistemdeki teklifte de kalem yok.'}` });
+          return;
+        }
+        pdf.items = found.items.map(it => ({ ...it, currency: it.currency || found.currency }));
+        pdf.customerName = found.customerName;
+        pdf.city = found.city || null;
+        pdf.date = dayOf(found.createdAt);
+        pdf.paymentTerm = found.paymentTerm || null;
+        pdf.preparedBy = found.preparedBy || null;
+        pdf.warnings.push('eski sistem çıktısı, kalemler kayıttaki tekliften alındı');
+      }
       if (pdf.quoteNumber && !isEdit) {
         setQuoteNoInput(pdf.quoteNumber);
-        const found = quotes.find(q => normNo(q.quoteNumber) === normNo(pdf.quoteNumber));
         setExisting(found ? { q: found, file } : null);
       }
       // Kontrolde kullanılacak firma: düzenlemede formdaki, yenide PDF'ten eşleşen
@@ -474,7 +492,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       if (pdf.items.length) {
         // Katalogda adı birebir aynı olan malzemelerin kodu da gelsin
         let i = 0;
-        const work = async () => { while (i < pdf.items.length) { const it = pdf.items[i++]; const c = await catalogCode(it.productName, quotes); if (c) it.code = c; } };
+        const work = async () => { while (i < pdf.items.length) { const it = pdf.items[i++]; const c = it.code || await catalogCode(it.productName, quotes); if (c) it.code = c; } };
         await Promise.all([work(), work(), work(), work()]);
         const ids = pdf.items.map((_, k) => `it-${Date.now()}-${k}`);
         setItems(pdf.items.map((it, k) => ({ ...it, id: ids[k] })));

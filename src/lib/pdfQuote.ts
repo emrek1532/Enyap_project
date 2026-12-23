@@ -5,10 +5,25 @@
 import { Quote, QuoteItem } from '../types';
 import { Material, foldTr, searchMaterials } from './materials';
 import { supabase } from './supabase';
-import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, titleTr } from './pdfParse';
+import { PdfQuote, aiRowsToItems, fixGlyphs, layoutLines, parseQuoteLines, readOwnPdf, titleTr } from './pdfParse';
+import { revBase, revOf } from './quoteRules';
 
 export type { PdfQuote } from './pdfParse';
 export { parseQuoteLines, titleTr, trNum } from './pdfParse';
+
+/** PDF belgesini açar (işi bitince destroy edilmeli) */
+async function openPdf(data: ArrayBuffer) {
+  const pdfjs = await import('pdfjs-dist');
+  if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
+    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
+  }
+  return pdfjs.getDocument({
+    data: new Uint8Array(data),
+    cMapUrl: '/pdfjs/cmaps/', cMapPacked: true,
+    standardFontDataUrl: '/pdfjs/standard_fonts/',
+    wasmUrl: '/pdfjs/wasm/',
+  }).promise;
+}
 
 /** PDF'i sayfa sayfa satırlara ayırır (aynı yükseklikteki metinler soldan sağa birleştirilir) */
 export async function pdfPages(data: ArrayBuffer): Promise<string[][]> {
@@ -17,16 +32,7 @@ export async function pdfPages(data: ArrayBuffer): Promise<string[][]> {
 
 /** Sayfa satırları + konumlu yazı parçaları (fiyat listelerinde tablo tablo okumak için) */
 export async function pdfPagesWithItems(data: ArrayBuffer): Promise<{ lines: string[]; items: { s: string; x: number; y: number; w: number; h: number }[] }[]> {
-  const pdfjs = await import('pdfjs-dist');
-  if (typeof window !== 'undefined' && !pdfjs.GlobalWorkerOptions.workerSrc) {
-    pdfjs.GlobalWorkerOptions.workerSrc = (await import('pdfjs-dist/build/pdf.worker.min.mjs?url')).default;
-  }
-  const doc = await pdfjs.getDocument({
-    data: new Uint8Array(data),
-    cMapUrl: '/pdfjs/cmaps/', cMapPacked: true,
-    standardFontDataUrl: '/pdfjs/standard_fonts/',
-    wasmUrl: '/pdfjs/wasm/',
-  }).promise;
+  const doc = await openPdf(data);
   const pages: { lines: string[]; items: { s: string; x: number; y: number; w: number; h: number }[] }[] = [];
   try {
     for (let p = 1; p <= doc.numPages; p++) {
@@ -54,6 +60,14 @@ export async function pdfLines(data: ArrayBuffer): Promise<string[]> {
  * yapay zekaya gönderilir; o da kalemleri çıkarır. Okunamayan PDF metni tanı için kaydedilir.
  */
 export async function readQuotePdf(file: File, opts: { ai?: boolean } = {}): Promise<PdfQuote> {
+  // Sistemin kendi çıktısı sayfa resmidir: bilgiler PDF'in içine gömülü veriden okunur
+  const doc = await openPdf(await file.arrayBuffer());
+  const info = await doc.getMetadata().then(m => m.info, () => null).finally(() => doc.destroy());
+  const own = readOwnPdf(info, file.name);
+  if (own) {
+    if (opts.ai !== false) logPdfRead(file, own, 0);
+    return own;
+  }
   const lines = await pdfLines(await file.arrayBuffer());
   const q = parseQuoteLines(lines, file.name);
   if (opts.ai !== false) logPdfRead(file, q, lines.length);
@@ -72,6 +86,14 @@ export async function readQuotePdf(file: File, opts: { ai?: boolean } = {}): Pro
     q.warnings.push(`yapay zeka okuyamadı: ${String((e as Error)?.message || e).slice(0, 120)}`);
   }
   return q;
+}
+
+/** PDF'in sistemdeki teklifi: numara birebir; sistem çıktısında yoksa revize eki atılarak da aranır */
+export function findPdfQuote(pdf: PdfQuote, quotes: Quote[]): Quote | undefined {
+  const up = (s?: string | null) => (s || '').trim().toLocaleUpperCase('tr');
+  if (!pdf.quoteNumber) return undefined;
+  return quotes.find(q => up(q.quoteNumber) === up(pdf.quoteNumber))
+    || (pdf.own ? quotes.filter(q => up(revBase(q.quoteNumber)) === up(pdf.own!.no)).sort((a, b) => revOf(b.quoteNumber) - revOf(a.quoteNumber))[0] : undefined);
 }
 
 /** Her PDF okumasının kısa özeti (tanı için) */

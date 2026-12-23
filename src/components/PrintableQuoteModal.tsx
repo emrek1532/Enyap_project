@@ -3,7 +3,9 @@ import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { foldName } from '../lib/customerInsights';
-import { revBase } from '../lib/quoteRules';
+import { revBase, revOf } from '../lib/quoteRules';
+import { OWN_CREATOR, embedQuoteData } from '../lib/pdfParse';
+import { dayOf } from '../lib/dates';
 
 interface PrintableQuoteModalProps {
   quote: Quote | null;
@@ -266,7 +268,14 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
         const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
         // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
-        pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: 'Enyap Isı Teklif & Takip' });
+        pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: OWN_CREATOR,
+          // Sayfa resim olduğundan "PDF'ten doldur" yazı bulamaz: PDF'te görünen bilgiler burada da taşınır (kod, iç not yazılmaz)
+          ...(quote.items?.length ? { keywords: embedQuoteData({
+            no: revBase(quote.quoteNumber), rev: revOf(quote.quoteNumber), customer: quote.customerName, phone: quote.customerPhone || undefined,
+            date: dayOf(quote.createdAt), term: quote.paymentTerm, by: quote.preparedBy,
+            items: quote.items.map(it => ({ productName: it.productName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
+          }) } : {}),
+        });
         const els = Array.from(root.querySelectorAll<HTMLElement>('.rq-page'));
         for (let i = 0; i < els.length; i++) {
           // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
