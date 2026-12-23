@@ -79,6 +79,8 @@ export interface JobChatValue {
   edit: (id: string, body: string) => Promise<void>;
   markRead: (thread: string) => void;
   close: (id: string) => Promise<void>;
+  /** İş konuşmasını (verilen mesaja kadar) kapatır: Mesajlar'da Önceki'ye geçer */
+  closeThread: (thread: string, until: string) => Promise<void>;
   /** Yalnız yöneticide: mesajı ya da bütün konuşmayı siler (kuralı sunucu denetler) */
   remove?: (x: { id: string } | { thread: string }) => Promise<void>;
   /** Yalnız yöneticide: açık sohbeti (verilen mesaja kadar) kapatır */
@@ -104,6 +106,15 @@ export const openGot = (l: JobMessage[], me: string) => l.filter(m => m.isQuesti
 /** Bana sorulan açık sorular (ask) ve benim cevap beklediklerim (wait) */
 export const openAsk = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy !== me && (!m.toUser || m.toUser === me) && !isAnswered(l, m));
 export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && !isRevise(m) && m.createdBy === me && !isAnswered(l, m));
+/** Konuşma bitti mi: son mesaj kapatılmış ya da ondan sonra bir soru "Tamam, bitti" ile kapanmış.
+ *  Kendiliğinden kapananlar (ne_zaman, revize) araya yazılmış başka mesajı bitirmez. */
+export const isSettled = (l: JobMessage[]) => {
+  const last = l[l.length - 1];
+  if (!last || last.doneAt) return true;
+  const at = Date.parse(last.createdAt);
+  return l.some(q => q.isQuestion && !!q.doneAt && Date.parse(q.doneAt) >= at
+    && (q.qkind === 'ne_zaman' ? last.replyTo === q.id : isRevise(q) ? isRevise(last) : true));
+};
 /** İşin son termini: kalemsiz "Termin ne?" sorusunun en yeni cevabı (süre yazılmış ya da soran "Tamam, bitti" demiş; "bakıyorum" termin sayılmaz) */
 export const lastTermin = (l: JobMessage[]) => {
   const q = new Map(l.filter(m => m.qkind === 'termin' && !m.item).map(m => [m.id, m]));
@@ -212,6 +223,10 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     must(await supabase.rpc('job_question_close', { p_id: id }));
     setMap(old => { const q = old.get(id); return q ? new Map(old).set(id, { ...q, doneAt: new Date().toISOString() }) : old; });
   }, []);
+  const closeThread = useCallback(async (thread: string, until: string) => {
+    const at = must(await supabase.rpc('job_thread_close', { p_thread: thread, p_until: until })) as string;
+    setMap(old => { const n = new Map(old); old.forEach(m => { if (m.thread === thread && !m.isQuestion && !m.doneAt && !m.deletedAt && m.createdAt <= until) n.set(m.id, { ...m, doneAt: at }); }); return n; });
+  }, []);
   const removeRow = useCallback(async (x: { id: string } | { thread: string }) => {
     must(await supabase.rpc('job_messages_remove', 'id' in x ? { p_id: x.id } : { p_thread: x.thread }));
     const at = new Date().toISOString();
@@ -225,5 +240,5 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const remove = isAdmin ? removeRow : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, remove, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, remove, closeTalk, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, closeTalk, refresh, focus, clearFocus]);
 }
