@@ -73,8 +73,8 @@ export interface JobChatValue {
   /** Daha eski mesajları getirir; kalmadıysa false */
   loadOlder: () => Promise<boolean>;
   send: (j: JobRef, m: NewMessage) => Promise<JobMessage>;
-  /** Sohbet: mesaj hemen ekrana düşer, arkadan gönderilir; gönderilemezse balonda "Tekrar dene" */
-  say: (j: JobRef, body: string, replyTo?: string) => string;
+  /** Yazı mesajı hemen ekrana düşer, arkadan gönderilir; gönderilemezse balonda "Tekrar dene" */
+  say: (j: JobRef, m: Omit<NewMessage, 'file'>) => JobMessage;
   retry: (id: string) => void;
   edit: (id: string, body: string) => Promise<void>;
   markRead: (thread: string) => void;
@@ -96,6 +96,10 @@ export interface Thread { key: string; title: string; msgs: JobMessage[]; last: 
 /** Revize kaydı (veritabanı yazar): cevapla değil, teklif düzeltilince kapanır; soru sayılarına girmez */
 export const isRevise = (m: JobMessage) => m.qkind === 'revize';
 export const openRevise = (l: JobMessage[]) => l.find(m => isRevise(m) && m.isQuestion && !m.doneAt);
+/** Açık soru: buna yazılan cevaptır (revize hariç) */
+export const isOpenQ = (m?: JobMessage | null) => !!m && m.isQuestion && !m.doneAt && !isRevise(m);
+/** Kendi mesajım düzenlenebilir mi (kuralı sunucu da denetler): hazır soru, revize, kapanmış soru ve onaylanmış termin düzenlenmez */
+export const canEditMsg = (m: JobMessage, q?: JobMessage) => !m.qkind && !m.doneAt && !(q?.qkind === 'termin' && q.doneAt);
 /** Soruya yazılan son söz: karşı taraftansa "Cevap geldi" (kapatmaya soran karar verir), soransa ("Hâlâ bekliyorum") yeniden cevap bekler */
 export const lastReply = (l: JobMessage[], q: JobMessage) => { for (let i = l.length - 1; i >= 0; i--) if (l[i].replyTo === q.id) return l[i]; return undefined; };
 export const isAnswered = (l: JobMessage[], q: JobMessage) => { const r = lastReply(l, q); return !!r && r.createdBy !== q.createdBy; };
@@ -107,7 +111,7 @@ export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuest
 /** İşin son termini: kalemsiz "Termin ne?" sorusunun en yeni cevabı (süre yazılmış ya da soran "Tamam, bitti" demiş; "bakıyorum" termin sayılmaz) */
 export const lastTermin = (l: JobMessage[]) => {
   const q = new Map(l.filter(m => m.qkind === 'termin' && !m.item).map(m => [m.id, m]));
-  return [...l].reverse().find(m => { const x = m.replyTo && q.get(m.replyTo); return !!x && m.createdBy !== x.createdBy && (!!m.due || (!!x.doneAt && lastReply(l, x) === m)); }) || null;
+  return [...l].reverse().find(m => { const x = m.replyTo && q.get(m.replyTo); return !!x && m.createdBy !== x.createdBy && (!!m.due || (!!x.doneAt && lastReply(l.filter(y => y.createdAt <= x.doneAt!), x) === m)); }) || null;
 };
 
 export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false): JobChatValue & { setFocus: (t: string | null) => void } {
@@ -154,12 +158,15 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     put([sent]);
     return sent;
   }, [put]);
-  // Sohbet mesajları sırayla gider (peş peşe yazılanların yeri karışmasın)
+  // Mesajlar sırayla gider (peş peşe yazılanların yeri karışmasın)
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const post = useCallback((m: JobMessage) => {
     queue.current = queue.current.then(async () => {
       try {
-        const res = await table().insert({ id: m.id, quote_id: m.quoteId, src: m.src, body: m.body, reply_to: m.replyTo || null }).select('*').single();
+        const res = await table().insert({
+          id: m.id, request_id: m.requestId || null, quote_id: m.quoteId || null, purchase_id: m.purchaseId || null, src: m.src, body: m.body, item: m.item || null,
+          is_question: m.isQuestion, qkind: m.qkind || null, reply_to: m.replyTo || null, due: m.due || null,
+        }).select('*').single();
         // 23505: önceki denemede kaydolmuş, yalnız cevabı gelmemiş
         const row = res.error?.code === '23505' ? await fetchOne(m.id) : fromRow(must(res));
         if (row) put([row]);
@@ -168,14 +175,14 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   }, [put]);
   const mapRef = useRef(map);
   mapRef.current = map;
-  const say = useCallback((j: JobRef, body: string, replyTo?: string) => {
-    const quoteId = !j.quoteId || j.quoteId === 'genel:yeni' ? `genel:${crypto.randomUUID()}` : j.quoteId;
+  const say = useCallback((j: JobRef, x: Omit<NewMessage, 'file'>) => {
+    const quoteId = j.quoteId === 'genel:yeni' ? `genel:${crypto.randomUUID()}` : j.quoteId || null, thread = (quoteId || j.requestId || j.purchaseId)!;
     // Telefon saati geri kalsa da en alta düşsün; updatedAt boş: sunucudan gelen kayıt her zaman yerine geçer
     let t = Date.now();
-    mapRef.current.forEach(m => { if (isGenel(m.quoteId)) t = Math.max(t, Date.parse(m.createdAt) + 1); });
-    const m: JobMessage = { id: crypto.randomUUID(), thread: quoteId, quoteId, title: 'Sohbet', src: 'teklif', body, isQuestion: false, replyTo, createdBy: meId, authorName: '', createdAt: new Date(t).toISOString(), updatedAt: '', local: 'gidiyor' };
+    mapRef.current.forEach(m => { if (m.thread === thread || (isGenel(quoteId) && isGenel(m.quoteId))) t = Math.max(t, Date.parse(m.createdAt) + 1); });
+    const m: JobMessage = { id: crypto.randomUUID(), thread, quoteId, requestId: j.requestId, purchaseId: j.purchaseId, title: [...mapRef.current.values()].find(m => m.thread === thread)?.title || '', src: j.src, body: x.body, item: x.item, isQuestion: !!x.isQuestion, qkind: x.qkind, replyTo: x.replyTo, due: x.due, createdBy: meId, authorName: '', createdAt: new Date(t).toISOString(), updatedAt: '', local: 'gidiyor' };
     put([m]); post(m);
-    return m.id;
+    return m;
   }, [meId, put, post]);
   const retry = useCallback((id: string) => {
     const m = mapRef.current.get(id);
