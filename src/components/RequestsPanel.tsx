@@ -9,6 +9,8 @@ import { quoteAmountParts } from '../lib/money';
 import { formatTl, quoteTry, useRates } from '../lib/rates';
 import { quoteNo } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
+import { ChatSplit, ChatTag, chatBox } from './JobChat';
+import { useJobChat, type JobRef } from '../lib/jobChat';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
   Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, editRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
@@ -170,6 +172,7 @@ export const RequestsPanel: React.FC<{
                 <span className="flex items-center gap-2 flex-wrap">
                   <span title={r.customerName} className="text-sm font-black text-slate-900 leading-snug">{twoWords(r.customerName)}</span>
                   {pill(r)}
+                  <ChatTag job={{ requestId: r.id, quoteId: r.quoteId, src: 'talep' }} />
                 </span>
                 {r.status === 'iptal' && r.cancelReason && <span className="block text-[11px] font-bold text-slate-600 line-clamp-1">İptal: {r.cancelReason}</span>}
                 {(r.note || r.rawText) && <span className="block text-[11px] text-slate-600 line-clamp-1">{r.note || r.rawText}</span>}
@@ -235,21 +238,25 @@ export const RequestOverlay: React.FC<{
 };
 
 /** Pencere kabuğu (koyu lacivert başlık bandı) */
-const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean }> = ({ title, sub, onClose, children, wide }) => (
+const Modal: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; wide?: boolean; job?: JobRef }> = ({ title, sub, onClose, children, wide, job }) => {
+  const chat = !!useJobChat() && !!job;
+  return (
   /* Telefonda tam ekran (müşteri kartı gibi): dosyalar yüklendikçe pencere uzayıp yukarı büyümesin */
   <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] overflow-y-auto overscroll-contain`}>
-      <div className="sticky top-0 z-10 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3">
+    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${chat ? chatBox : ''} sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden`}>
+      <div className="shrink-0 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white px-4 sm:px-5 py-3.5 pt-safe-3 flex items-center gap-3">
         <div className="min-w-0 flex-1">
           <h3 className="font-black text-lg break-words leading-snug">{title}</h3>
           {sub && <p className="text-xs text-sky-200/80 truncate">{sub}</p>}
         </div>
         <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0"><X className="w-4 h-4" /></button>
       </div>
-      <div className="p-4 sm:p-5 space-y-4 text-sm pb-safe">{children}</div>
+      {chat ? <ChatSplit job={job!} className="p-4 sm:p-5 space-y-4 text-sm">{children}</ChatSplit>
+        : <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-5 space-y-4 text-sm pb-safe">{children}</div>}
     </div>
   </div>
-);
+  );
+};
 
 /** "12.500,50" / "12500.5" → sayı; boşsa 0 */
 const parseNum = (s: string) => {
@@ -449,7 +456,7 @@ const RequestDetail: React.FC<{
   );
 
   return (
-    <Modal title={req.customerName} sub={`${names.get(req.createdBy || '') || 'Ekip'} · ${new Date(req.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`} onClose={onClose} wide={wide}>
+    <Modal title={req.customerName} sub={`${names.get(req.createdBy || '') || 'Ekip'} · ${new Date(req.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`} onClose={onClose} wide={wide} job={{ requestId: req.id, quoteId: req.quoteId, src: 'talep' }}>
       <div className="flex items-center gap-2 flex-wrap">
         {pill(req)}
         {req.quoteId && <button onClick={() => onOpenQuote(req.quoteId!)} className="text-xs font-bold text-brand-700 inline-flex items-center gap-1 hover:underline">Teklifi aç <ExternalLink className="w-3 h-3" /></button>}

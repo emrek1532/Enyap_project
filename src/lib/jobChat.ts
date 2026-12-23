@@ -1,0 +1,144 @@
+/**
+ * İş üzerinden soru-cevap (tablo job_messages): talep, bağlı teklif ve bağlı siparişler aynı konuşmayı paylaşır.
+ * Kime gideceğini, bağlı kayıtları, bildirimi ve hatırlatmayı veritabanı yapar (20261223090000_job_messages.sql).
+ * Veri kullanımı: açılışta tek sorgu (cevap bekleyen sorular + son 14 gün, en fazla 200), sonra canlı güncelleme;
+ * eski mesajlar yalnız o konuşma açılınca, oturumda bir kez.
+ */
+import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { supabase } from './supabase';
+import { useLiveList } from './liveList';
+import { uploadFile, type ReqFile } from './requests';
+
+export type JobSrc = 'talep' | 'teklif' | 'siparis';
+export const SRC_LABEL: Record<JobSrc, string> = { talep: 'Talep', teklif: 'Teklif', siparis: 'Sipariş' };
+
+export interface JobMessage {
+  id: string; thread: string; requestId?: string | null; quoteId?: string | null; purchaseId?: string | null;
+  title: string; src: JobSrc; body: string; file?: ReqFile | null; item?: string | null;
+  isQuestion: boolean; qkind?: string | null; replyTo?: string | null; due?: string | null;
+  toUser?: string | null; toName?: string | null; createdBy: string; authorName: string;
+  createdAt: string; updatedAt: string; readAt?: string | null; doneAt?: string | null;
+}
+/** Konuşmanın bağlı olduğu iş: bilinen kimlikler verilir, biri yeter */
+export interface JobRef { requestId?: string | null; quoteId?: string | null; purchaseId?: string | null; src: JobSrc }
+
+type Row = Record<string, any>;
+const fromRow = (r: Row): JobMessage => ({
+  id: r.id, thread: r.thread, requestId: r.request_id, quoteId: r.quote_id, purchaseId: r.purchase_id, title: r.title || '', src: r.src, body: r.body,
+  file: r.file, item: r.item, isQuestion: !!r.is_question, qkind: r.qkind, replyTo: r.reply_to, due: r.due, toUser: r.to_user, toName: r.to_name,
+  createdBy: r.created_by, authorName: r.author_name || 'Ekip', createdAt: r.created_at, updatedAt: r.updated_at, readAt: r.read_at, doneAt: r.done_at,
+});
+const must = <T,>(res: { data: T; error: { message: string } | null }): T => { if (res.error) throw new Error(res.error.message); return res.data; };
+const table = () => supabase.from('job_messages');
+
+const fetchAll = async () => {
+  const since = new Date(Date.now() - 14 * 86400000).toISOString();
+  return (must(await table().select('*').or(`created_at.gte.${since},and(is_question.eq.true,done_at.is.null)`).order('created_at', { ascending: false }).limit(200)) || []).map(fromRow);
+};
+const fetchSince = async (iso: string) => (must(await table().select('*').gt('updated_at', iso).order('updated_at').limit(200)) || []).map(fromRow);
+const fetchOne = async (id: string) => { const d = must(await table().select('*').eq('id', id).maybeSingle()); return d ? fromRow(d) : null; };
+/** Bir işin tüm mesajları (kimlikler uuid / teklif id; süzgece yazılmadan önce denetlenir) */
+const fetchJob = async (j: JobRef) => {
+  const safe = (v?: string | null) => (v && /^[\w.-]+$/.test(v) ? v : null);
+  const uuid = (v?: string | null) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
+  const or = [safe(j.quoteId) && `quote_id.eq.${j.quoteId}`, uuid(j.requestId) && `request_id.eq.${j.requestId}`, uuid(j.purchaseId) && `purchase_id.eq.${j.purchaseId}`].filter(Boolean).join(',');
+  return or ? (must(await table().select('*').or(or).order('created_at', { ascending: false }).limit(300)) || []).map(fromRow) : [];
+};
+/** Bildirimdeki konuşma anahtarından bağlı kayıtlar (konuşma sonradan teklife bağlanmış olabilir: eski anahtar da bulunur) */
+export const fetchThreadRef = async (thread: string): Promise<JobMessage | null> =>
+  (await fetchJob({ quoteId: thread, requestId: thread, purchaseId: thread, src: 'talep' }))[0] || null;
+const subscribe = (onChange: (id: string) => void) => {
+  const ch = supabase.channel('enyap-job-messages')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => onChange(p.new?.id || p.old?.id)).subscribe();
+  return () => { supabase.removeChannel(ch); };
+};
+
+export interface NewMessage { body: string; item?: string; isQuestion?: boolean; qkind?: string; replyTo?: string; due?: string; file?: File }
+
+export interface JobChatValue {
+  meId: string;
+  /** İşin mesajları, eskiden yeniye */
+  of: (j: JobRef) => JobMessage[];
+  threads: Thread[];
+  /** Cevabını benim vermem gereken soru sayısı */
+  waiting: number;
+  load: (j: JobRef) => Promise<void>;
+  send: (j: JobRef, m: NewMessage) => Promise<void>;
+  markRead: (thread: string) => void;
+  close: (id: string) => Promise<void>;
+  refresh: () => void;
+  /** Bildirimden / Mesajlar'dan açılan iş: penceresi "Konuşma" ile açılsın (bir kez kullanılır) */
+  focus: string | null;
+  clearFocus: () => void;
+}
+export const JobChatContext = createContext<JobChatValue | null>(null);
+export const useJobChat = () => useContext(JobChatContext);
+
+export interface Thread { key: string; title: string; msgs: JobMessage[]; last: JobMessage; ask: JobMessage[]; wait: JobMessage[]; unread: number }
+
+/** Bana sorulan açık sorular (ask) ve benim cevap beklediklerim (wait) */
+export const openAsk = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && m.createdBy !== me && (!m.toUser || m.toUser === me));
+export const openWait = (l: JobMessage[], me: string) => l.filter(m => m.isQuestion && !m.doneAt && m.createdBy === me);
+/** İşin son termini: kalemsiz "Termin ne?" sorusunun en yeni cevabı */
+export const lastTermin = (l: JobMessage[]) => {
+  const q = new Set(l.filter(m => m.qkind === 'termin' && !m.item).map(m => m.id));
+  return [...l].reverse().find(m => m.replyTo && q.has(m.replyTo)) || null;
+};
+
+export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & { setFocus: (t: string | null) => void } {
+  const [map, setMap] = useState<Map<string, JobMessage>>(() => new Map());
+  const [focus, setFocus] = useState<string | null>(null);
+  const loaded = useRef(new Set<string>());
+  const put = useCallback((rows: JobMessage[]) => setMap(m => {
+    // Geç gelen eski hâl yeniyi ezmesin
+    const fresh = rows.filter(r => !m.has(r.id) || m.get(r.id)!.updatedAt <= r.updatedAt);
+    if (!fresh.length) return m;
+    const n = new Map(m); fresh.forEach(r => n.set(r.id, r)); return n;
+  }), []);
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe, setAll: put, upsert: r => put([r]) });
+
+  const list = useMemo(() => [...map.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
+  const idx = useMemo(() => {
+    const by = new Map<string, JobMessage[]>();
+    for (const m of list) for (const k of [m.quoteId && `q${m.quoteId}`, m.requestId && `r${m.requestId}`, m.purchaseId && `p${m.purchaseId}`]) if (k) { const l = by.get(k); if (l) l.push(m); else by.set(k, [m]); }
+    return by;
+  }, [list]);
+  const of = useCallback((j: JobRef) => (j.quoteId && idx.get(`q${j.quoteId}`)) || (j.requestId && idx.get(`r${j.requestId}`)) || (j.purchaseId && idx.get(`p${j.purchaseId}`)) || [], [idx]);
+  const threads = useMemo(() => {
+    const by = new Map<string, JobMessage[]>();
+    for (const m of list) { const l = by.get(m.thread); if (l) l.push(m); else by.set(m.thread, [m]); }
+    return [...by.entries()].map(([key, msgs]): Thread => {
+      const last = msgs[msgs.length - 1];
+      return { key, title: last.title, msgs, last, ask: openAsk(msgs, meId), wait: openWait(msgs, meId), unread: msgs.filter(m => m.toUser === meId && !m.readAt).length };
+    }).sort((a, b) => b.last.createdAt.localeCompare(a.last.createdAt));
+  }, [list, meId]);
+
+  const load = useCallback(async (j: JobRef) => {
+    const k = `${j.quoteId || ''}|${j.requestId || ''}|${j.purchaseId || ''}`;
+    if (loaded.current.has(k)) return;
+    loaded.current.add(k);
+    try { put(await fetchJob(j)); } catch (e) { loaded.current.delete(k); throw e; }
+  }, [put]);
+  const send = useCallback(async (j: JobRef, m: NewMessage) => {
+    const file = m.file ? await uploadFile('chat', m.file) : null;
+    const row = must(await table().insert({
+      request_id: j.requestId || null, quote_id: j.quoteId || null, purchase_id: j.purchaseId || null, src: j.src, body: m.body, file,
+      item: m.item || null, is_question: !!m.isQuestion, qkind: m.qkind || null, reply_to: m.replyTo || null, due: m.due || null,
+    }).select('*').single());
+    put([fromRow(row)]);
+    // Cevaplanan soru sunucuda kapanır; canlı bağlantıyı beklemeden ekranda da kapansın
+    if (m.replyTo) setMap(old => { const q = old.get(m.replyTo!); return q && !q.doneAt ? new Map(old).set(q.id, { ...q, doneAt: new Date().toISOString() }) : old; });
+  }, [put]);
+  const markRead = useCallback((thread: string) => {
+    const at = new Date().toISOString();
+    setMap(old => { const n = new Map(old); old.forEach(m => { if (m.thread === thread && m.toUser === meId && !m.readAt) n.set(m.id, { ...m, readAt: at }); }); return n; });
+    supabase.rpc('job_thread_read', { p_thread: thread }).then(() => undefined, () => undefined);
+  }, [meId]);
+  const close = useCallback(async (id: string) => {
+    must(await supabase.rpc('job_question_close', { p_id: id }));
+    setMap(old => { const q = old.get(id); return q ? new Map(old).set(id, { ...q, doneAt: new Date().toISOString() }) : old; });
+  }, []);
+  const clearFocus = useCallback(() => setFocus(null), []);
+  const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
+  return useMemo(() => ({ meId, of, threads, waiting, load, send, markRead, close, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, send, markRead, close, refresh, focus, clearFocus]);
+}

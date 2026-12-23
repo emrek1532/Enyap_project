@@ -9,7 +9,7 @@ import type { HomeNotif } from '../components/HomeLauncher';
 const kindOf = (tag: string | null): HomeNotif['kind'] => {
   const t = (tag || '').split('-')[0];
   if (['quote', 'review', 'processed', 'approved', 'followup', 'order'].includes(t)) return 'quote';
-  if (t === 'req') return 'request';
+  if (t === 'req' || t === 'chat') return 'request';
   if (t === 'note' || t === 'assigned') return 'task';
   if (t === 'po' || t === 'purchase') return 'po';
   if (['cek', 'check', 'collection', 'receipt'].includes(t)) return 'money';

@@ -10,6 +10,7 @@ import { SwipeRow } from './SwipeRow';
 import { quoteNo, isPassive, viewStatus } from '../lib/quoteRules';
 import { SortHeader, SortState, nextSort, compareText, SortDir, MobileSortSelect } from './SortHeader';
 import { QuoteDetailModal } from './QuoteDetailModal';
+import { ChatTag } from './JobChat';
 import { fetchRequestQuoteIds, type QuoteRequest } from '../lib/requests';
 import { formatTl, quoteTry, useRates } from '../lib/rates';
 import { usePriceChanges } from '../lib/priceWatch';
@@ -327,9 +328,11 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
     </button>
   );
   const extraBadges = (q: Quote) => {
-    if (!isPendingQuote(q)) return null;
+    const chat = <ChatTag job={{ quoteId: q.id, src: 'teklif' }} />;
+    if (!isPendingQuote(q)) return chat;
     const exp = daysToExpiry(q, today);
     return (<>
+      {chat}
       {q.reviewPending && <span className="text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap bg-[#EAF5FC] text-[#006DBB] border-[#006DBB]/25" title="Ekip yükledi; kontrol edip müşteriye gönderin">Kontrol bekliyor</span>}
       {q.followUpAt && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap inline-flex items-center gap-1 ${q.followUpAt <= today ? 'bg-red-50 text-red-700 border-red-200' : 'bg-[#E6F7F4] text-[#008F79] border-[#00B49A]/30'}`}><BellRing className="w-3 h-3" />{followLabel(q.followUpAt, today)}</span>}
       {exp !== null && isExpiring(q, today) && <span className={`text-[11px] px-2 py-0.5 rounded-full font-bold border whitespace-nowrap ${exp < 0 ? 'bg-red-50 text-red-700 border-red-200' : 'bg-[#EEF2F7] text-[#173F73] border-[#173F73]/15'}`}>{expiryLabel(exp)}</span>}

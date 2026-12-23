@@ -11,6 +11,8 @@ import { trMoney } from '../lib/num';
 import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isOrderWaiting } from '../lib/quoteRules';
 import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
 import { QuoteFiles } from './QuoteFiles';
+import { AskItem, ChatSplit, chatBox } from './JobChat';
+import { useJobChat } from '../lib/jobChat';
 import type { QuoteRequest } from '../lib/requests';
 import { formatQuoteAmount, itemCurrency, CURRENCY_LABEL } from '../lib/money';
 import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
@@ -60,14 +62,15 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   useEffect(() => setCancelOpen(false), [q.id, q.status]);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processErr, setProcessErr] = useState('');
+  const chat = !!useJobChat();
   const edit = () => { onEditQuote(q); onClose(); };
 
   return (
     <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-2xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] overflow-y-auto shadow-2xl">
+      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl ${chat ? chatBox : ''} sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
         
         {/* Modal Header */}
-        <div className="sticky top-0 z-10 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start justify-between gap-3">
+        <div className="shrink-0 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
               <span className="text-xs tabular-nums font-bold bg-white/15 text-white px-2 py-0.5 rounded-md">
@@ -114,7 +117,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
         </div>
 
         {/* Modal Content */}
-        <div className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+        <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
           {q.reviewPending && (
             <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 flex items-center gap-2 flex-wrap">
               <span className="flex-1 min-w-0 text-sky-900 font-semibold">Ekip yükledi, kontrolünüzü bekliyor. Kontrol edip üstteki "Resmi Teklif" ile PDF olarak müşteriye gönderin.</span>
@@ -269,7 +272,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 const cur = CURRENCY_LABEL[itemCurrency(it, q)];
                 return (
                   <div key={idx} className="px-3 py-2 text-xs">
-                    <div className="font-medium text-slate-900 break-words">{it.productName}</div>
+                    <div className="flex items-start gap-2"><div className="flex-1 min-w-0 font-medium text-slate-900 break-words">{it.productName}</div><AskItem item={`${it.productName} · ${it.quantity} ${it.unit}`} /></div>
                     <div className="mt-0.5 flex items-baseline justify-between gap-2">
                       <span className="text-slate-600 tabular-nums">{it.quantity} {it.unit}{it.unitPrice > 0 && <> × <span className="whitespace-nowrap">{trMoney(it.unitPrice)} {cur}</span></>}</span>
                       <b className="text-slate-900 tabular-nums whitespace-nowrap">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${cur}` : '-'}</b>
@@ -291,7 +294,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 <tbody className="divide-y divide-slate-200">
                   {q.items?.map((it, idx) => (
                     <tr key={idx} className="hover:bg-white">
-                      <td className="p-2 font-medium text-slate-900">{it.productName}</td>
+                      <td className="p-2 font-medium text-slate-900"><div className="flex items-center gap-2"><span className="flex-1 min-w-0">{it.productName}</span><AskItem item={`${it.productName} · ${it.quantity} ${it.unit}`} /></div></td>
                       <td className="p-2 text-slate-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
                       <td className="p-2 text-right text-slate-600 whitespace-nowrap">{it.unitPrice > 0 ? `${trMoney(it.unitPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
                       <td className="p-2 text-right font-bold text-slate-900 whitespace-nowrap">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
@@ -337,7 +340,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
             </button>
           </div>
 
-        </div>
+        </ChatSplit>
 
       </div>
     </div>

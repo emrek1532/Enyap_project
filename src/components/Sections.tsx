@@ -1,9 +1,9 @@
 import { VersionButton } from './UpdateBanner';
 import React from 'react';
-import { FileText, Inbox, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, PackageX, ReceiptText } from 'lucide-react';
+import { FileText, Inbox, MessageCircle, Users, Wallet, Receipt, BarChart3, StickyNote, Package, ChevronRight, ShieldCheck, Truck, Factory, Hourglass, AlarmClock, CheckCircle2, Coins, PackageX, ReceiptText } from 'lucide-react';
 
 /** Uygulamanın bölümleri */
-export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'collections' | 'receipts' | 'expenses' | 'returns' | 'reports' | 'materials' | 'admin';
+export type ActiveTab = 'home' | 'quotes' | 'requests' | 'purchases' | 'posuppliers' | 'customers' | 'notes' | 'messages' | 'collections' | 'receipts' | 'expenses' | 'returns' | 'reports' | 'materials' | 'admin';
 
 export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; icon: React.ElementType; tone: string }> = {
   quotes: { title: 'Teklifler', icon: FileText, tone: 'bg-brand-50 text-brand-600' },
@@ -17,11 +17,13 @@ export const SECTION_META: Record<Exclude<ActiveTab, 'home'>, { title: string; i
   returns: { title: 'İade Formları', icon: PackageX, tone: 'bg-amber-50 text-amber-700' },
   materials: { title: 'Malzemeler', icon: Package, tone: 'bg-violet-50 text-violet-600' },
   reports: { title: 'Rapor', icon: BarChart3, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
+  messages: { title: 'Mesajlar', icon: MessageCircle, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   notes: { title: 'Notlar', icon: StickyNote, tone: 'bg-cyan-50 text-cyan-600' },
   admin: { title: 'Yönetim', icon: ShieldCheck, tone: 'bg-slate-100 text-slate-700' },
 };
 /** Bölüm başlıklarının altındaki kısa açıklama */
 export const SECTION_SUB: Record<Exclude<ActiveTab, 'home'>, string> = {
+  messages: 'Talep, teklif ve siparişler üzerinden sorulan sorular ve cevaplar.',
   quotes: 'Tüm tekliflerinizi buradan görüntüleyin ve yönetin.',
   requests: 'Müşteri talepleri: girin, atayın, teklife dönüştürün.',
   purchases: 'Tedarikçiye verilen siparişler, terminler ve teslim alma.',

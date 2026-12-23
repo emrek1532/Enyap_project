@@ -121,7 +121,7 @@ export async function fetchNoteAssignees(): Promise<Assignee[]> {
 }
 
 /** Dosyayı yükler: fotoğraf küçültülür (JPEG), Excel/PDF olduğu gibi */
-async function uploadFile(reqId: string, f: File): Promise<ReqFile> {
+export async function uploadFile(reqId: string, f: File): Promise<ReqFile> {
   let body: Blob = f, type = f.type || 'application/octet-stream', name = f.name || 'dosya';
   if (type.startsWith('image/')) {
     const url = await imageToDataUrl(f, 1600);
