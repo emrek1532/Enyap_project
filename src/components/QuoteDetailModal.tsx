@@ -2,7 +2,7 @@
  * Teklif detay penceresi: teklif no'ya nereden basılırsa basılsın bu açılır
  * (Teklifler, Satın Alma, Tedarikçiler, ana sayfa kartları, müşteri kartı, talepler, bildirimler…).
  * Üstte "Resmi Teklif" ve "Düzenle / Revize"; altında durum, neden bekliyor, takip, geçerlilik, kalemler.
- * Ek sorgu yok: teklifler bellekte. Fiyat değişimi verilmezse yalnız bu teklif için bakılır (bekleyen tekliflerde, tek sorgu).
+ * Teklifler bellekte; iskonto uyarısı için açılınca kalemlerin fiyat listesi okunur (`checkSavedQuote`, oturumda bir kez). Fiyat değişimi verilmezse yalnız bu teklif için bakılır (bekleyen tekliflerde, tek sorgu).
  */
 import React, { useEffect, useMemo, useState } from 'react';
 import { Printer, Trash2, Pencil, Check, PackageCheck, Loader2 } from 'lucide-react';
@@ -11,6 +11,7 @@ import { trMoney } from '../lib/num';
 import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isOrderWaiting } from '../lib/quoteRules';
 import { FollowUpBox, ValidityBox, RevisionsBox } from './QuoteExtras';
 import { QuoteFiles } from './QuoteFiles';
+import { SavedDiscountAlert } from './QuoteCheckCard';
 import { AskItem, ChatSplit, chatBox } from './JobChat';
 import { useJobChat } from '../lib/jobChat';
 import { markQuoteSeen } from '../lib/quoteNews';
@@ -121,12 +122,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
         {/* Modal Content */}
         <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
-          {q.discountNote && (
-            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900 break-words">
-              <b>Fazla iskontoyla kaydedildi:</b> {q.discountNote}
-              {(q.discountNoteBy || q.discountNoteAt) && <div className="text-[11px] text-rose-700">{[q.discountNoteBy, q.discountNoteAt && new Date(q.discountNoteAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ')}</div>}
-            </div>
-          )}
+          <SavedDiscountAlert quote={q} quotes={quotes} />
           {q.reviewPending && (
             <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 flex items-center gap-2 flex-wrap">
               <span className="flex-1 min-w-0 text-sky-900 font-semibold">Ekip yükledi, kontrolünüzü bekliyor. Kontrol edip üstteki "Resmi Teklif" ile PDF olarak müşteriye gönderin.</span>

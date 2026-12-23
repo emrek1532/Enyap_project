@@ -318,3 +318,69 @@ export async function loadCheck(items: QuoteItem[], quotes: Quote[], customer: s
   if (!refs) return null;
   return { ctx: ctxOf(customer, term), customer, quoteNo, term, listed, refs, suggest: new Map(sug.filter(r => r.suggest).map(r => [r.item.id, r.suggest!])) };
 }
+
+const savedCache = new Map<string, Promise<CheckRow[] | null>>();
+
+/**
+ * Kayıtlı teklifin iskonto uyarıları (teklif penceresinde). Ölçü teklifin yazıldığı günkü durumdur: yalnız ondan önceki teklifler sayılır.
+ * Geçmiş bellekteki tekliflerden bulunur; sunucudan yalnız kalemlerin fiyat listesi okunur ve oturumda teklif başına bir kez bakılır.
+ * Fiyat farkı gösterilmez (liste sonradan yenilenmiş olabilir).
+ */
+export function checkSavedQuote(q: Quote, quotes: Quote[]): Promise<CheckRow[] | null> {
+  // Teklifler sonradan inerse (bildirimle açılış) geçmiş eksik kalmasın: sayı değişince yeniden bakılır
+  const key = `${q.id}|${q.updatedAt}|${quotes.length}`;
+  const hit = savedCache.get(key);
+  if (hit) return hit;
+  const run = (async (): Promise<CheckRow[] | null> => {
+    const items = (q.items || []).filter(it => it.code);
+    if (!items.length) return [];
+    const term = termClass(q.paymentTerm);
+    const from = new Date(new Date(q.createdAt).getTime() - 548 * 86400000).toISOString();
+    const at = (s: string) => new Date(s || 0).getTime();
+    const before = quotes.filter(x => x.id !== q.id && at(x.createdAt) < at(q.createdAt) && at(x.createdAt) > at(from));
+    const listed = await checkQuote({ items }, before);
+    const refs = await ownRefsBefore(listed, before, q.customerName, term);
+    const rows = applyBrandRules(compareWithHistory(listed, before, q.customerName, null, term), refs, term);
+    return rows.map(r => {
+      const issues = r.issues.filter(x => x.kind === 'discount' && x.level !== 'info');
+      return { ...r, issues, level: levelOf(issues) };
+    }).filter(r => r.issues.length);
+  })().catch(() => { savedCache.delete(key); return null; });
+  savedCache.set(key, run);
+  return run;
+}
+
+/** Bu firmanın her markada (aynı vadede) son iskontosu, verilen tekliflerden; ürünlerin markası parça parça okunur */
+async function ownRefsBefore(rows: CheckRow[], quotes: Quote[], customer: string, term: TermClass): Promise<BrandRef[]> {
+  const ids = [...new Set(rows.filter(r => r.list).map(r => r.list!.id))];
+  const first = (s: string) => s.toLocaleLowerCase('tr').trim().split(/\s+/)[0] || '';
+  const key = first(customer);
+  if (!ids.length || key.length < 3) return ids.map(list => ({ list, own: null }));
+  const past = quotes.filter(x => first(x.customerName) === key && termClass(x.paymentTerm) === term && x.items?.some(it => it.code))
+    .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
+  const found = new Map<string, NonNullable<BrandRef['own']>>();
+  const brands = new Map<string, Set<string>>();
+  const asked = new Set<string>();
+  for (let i = 0; i < past.length && found.size < ids.length;) {
+    // Yeniden eskiye, 120 ürün koduna kadar bir parça
+    const part: Quote[] = [], codes = new Set<string>();
+    while (i < past.length && (!part.length || codes.size < 120)) {
+      part.push(past[i]);
+      for (const it of past[i].items) if (it.code && !asked.has(it.code)) codes.add(it.code);
+      i++;
+    }
+    if (codes.size) {
+      const { data, error } = await supabase.from('supplier_items').select('list_id,our_code').in('list_id', ids).in('our_code', [...codes]);
+      if (error) throw error;
+      for (const c of codes) asked.add(c);
+      for (const r of data || []) brands.set(r.our_code, (brands.get(r.our_code) || new Set()).add(r.list_id));
+    }
+    for (const x of part) for (const id of ids) {
+      if (found.has(id)) continue;
+      const count = new Map<number, number>();
+      for (const it of x.items) if (it.code && brands.get(it.code)?.has(id)) count.set(it.discount || 0, (count.get(it.discount || 0) || 0) + 1);
+      if (count.size) found.set(id, { quote: x.quoteNumber, date: x.createdAt, discount: [...count.entries()].sort((a, b) => b[1] - a[1])[0][0] });
+    }
+  }
+  return ids.map(list => ({ list, own: found.get(list) || null }));
+}
