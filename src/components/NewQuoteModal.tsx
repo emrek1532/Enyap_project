@@ -16,7 +16,7 @@ import { nextQuoteNumber, quoteNo, revBase, revOf } from '../lib/quoteRules';
 import { allowed, useAccess } from '../lib/access';
 import { supabase } from '../lib/supabase';
 import { shareQuoteWithMe } from '../lib/db';
-import { catalogCode, findPdfQuote, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
+import { catalogCode, findPdfQuote, logOcrRead, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
 import { BrandNote, CheckRow, Suggestion, runQuoteCheck, termClass, totalsMismatch } from '../lib/quoteCheck';
 import { SuggestMatchBox } from './SuggestMatchBox';
 import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
@@ -468,14 +468,15 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
           pdf.warnings.push('eski sistem çıktısı, kalemler kayıttaki tekliften alındı');
         } else {
           // Kayıt değişmiş ya da yok: sayfa resmindeki yazı cihazda okunur (OCR), rakamlar PDF'in toplamlarıyla sınanır
-          setPdfMsg({ ok: true, text: `${pdfNo} resim PDF, yazısı okunuyor… (birkaç saniye sürebilir)` });
+          setPdfMsg({ ok: true, text: `${pdfNo} eski PDF, sayfası okunuyor… (birkaç saniye sürebilir)` });
           const ocr = await import('../lib/pdfOcr').then(async m => {
-            const r = await m.ocrOwnPdf(file, (p, n) => n > 1 && setPdfMsg({ ok: true, text: `${pdfNo} resim PDF, yazısı okunuyor… sayfa ${p}/${n}` }));
+            const r = await m.ocrOwnPdf(file, (p, n) => n > 1 && setPdfMsg({ ok: true, text: `${pdfNo} eski PDF, sayfası okunuyor… sayfa ${p}/${n}` }));
             const unknown = m.fixOcrNames(r.items, quotes);
-            r.warnings.push(`${pdfNo} resminden okundu`);
+            logOcrRead(pdfNo, `${r.items.length} kalem · ${r.warnings.join(', ')}`);
+            r.warnings.push(`${pdfNo} sayfasındaki yazıdan okundu`);
             if (unknown) r.warnings.push(`${unknown} ürün adı tekliflerinizde yok, yazımını kontrol edin`);
             return r;
-          }).catch(() => null);
+          }).catch(e => { logOcrRead(pdfNo, `HATA ${String(e?.stack || e)}`); return null; });
           if (!ocr?.items.length) {
             setPdfMsg({ ok: false, text: `Bu PDF sistemin eski çıktısı (${pdfNo}); resmindeki kalemler okunamadı, form değiştirilmedi. İnternet bağlıyken tekrar deneyin.` });
             return;

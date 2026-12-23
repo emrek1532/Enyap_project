@@ -265,27 +265,46 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         const root = capRef.current;
         if (!root) throw new Error('sayfa yok');
         await Promise.all(Array.from(root.querySelectorAll('img')).map(img => (img.complete ? Promise.resolve() : img.decode().catch(() => undefined))));
-        const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import('html2canvas-pro'), import('jspdf')]);
-        const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
-        // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
-        pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: OWN_CREATOR,
-          // Sayfa resim olduğundan "PDF'ten doldur" yazı bulamaz: PDF'te görünen bilgiler burada da taşınır (kod, iç not yazılmaz)
-          ...(quote.items?.length ? { keywords: embedQuoteData({
-            no: revBase(quote.quoteNumber), rev: revOf(quote.quoteNumber), customer: quote.customerName, phone: quote.customerPhone || undefined,
-            date: dayOf(quote.createdAt), term: quote.paymentTerm, by: quote.preparedBy,
-            items: quote.items.map(it => ({ productName: it.productName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
-          }) } : {}),
-        });
-        const els = Array.from(root.querySelectorAll<HTMLElement>('.rq-page'));
-        for (let i = 0; i < els.length; i++) {
-          // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
-          const canvas = await html2canvas(els[i], {
-            scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
-            ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
+        const [{ jsPDF }, pageText] = await Promise.all([import('jspdf'), import('../lib/pdfPageText')]);
+        const newPdf = () => {
+          const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+          // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
+          pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: OWN_CREATOR,
+            // "PDF'ten doldur" birebir okusun diye: PDF'te görünen bilgiler burada da taşınır (kod, iç not yazılmaz)
+            ...(quote.items?.length ? { keywords: embedQuoteData({
+              no: revBase(quote.quoteNumber), rev: revOf(quote.quoteNumber), customer: quote.customerName, phone: quote.customerPhone || undefined,
+              date: dayOf(quote.createdAt), term: quote.paymentTerm, by: quote.preparedBy,
+              items: quote.items.map(it => ({ productName: it.productName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
+            }) } : {}),
           });
-          if (i > 0) pdf.addPage();
-          pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
-          if (cancelled) return;
+          return pdf;
+        };
+        const els = Array.from(root.querySelectorAll<HTMLElement>('.rq-page'));
+        let pdf = newPdf();
+        try {
+          // Gerçek yazılı PDF (Mikro'nunki gibi)
+          await pageText.addArimo(pdf);
+          const images = new Map<string, Uint8Array>();
+          for (let i = 0; i < els.length; i++) {
+            if (i > 0) pdf.addPage();
+            await pageText.drawTextPage(pdf, els[i], images);
+            if (cancelled) return;
+          }
+        } catch (e) {
+          // Yazı tipi inemedi (çevrimdışı) ya da tipte olmayan bir harf var: eskisi gibi sayfa resmi
+          console.warn('Teklif PDF yazı olarak çizilemedi, resim kullanılıyor', e);
+          pdf = newPdf();
+          const { default: html2canvas } = await import('html2canvas-pro');
+          for (let i = 0; i < els.length; i++) {
+            // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
+            const canvas = await html2canvas(els[i], {
+              scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
+              ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
+            });
+            if (i > 0) pdf.addPage();
+            pdf.addImage(canvas.toDataURL('image/jpeg', 0.92), 'JPEG', 0, 0, 210, 297);
+            if (cancelled) return;
+          }
         }
         const blob = pdf.output('blob');
         if (!cancelled) { setPdfFile(new File([blob], `${fileNameFor(quote)}.pdf`, { type: 'application/pdf' })); setPdfState('ready'); }
