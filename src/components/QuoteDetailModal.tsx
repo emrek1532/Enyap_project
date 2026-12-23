@@ -76,7 +76,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
   return (
     <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
+      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl md:max-w-4xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
         
         {/* Modal Header */}
         <div className="shrink-0 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start justify-between gap-3">
@@ -373,7 +373,7 @@ const QuoteItems: React.FC<{ q: Quote }> = ({ q }) => {
   if (!items.length) return null;
   const rows = items.map(it => ({ it, a: lineAmounts(it, q) }));
   const sums = sumLines(rows.map(r => r.a));
-  const curs = (['TL', 'USD', 'EUR'] as Cur[]).filter(c => sums[c].gross > 0);
+  const curs = (['USD', 'EUR', 'TL'] as Cur[]).filter(c => sums[c].gross > 0);
   const hasDisc = curs.some(c => sums[c].discount > 0);
   const lines: [string, keyof Totals][] = [['Ara toplam', 'gross'], ...(hasDisc ? [['İskonto', 'discount'], ['Net toplam', 'net']] as [string, keyof Totals][] : []), ['KDV (%20)', 'vat'], ['Genel toplam', 'grand']];
   return (
@@ -395,25 +395,29 @@ const QuoteItems: React.FC<{ q: Quote }> = ({ q }) => {
             </div>
           ))}
         </div>
-        <table className="hidden sm:table w-full text-left">
-          <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-            <tr><th className="p-2">Malzeme / Ürün</th><th className="p-2">Miktar</th><th className="p-2 text-right">Birim fiyat</th><th className="p-2 text-right">İsk.</th><th className="p-2 text-right">Net tutar</th></tr>
-          </thead>
-          <tbody className="divide-y divide-slate-200">
-            {rows.map(({ it, a }, i) => (
-              <tr key={i} className="hover:bg-white">
-                <td className="p-2 font-medium text-slate-900">{it.productName}</td>
-                <td className="p-2 text-slate-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
-                <td className="p-2 text-right text-slate-600 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.price)} ${a.cur}` : '-'}</td>
-                <td className="p-2 text-right text-slate-600 whitespace-nowrap">{a.disc > 0 ? pct(a.disc) : '-'}</td>
-                <td className="p-2 text-right font-bold text-slate-900 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        {/* Resmi teklifteki sütunlar, hepsi tek satırda; ad çok uzunsa tablo yana kayar */}
+        <div className="hidden sm:block overflow-x-auto">
+          <table className="w-full text-left whitespace-nowrap">
+            <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+              <tr><th className="p-2">Malzeme / Ürün</th><th className="p-2 text-right">Miktar</th><th className="p-2 text-right">Birim fiyat</th><th className="p-2 text-right">İsk.</th><th className="p-2 text-right">Net birim fiyat</th><th className="p-2 text-right">Net tutar</th></tr>
+            </thead>
+            <tbody className="divide-y divide-slate-200">
+              {rows.map(({ it, a }, i) => (
+                <tr key={i} className="hover:bg-white text-slate-600 text-right">
+                  <td className="p-2 text-left font-medium text-slate-900">{it.productName}</td>
+                  <td className="p-2">{it.quantity} {it.unit}</td>
+                  <td className="p-2">{a.price > 0 ? trMoney(a.price) : '-'}</td>
+                  <td className="p-2">{a.disc > 0 ? pct(a.disc) : '-'}</td>
+                  <td className="p-2">{a.price > 0 ? trMoney(a.netUnit) : '-'}</td>
+                  <td className="p-2 font-bold text-slate-900">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
         {curs.length > 0 && (
           <div className="border-t border-slate-300 bg-white px-3 py-2 sm:px-2">
-            <table className={`w-full ${curs.length === 1 ? 'sm:w-72 sm:ml-auto' : 'sm:w-96 sm:ml-auto'}`}>
+            <table className={`w-full ${['', 'sm:w-72', 'sm:w-96', 'sm:w-[30rem]'][curs.length]} sm:ml-auto`}>
               <tbody>
                 {lines.map(([label, k]) => (
                   <tr key={k} className={k === 'grand' ? 'border-t border-slate-200 font-bold text-slate-900' : k === 'net' ? 'font-semibold text-slate-900' : 'text-slate-600'}>
