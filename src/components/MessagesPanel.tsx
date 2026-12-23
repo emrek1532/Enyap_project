@@ -1,5 +1,5 @@
 /**
- * Mesajlar: bütün işlerin soru-cevabı tek sayfada. Her konu (talep, teklif, sipariş, müşteri, genel) kendi başlığıyla aynı akışta durur;
+ * Mesajlar: "Sohbet" sekmesi işe bağlı olmayan düz yazışma; diğer sekmelerde bütün işlerin soru-cevabı. Her konu (talep, teklif, sipariş, müşteri) kendi başlığıyla aynı akışta durur;
  * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -9,30 +9,23 @@ import { isHeld, type QuoteRequest } from '../lib/requests';
 import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
-import { type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
+import { type JobMessage, type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
 import { Bubble, Composer, RemoveAsk, at, pill } from './JobChat';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
 
-type Kind = 'talep' | 'teklif' | 'siparis' | 'cari' | 'genel';
+type Kind = 'talep' | 'teklif' | 'siparis' | 'cari';
 const KIND: Record<Kind, { label: string; plural: string; icon: typeof Inbox; tone: string }> = {
   talep: { label: 'Talep', plural: 'Talepler', icon: Inbox, tone: 'bg-violet-50 text-violet-700' },
   teklif: { label: 'Teklif', plural: 'Teklifler', icon: FileText, tone: 'bg-[#EAF5FC] text-[#006DBB]' },
   cari: { label: 'Müşteri', plural: 'Müşteriler', icon: Building2, tone: 'bg-[#E6F7F4] text-[#008F79]' },
   siparis: { label: 'Sipariş', plural: 'Siparişler', icon: Truck, tone: 'bg-amber-50 text-amber-700' },
-  genel: { label: 'Genel', plural: 'Genel', icon: MessageCircle, tone: 'bg-slate-100 text-slate-600' },
 };
 interface Subject { job: JobRef; kind: Kind; title: string; sub: string; req?: QuoteRequest; quote?: Quote; po?: PurchaseOrder; customer?: Customer; items: string[] }
 
 const CUR = { TRY: 'TL', USD: 'USD', EUR: 'EUR' } as const;
 const same = (a: JobRef | undefined, b: JobRef) => !!a && ((!!a.quoteId && a.quoteId === b.quoteId) || (!!a.requestId && a.requestId === b.requestId) || (!!a.purchaseId && a.purchaseId === b.purchaseId && !a.quoteId && !b.quoteId));
-/** Genel konuda soru olmasa da sohbet sürer: "Kapat" / "Tamam, bitti" denene ya da 3 gün yazılmayana dek açık kalır */
-const GENEL_OPEN_MS = 3 * 86400000;
-const genelLive = (t: Thread) => isGenel(t.last.quoteId) && Date.now() - Date.parse(t.last.createdAt) < GENEL_OPEN_MS && !t.msgs.some(m => m.doneAt && Date.parse(m.doneAt) >= Date.parse(t.last.createdAt));
-// Kapatılan konular cihazda tutulur (konu → kapatıldığı andaki son mesaj); yeni mesaj gelince konu yeniden açılır
-const CLOSED_KEY = 'chat-closed';
-const readClosed = (): Map<string, string> => { try { return new Map(JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')); } catch { return new Map(); } };
 const byNew = (a: { createdAt: string }, b: { createdAt: string }) => b.createdAt.localeCompare(a.createdAt);
 
 export const MessagesPanel: React.FC<{
@@ -41,8 +34,14 @@ export const MessagesPanel: React.FC<{
   onRevise: (r: QuoteRequest, note: string) => Promise<void>; onApprove: (r: QuoteRequest) => Promise<void>; onFixQuote: (id: string) => void;
 }> = ({ requests, quotes, customers, purchases, meId, isAdmin, canEdit, onOpenRequest, onOpenQuote, onOpenPurchase, onOpenCustomer, onRevise, onApprove, onFixQuote }) => {
   const chat = useJobChat()!;
-  const { threads, focus } = chat;
-  const [tab, setTab] = useState<'acik' | 'cevap' | 'eski'>('acik');
+  const { focus } = chat;
+  const threads = useMemo(() => chat.threads.filter(t => !isGenel(t.last.quoteId)), [chat.threads]);
+  const talk = useMemo(() => {
+    const ts = chat.threads.filter(t => isGenel(t.last.quoteId));
+    return { last: ts[0]?.last, msgs: ts.flatMap(t => t.msgs).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), unread: ts.filter(t => t.unread).map(t => t.key), n: ts.reduce((n, t) => n + t.unread, 0) };
+  }, [chat.threads]);
+  // Yalnız iş mesajı bekliyorsa oradan, yoksa sohbetten açılır
+  const [tab, setTab] = useState<'sohbet' | 'acik' | 'cevap' | 'eski'>(() => (!talk.n && threads.some(t => t.unread || t.ask.length) ? 'acik' : 'sohbet'));
   const [subject, setSubject] = useState<Subject | null>(null);
   const [pick, setPick] = useState<Kind | null>(null);
   const [itemPick, setItemPick] = useState(false);
@@ -60,7 +59,6 @@ export const MessagesPanel: React.FC<{
   const subjectOf = (job: JobRef, title = ''): Subject => {
     const cid = cariId(job.quoteId);
     if (cid) { const c = maps.c.get(cid); return { job, kind: 'cari', title: c?.name || title, sub: ['Müşteri', c?.city].filter(Boolean).join(' · '), customer: c, items: [] }; }
-    if (isGenel(job.quoteId)) return { job, kind: 'genel', title: 'Genel', sub: 'Bir işe bağlı değil', items: [] };
     const po = job.purchaseId ? maps.p.get(job.purchaseId) : undefined;
     const quote = job.quoteId ? maps.q.get(job.quoteId) : undefined;
     const req = (job.requestId ? maps.r.get(job.requestId) : undefined) || (job.quoteId ? maps.rq.get(job.quoteId) : undefined);
@@ -81,17 +79,16 @@ export const MessagesPanel: React.FC<{
   // Açık konu: cevaplanmamış soru, bitmemiş revize ya da okunmamış mesaj. Sayfadayken biten konu gözün önünden kaçmaz,
   // "Kapat"la ya da sayfaya bir sonraki girişte Önceki konuşmalar'a geçer.
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
-  const [closed, setClosed] = useState<ReadonlyMap<string, string>>(readClosed);
-  useEffect(() => { try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closed].slice(-100))); } catch { /* yer yoksa yalnız bu oturumda */ } }, [closed]);
+  const [closed, setClosed] = useState<ReadonlyMap<string, string>>(() => new Map());
   const pending = (t: Thread) => t.ask.length > 0 || t.wait.length > 0 || t.unread > 0 || t.msgs.some(m => m.isQuestion && !m.doneAt);
   const keep = (key: string) => { setKept(s => (s.has(key) ? s : new Set(s).add(key))); setClosed(m => { if (!m.has(key)) return m; const n = new Map(m); n.delete(key); return n; }); };
   const rows = threads.map(t => ({ t, s: subjOfThread(t) }));
-  const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s) || genelLive(t)));
+  const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s)));
   const pendingKeys = threads.filter(pending).map(t => t.key).join('|');
   useEffect(() => { if (pendingKeys) setKept(s => { const add = pendingKeys.split('|').filter(k => !s.has(k)); return add.length ? new Set([...s, ...add]) : s; }); }, [pendingKeys]);
   const open = rows.filter(isOpen).reverse(), old = rows.filter(x => !isOpen(x)), answer = open.filter(x => x.t.ask.length);
   const ff = foldTr(find.trim());
-  const shown = tab === 'acik' ? open : tab === 'cevap' ? answer : old.filter(({ t, s }) => !ff || foldTr(`${s.title} ${s.sub} ${t.msgs.map(m => m.body).join(' ')}`).includes(ff));
+  const shown = tab === 'acik' ? open : tab === 'cevap' ? answer : tab === 'sohbet' ? [] : old.filter(({ t, s }) => !ff || foldTr(`${s.title} ${s.sub} ${t.msgs.map(m => m.body).join(' ')}`).includes(ff));
 
   const sel = subject && rows.find(x => same(subject.job, x.s.job));
   const list = subject ? chat.of(subject.job) : [];
@@ -106,9 +103,13 @@ export const MessagesPanel: React.FC<{
 
   // Akış: en yeni altta; yeni mesajda sona iner, bildirimden gelince o konuya gider
   const box = useRef<HTMLDivElement>(null);
+  const atEnd = useRef(true);
   const [scrollTo, setScrollTo] = useState<string | null>(null);
   const total = threads.reduce((n, t) => n + t.msgs.length, 0);
-  useEffect(() => { const b = box.current; if (b) b.scrollTop = tab === 'eski' ? 0 : b.scrollHeight; }, [tab, total > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { const b = box.current; if (b) b.scrollTop = tab === 'eski' ? 0 : b.scrollHeight; atEnd.current = true; }, [tab, total > 0]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Sohbette yeni mesaj: sondaysam ya da ben yazdıysam sona iner; yukarıda eskileri okurken yerinde kalır
+  const lastTalk = talk.msgs[talk.msgs.length - 1];
+  useEffect(() => { const b = box.current; if (b && tab === 'sohbet' && (atEnd.current || lastTalk?.createdBy === meId)) b.scrollTop = b.scrollHeight; }, [lastTalk?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   // Kendi mesajım ya da istediğim revize (talep üzerinden kaydolur, canlı gelir) görünür olsun
   const newest = threads[0]?.last, firstNewest = useRef(newest?.id);
   useEffect(() => { if (newest && newest.id !== firstNewest.current && newest.createdBy === meId) setScrollTo(newest.thread); }, [newest?.id]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -119,6 +120,7 @@ export const MessagesPanel: React.FC<{
   }, [scrollTo, total, tab, kept]);
   useEffect(() => {
     if (!focus) return;
+    if (isGenel(focus)) { chat.clearFocus(); setTab('sohbet'); return; }
     const x = rows.find(({ t }) => t.key === focus || t.msgs.some(m => m.requestId === focus || m.purchaseId === focus));
     if (x) { chat.clearFocus(); setTab('acik'); choose(x.s); }
   }, [focus, total]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -155,12 +157,18 @@ export const MessagesPanel: React.FC<{
     </button>
   );
 
+  const olderBtn = (
+    <button type="button" disabled={more === 'yukleniyor'} onClick={() => { setMore('yukleniyor'); chat.loadOlder().then(x => setMore(x ? 'var' : 'bitti'), () => { setMore('var'); setErr('Eski konuşmalar alınamadı.'); }); }}
+            className="self-center h-10 px-4 rounded-full bg-white border border-slate-200 text-[13px] font-bold text-[#025295] shrink-0">{more === 'yukleniyor' ? 'Getiriliyor…' : 'Daha eskileri getir'}</button>
+  );
+
   return (
     <div ref={wrap} className={`${listCard} max-w-5xl flex flex-col overflow-hidden [--alt:calc(98px+env(safe-area-inset-bottom,0px))] md:[--alt:24px]`} style={{ height: `max(400px, calc(100dvh - ${top}px - var(--alt)))` }}>
       <div className="shrink-0 px-3 py-2.5 border-b border-slate-100 flex gap-1.5 overflow-x-auto no-scrollbar" role="tablist" aria-label="Konuşmalar">
-        {tabBtn('acik', 'Açık', open.length)}
+        {tabBtn('sohbet', 'Sohbet', talk.n, true)}
+        {tabBtn('acik', 'Açık işler', open.length)}
         {tabBtn('cevap', 'Cevap ver', answer.length, true)}
-        {tabBtn('eski', 'Önceki konuşmalar')}
+        {tabBtn('eski', 'Önceki')}
       </div>
       {tab === 'eski' && (
         <div className="shrink-0 px-3 pt-2.5 bg-[#F1F6FC]"><div className="relative">
@@ -168,26 +176,27 @@ export const MessagesPanel: React.FC<{
           <input value={find} onChange={e => setFind(e.target.value)} aria-label="Önceki konuşmalarda ara" placeholder="Firma, teklif no ya da mesajda ara…" className="w-full h-10 rounded-xl border border-slate-200 bg-white pl-9 pr-3 text-[16px] sm:text-sm focus:outline-none focus:border-[#006DBB]" />
         </div></div>
       )}
-      <div ref={box} className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-2.5 sm:px-3 py-3 flex flex-col gap-3">
-        {!shown.length && (
+      <div ref={box} onScroll={e => { const b = e.currentTarget; atEnd.current = b.scrollHeight - b.scrollTop - b.clientHeight < 80; }} className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-2.5 sm:px-3 py-3 flex flex-col gap-3">
+        {tab === 'sohbet' && (talk.msgs.length ? <>
+          {more !== 'bitti' && olderBtn}
+          <PlainChat msgs={talk.msgs} unread={talk.unread} onError={setErr} />
+        </> : <div className="m-auto text-center text-[13px] text-slate-500 px-6 max-w-sm"><MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />Henüz mesaj yok. Aşağıdan yazın.</div>)}
+        {tab !== 'sohbet' && !shown.length && (
           <div className="m-auto text-center text-[13px] text-slate-500 px-6 max-w-sm">
             <MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />
             {tab === 'eski' ? (find ? 'Aramanıza uyan konuşma yok.' : 'Biten konuşmalar burada durur.') : tab === 'cevap' ? 'Sizden cevap bekleyen soru yok.' : 'Açık konu yok. Aşağıdan talep, teklif, müşteri ya da sipariş seçip sorun.'}
           </div>
         )}
-        {shown.map(({ t, s }, i) => (
-          <Topic key={t.key} t={t} s={s} live={tab !== 'eski' && genelLive(t)} first={i === 0 && tab !== 'eski'} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
+        {tab !== 'sohbet' && shown.map(({ t, s }, i) => (
+          <Topic key={t.key} t={t} s={s} first={i === 0 && tab !== 'eski'} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
             onSelect={r => choose(s, r)} onClose={tab === 'eski' || openRevise(t.msgs) || toCheck(s) || t.msgs.some(m => m.isQuestion && !m.doneAt && m.createdBy !== meId) ? undefined : () => closeTopic(t)}
             onApprove={toCheck(s) ? () => onApprove(s.req!).catch(e => setErr((e as Error)?.message || 'Olmadı, tekrar deneyin.')) : undefined}
             onFix={openRevise(t.msgs) && s.quote && s.req?.checkState === 'revize' && canEdit && (s.req.assignedTo === meId || isAdmin) ? () => onFixQuote(s.quote!.id) : undefined} />
         ))}
-        {tab === 'eski' && more !== 'bitti' && (
-          <button type="button" disabled={more === 'yukleniyor'} onClick={() => { setMore('yukleniyor'); chat.loadOlder().then(x => setMore(x ? 'var' : 'bitti'), () => { setMore('var'); setErr('Eski konuşmalar alınamadı.'); }); }}
-            className="self-center h-10 px-4 rounded-full bg-white border border-slate-200 text-[13px] font-bold text-[#025295] shrink-0">{more === 'yukleniyor' ? 'Getiriliyor…' : 'Daha eskileri getir'}</button>
-        )}
+        {tab === 'eski' && more !== 'bitti' && olderBtn}
       </div>
       <div className="shrink-0 bg-white border-t border-slate-200">
-        {live ? (
+        {tab === 'sohbet' ? null : live ? (
           <div className="px-3 pt-2.5 flex items-center gap-2">
             <KindIcon kind={live.kind} small />
             <div className="flex-1 min-w-0 text-[13px] leading-snug"><b className="break-words">{live.title}</b><span className="text-slate-500"> · {live.sub}</span></div>
@@ -203,9 +212,10 @@ export const MessagesPanel: React.FC<{
             })}
           </div>
         )}
-        <Composer job={live?.job || GENEL} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} quick={!!live} revise={revise}
-          placeholder={live ? 'Sorunuzu yazın' : 'Genel mesaj yazın'}
-          onSent={m => { if (tab === 'eski' || (tab === 'cevap' && !m.replyTo)) setTab('acik'); keep(m.thread); setScrollTo(m.thread); if (!live) setSubject(subjectOf({ quoteId: m.quoteId, src: m.src })); else if (m.replyTo) setSubject(null); }} />
+        {tab === 'sohbet' ? <Composer key="sohbet" job={talk.last ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL} list={talk.msgs} item="" setItem={() => undefined} reply="" setReply={() => undefined} err={err} setErr={setErr} quick={false} placeholder="Mesaj yazın" />
+          : live ? <Composer key="is" job={live.job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} revise={revise}
+            onSent={m => { if (tab === 'eski' || (tab === 'cevap' && !m.replyTo)) setTab('acik'); keep(m.thread); setScrollTo(m.thread); if (m.replyTo) setSubject(null); }} />
+          : <div className="px-3 pt-1.5 pb-2.5 text-[12.5px] text-slate-500">{err ? <span className="text-rose-700">{err}</span> : 'Bir iş hakkında sormak için konu seçin.'}</div>}
       </div>
       {pick && <Picker kind={pick} setKind={setPick} data={{ requests, quotes, customers, purchases }} subjectOf={subjectOf} onPick={choose} onClose={() => setPick(null)} />}
       {itemPick && live && (
@@ -218,8 +228,38 @@ export const MessagesPanel: React.FC<{
     </div>
   );
 };
-/** Konusuz yazılan mesaj: her biri yeni bir "Genel" konu (kimliği gönderirken verilir, jobChat.ts) */
+/** İlk sohbet mesajı: kimliği gönderirken verilir (jobChat.ts); sonrakiler son yazışmanın devamıdır, karşı tarafı sunucu oradan bulur */
 const GENEL: JobRef = { quoteId: 'genel:yeni', src: 'teklif' };
+
+const dayLabel = (iso: string) => {
+  const d = new Date(iso), n = new Date(), y = new Date(); y.setDate(n.getDate() - 1);
+  return d.toDateString() === n.toDateString() ? 'Bugün' : d.toDateString() === y.toDateString() ? 'Dün' : d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: d.getFullYear() === n.getFullYear() ? undefined : 'numeric' });
+};
+/** İşe bağlı olmayan yazışma: WhatsApp gibi tek düz akış (başlık, durum, kapatma yok) */
+const PlainChat: React.FC<{ msgs: JobMessage[]; unread: string[]; onError: (s: string) => void }> = ({ msgs, unread, onError }) => {
+  const { meId, markRead } = useJobChat()!;
+  const keys = unread.join('|');
+  useEffect(() => {
+    if (!keys) return;
+    const f = () => { if (document.visibilityState === 'visible') keys.split('|').forEach(markRead); };
+    f(); document.addEventListener('visibilitychange', f);
+    return () => document.removeEventListener('visibilitychange', f);
+  }, [keys, markRead]);
+  const lastMine = [...msgs].reverse().find(m => m.createdBy === meId);
+  return (
+    <div role="log" aria-label="Sohbet" className="mt-auto flex flex-col gap-1.5">
+      {msgs.map((m, i) => {
+        const p = msgs[i - 1], day = dayLabel(m.createdAt), newDay = !p || dayLabel(p.createdAt) !== day;
+        return (
+          <React.Fragment key={m.id}>
+            {newDay && <div className="self-center my-1 rounded-full bg-white px-3 py-1 text-[11.5px] font-bold text-slate-500">{day}</div>}
+            <Bubble m={m} list={msgs} plain={newDay || p.createdBy !== m.createdBy ? 'ad' : 'adsiz'} showSeen={m === lastMine} onError={onError} />
+          </React.Fragment>
+        );
+      })}
+    </div>
+  );
+};
 
 const KindIcon: React.FC<{ kind: Kind; small?: boolean }> = ({ kind, small }) => {
   const I = KIND[kind].icon;
@@ -229,9 +269,9 @@ const KindIcon: React.FC<{ kind: Kind; small?: boolean }> = ({ kind, small }) =>
 const TAIL = 4;
 /** Akıştaki tek konu: başlık + mesajlar */
 const Topic: React.FC<{
-  t: Thread; s: Subject; live: boolean; first: boolean; old: boolean; selected: boolean; onOpen?: () => void; onError: (s: string) => void;
+  t: Thread; s: Subject; first: boolean; old: boolean; selected: boolean; onOpen?: () => void; onError: (s: string) => void;
   onSelect: (reply?: string) => void; onClose?: () => void; onApprove?: () => void; onFix?: () => void;
-}> = ({ t, s, live, first, old, selected, onOpen, onError, onSelect, onClose, onApprove, onFix }) => {
+}> = ({ t, s, first, old, selected, onOpen, onError, onSelect, onClose, onApprove, onFix }) => {
   const { meId, markRead, load, remove } = useJobChat()!;
   const [all, setAll] = useState(false);
   const [exp, setExp] = useState(false);
@@ -254,7 +294,6 @@ const Topic: React.FC<{
     : t.got.length ? <span className={`${pill} bg-sky-100 text-sky-800`}>Cevap geldi</span>
     : t.wait.length ? <span className={`${pill} bg-amber-100 text-amber-800`}>Cevap bekliyor</span>
     : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
-    : live ? <span className={`${pill} bg-sky-100 text-sky-800`}>Açık</span>
     : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
   return (
     <section ref={el} data-key={t.key} className={`rounded-2xl bg-white border shrink-0 ${first ? 'mt-auto' : ''} ${selected ? 'border-[#006DBB] ring-2 ring-[#006DBB]/20' : 'border-slate-200/70'}`}>
