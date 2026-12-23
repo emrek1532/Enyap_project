@@ -57,6 +57,7 @@ import { MessagesPanel } from './components/MessagesPanel';
 import { BottomNav } from './components/BottomNav';
 import { NotificationsModal, type HomeNotif } from './components/HomeLauncher';
 import { useInbox } from './lib/notifInbox';
+import { markRequestSeen, useRequestNews } from './lib/requestNews';
 import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
@@ -772,7 +773,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       const req = requests.find(r => r.id === rid);
       if (held && req) upsertReq({ ...req, status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null });
       const patch = patchRequest(rid, held ? { status: 'hazirlaniyor', quoteId: newQuote.id, checkState: 'bekliyor', checkNote: null } : { status: 'yuklendi', quoteId: newQuote.id })
-        .then(upsertReq).catch(() => undefined);
+        .then(r => { markRequestSeen(r, profile.id, profile.isAdmin); upsertReq(r); }).catch(() => undefined);
       linked = Promise.race([patch, new Promise(r => setTimeout(r, 5000))]);
       if (held) setOpenRequestId(rid);
     }
@@ -997,7 +998,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const heldQuotes = useMemo(() => new Set(requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!)), [requests]);
   const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   // Bekleyen işler: bana atanan açık talepler, (yöneticiyse) kontrol bekleyen teklifler → menüde ve uygulama simgesinde sayı
-  const myOpenRequests = requests.filter(r => r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor')).length;
+  // Talepler rozeti: bana atanan açık talepler + bakılmamış yeni talep / gelen teklif / istenen revize (her talep bir kez)
+  const reqNews = useRequestNews(requests, profile.id, profile.isAdmin);
+  const myOpenRequests = requests.filter(r => reqNews.has(r.id) || (r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))).length;
+  // Talebin teklifi teklif penceresinden açıldıysa (ör. bildirimden) talebe de bakılmış sayılır
+  const seenByQuote = detailQuote ? requests.find(r => r.quoteId === detailQuote.id) : undefined;
+  useEffect(() => { if (seenByQuote) markRequestSeen(seenByQuote, profile.id, profile.isAdmin); }, [seenByQuote, profile.id, profile.isAdmin]);
   const reviewCount = profile.isAdmin ? liveQuotes.filter(q => q.reviewPending).length : 0;
   const myOpenTasks = data.notes.filter(n => !n.done && n.assignedTo === profile.id).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
