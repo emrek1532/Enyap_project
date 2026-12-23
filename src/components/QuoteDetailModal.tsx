@@ -14,8 +14,7 @@ import { QuoteFiles } from './QuoteFiles';
 import { SavedDiscountAlert } from './QuoteCheckCard';
 import { ReviseForm } from './ReviseForm';
 import { useAccess } from '../lib/access';
-import { AskItem, ChatSplit, chatBox } from './JobChat';
-import { useJobChat } from '../lib/jobChat';
+import { AskItem, ChatSplit } from './JobChat';
 import { markQuoteSeen } from '../lib/quoteNews';
 import type { QuoteRequest } from '../lib/requests';
 import { formatQuoteAmount, itemCurrency, CURRENCY_LABEL } from '../lib/money';
@@ -72,12 +71,11 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   useEffect(() => setCancelOpen(false), [q.id, q.status]);
   const [processing, setProcessing] = useState<string | null>(null);
   const [processErr, setProcessErr] = useState('');
-  const chat = !!useJobChat();
   const edit = () => { onEditQuote(q); onClose(); };
 
   return (
     <div className={`fixed inset-0 bg-slate-900/60 ${raised ? 'z-[55]' : 'z-50'} flex items-stretch sm:items-center justify-center sm:p-4`} onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl ${chat ? chatBox : ''} sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
+      <div onClick={e => e.stopPropagation()} className={`bg-white w-full sm:max-w-2xl sm:rounded-3xl h-full sm:h-auto sm:max-h-[90vh] flex flex-col overflow-hidden shadow-2xl`}>
         
         {/* Modal Header */}
         <div className="shrink-0 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-start justify-between gap-3">
