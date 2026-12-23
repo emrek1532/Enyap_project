@@ -96,11 +96,19 @@ export function findPdfQuote(pdf: PdfQuote, quotes: Quote[]): Quote | undefined 
     || (pdf.own ? quotes.filter(q => up(revBase(q.quoteNumber)) === up(pdf.own!.no)).sort((a, b) => revOf(b.quoteNumber) - revOf(a.quoteNumber))[0] : undefined);
 }
 
+/** Eski sistem çıktısının OCR sonucu (tanı için: telefonda okunamazsa nedeni kayıtta görünsün) */
+export function logOcrRead(no: string, result: string) {
+  supabase.from('activities').insert({
+    id: `diag-ocr-${Date.now()}`, action: 'PDF OCR (tanı)', description: `v${__APP_VERSION__} · ${no} · ${result}\n${navigator.userAgent}`.slice(0, 2000),
+    author: 'isparta', timestamp: new Date().toISOString(), badge_color: 'slate',
+  }).then(() => undefined, () => undefined);
+}
+
 /** Her PDF okumasının kısa özeti (tanı için) */
 function logPdfRead(file: File, q: PdfQuote, lineCount: number) {
   supabase.from('activities').insert({
     id: `diag-read-${Date.now()}`, action: 'PDF okundu (tanı)',
-    description: `${file.name} · ${file.size} bayt · ${lineCount} satır · no=${q.quoteNumber} · ${q.items.length} kalem · ${q.warnings.join(', ')}`.slice(0, 2000),
+    description: `v${__APP_VERSION__} · ${file.name} · ${file.size} bayt · ${lineCount} satır · no=${q.quoteNumber} · ${q.items.length} kalem · ${q.warnings.join(', ')}`.slice(0, 2000),
     author: 'isparta', timestamp: new Date().toISOString(), badge_color: 'slate',
   }).then(() => undefined, () => undefined);
 }
