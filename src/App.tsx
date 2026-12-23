@@ -3,7 +3,7 @@ import { navTransition, navDir } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
 import { NotifCover } from './components/NotifCover';
 import { page, preloadPages } from './lib/page';
-import { START_LABEL, openedPurchase, openedRequest, takeStartUrl } from './lib/startRecord';
+import { START_LABEL, knownRequest, openedPurchase, openedQuote, openedRequest, takeStartUrl } from './lib/startRecord';
 import { leaveModalEntry } from './lib/modalBack';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
@@ -25,6 +25,7 @@ import {
   loadOutbox,
   saveOutbox,
   clearLocalCache,
+  saveLocalRequests,
   localDataReady
 } from './lib/storage';
 import { supabase, storedSession } from './lib/supabase';
@@ -101,6 +102,11 @@ const PoSuppliersPanel = page(() => loaders.purchases().then(m => m.PoSuppliersP
 const PurchaseOverlay = page(() => loaders.purchases().then(m => m.PurchaseOverlay));
 const DayReportModal = page(() => import('./components/DayReportModal').then(m => m.DayReportModal));
 const NoteOverlay = page(() => loaders.notes().then(m => m.NoteOverlay));
+// Bildirimle açılışta gereken pencerenin dosyası, veri beklenirken iner
+if (/[?&](open-|day-report)/.test(window.location.search)) {
+  const win = { Teklif: QuoteDetailModal, Sipariş: PurchaseOverlay, Not: NoteOverlay, 'Gün sonu raporu': DayReportModal }[START_LABEL];
+  win?.preload().catch(() => undefined);
+}
 const ReturnsPanel = page(() => import('./components/ReturnsPanel').then(m => m.ReturnsPanel));
 const AdminPanel = page(() => import('./components/AdminPanel').then(m => m.AdminPanel));
 // Bildirimle açılışta gereken pencere hemen indirilir
@@ -656,6 +662,20 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     showQuote(q);
     setOpenQuoteId(null);
   }, [openQuoteId, data.quotes]);
+  // Bildirimle açılan teklif eşitleme beklenmeden gelir; cihazdaki kopyası eskiyse (revize) yenisi gösterilir
+  const startQuote = useRef(openQuoteId);
+  useEffect(() => {
+    const id = startQuote.current;
+    startQuote.current = null;
+    if (!id) return;
+    openedQuote(id).then(q => {
+      if (!q) return;
+      if (quotesRef.current.some(x => x.id === id)) { setDetailQuote(d => (d?.id === id ? q : d)); return; }
+      window.history.replaceState(window.history.state, '', '/');
+      setOpenQuoteId(o => (o === id ? null : o));
+      setDetailQuote(q);
+    }).catch(() => undefined);
+  }, []);
 
   // Paylaş menüsünden açıldıysa (/?shared-pdf=1) PDF'i al: teklif no sistemde varsa o teklifi, yoksa yeni teklifi aç
   const quotesRef = useRef(data.quotes);
@@ -722,6 +742,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const linkReqRef = useRef<string | null>(null);
   const upsertReq = useCallback((r: QuoteRequest) => setRequests(list => [...(r.deletedAt ? [] : [r]), ...list.filter(x => x.id !== r.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
   const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq });
+  useEffect(() => { if (requests.length > 1) saveLocalRequests(profile.id, requests); }, [requests, profile.id]);
   useEffect(() => {
     if (canReq) fetchAssignees().then(setAssignees).catch(() => undefined);
   }, [canReq]);
@@ -750,7 +771,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     fetchPurchase(openPurchaseId).then(r => r && upsertPo(r)).catch(() => undefined);
   }, [openPurchaseId, canPo, upsertPo, setActiveTab]);
   // Teklifler'de "Talep" rozeti: teklife bağlı talep sayfanın üstünde pencerede açılır (bellekte yoksa tek kayıt getirilir)
-  const [overReq, setOverReq] = useState<QuoteRequest | null>(null);
+  // Bildirimle açılışta cihazdaki son hâl ilk çizimde gelir
+  const [overReq, setOverReq] = useState<QuoteRequest | null>(() => (startUrl && canReq ? knownRequest(new URLSearchParams(startUrl.split('?')[1]).get('open-request') || '') : null));
   const openRequestOf = (quoteId: string) => {
     const r = requests.find(x => x.quoteId === quoteId && !x.deletedAt);
     if (r) { setOverReq(r); return; }
@@ -1073,11 +1095,16 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     else if (r) {
       const x = requests.find(y => y.id === r);
       if (x) setOverReq(x);
+      // Uygulama kapalıyken bildirimle açılış: cihazdaki son hâli hemen, güncel hâli gelince yerine geçer
+      const shown = x ? null : knownRequest(r);
+      if (shown) setOverReq(shown);
       // Bellekteki talep eski olabilir (bildirim ondan yeni): her zaman güncel hali okunur; teklifi cihazda yoksa indirilir
       openedRequest(r).then(y => {
-        if (!y) return;
+        // Sunucuda artık yoksa cihazdaki eski hâli de kapanır
+        if (!y) { if (!x) setOverReq(o => (o?.id === r ? null : o)); return; }
         upsertReq(y);
-        if (!x) setOverReq(y);
+        // Bu arada kapatıldıysa yeniden açılmaz
+        if (!x) setOverReq(o => (o ? (o.id !== r ? o : y) : shown ? null : y));
         if (y.quoteId && !data.quotes.some(z => z.id === y.quoteId)) performSync();
       }).catch(() => undefined);
     } else if (po && canPo) {

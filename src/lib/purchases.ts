@@ -71,7 +71,7 @@ export interface PurchaseOrder {
 }
 
 type Row = Record<string, any>;
-const fromRow = (r: Row): PurchaseOrder => ({
+export const fromRow = (r: Row): PurchaseOrder => ({
   id: r.id, supplierName: r.supplier_name, customerName: r.customer_name ?? undefined, quoteId: r.quote_id,
   orderNo: r.order_no ?? undefined, items: r.items || [], amount: r.amount == null ? null : Number(r.amount),
   currency: r.currency || 'TRY', shipDirect: !!r.ship_direct, costs: r.costs || [], orderDate: r.order_date, dueDate: r.due_date, dueHistory: r.due_history || [],

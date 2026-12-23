@@ -37,6 +37,27 @@
         setTimeout(show, 12000);
       })();
     </script>
+    <link rel="preconnect" href="%SB_URL%" crossorigin>
+    <script>
+      // Bildirimle açılış: kayıt, uygulamanın ana dosyası inip çalışmadan istenir (lib/startRecord.ts kullanır)
+      (function () {
+        try {
+          var p = new URLSearchParams(location.search), key = '';
+          var tables = { 'open-request': 'quote_requests', 'open-quote': 'quotes', 'open-purchase': 'purchase_orders' };
+          for (var k in tables) if (p.get(k)) { key = k; break; }
+          var s = JSON.parse(localStorage.getItem('sb-%SB_REF%-auth-token') || 'null');
+          if (!s || !s.user || !s.refresh_token) return;
+          window.__enyapSession = true;
+          // Oturum süresi dolmak üzereyse uygulama önce yeniler, sonra kendisi ister
+          if (!key || !s.access_token || !(s.expires_at * 1000 > Date.now() + 30000)) return;
+          var ctl = window.AbortController ? new AbortController() : null;
+          if (ctl) setTimeout(function () { ctl.abort(); }, 5000);
+          window.__enyapEarly = { key: key, id: p.get(key), row: fetch('%SB_URL%/rest/v1/' + tables[key] + '?select=*&id=eq.' + encodeURIComponent(p.get(key)), {
+            headers: { apikey: '%SB_KEY%', authorization: 'Bearer ' + s.access_token }, signal: ctl ? ctl.signal : undefined
+          }).then(function (r) { return r.ok ? r.json() : undefined; }).then(function (d) { return Array.isArray(d) ? d[0] || null : undefined; }).catch(function () { return undefined; }) };
+        } catch (x) { /* uygulama kendisi ister */ }
+      })();
+    </script>
     <title>Enyap Isı - Teklif &amp; Sipariş Takibi</title>
     <meta name="description" content="Enyap Isı için teklif, talep, satın alma, tahsilat ve harcama takibi." />
     <meta property="og:title" content="Enyap Isı - Saha ve Ofis Takip Portalı" />
@@ -67,6 +88,22 @@
         </div>
       </div>
     </div>
+    <script>
+      // Bildirimle açılışta logo yerine hemen kaydın boş penceresi (components/NotifCover.tsx ile aynı görünüm)
+      (function () {
+        var p = new URLSearchParams(location.search), names = { 'open-request': 'Talep', 'open-quote': 'Teklif', 'open-purchase': 'Sipariş', 'open-note': 'Not', 'open-chat': 'Mesajlar', 'day-report': 'Gün sonu raporu' }, name = '';
+        for (var k in names) if (p.has(k)) { name = names[k]; break; }
+        if (!name || !window.__enyapSession) return;
+        var d = document.createElement('div');
+        d.className = 'fixed inset-x-0 inset-y-0 bg-white flex flex-col';
+        d.innerHTML = '<div class="shrink-0 px-4 sm:px-6 py-4 pt-safe-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white"><div class="text-xs text-sky-200/80">Açılıyor…</div><div class="text-lg sm:text-[22px] font-black tracking-tight mt-1">' + name + '</div><div class="h-3 w-40 rounded bg-white/15 mt-2"></div></div><div class="p-4 sm:p-6 space-y-3 animate-pulse">'
+          + [72, 48, 112, 64, 64].map(function (h) { return '<div class="rounded-xl bg-slate-100" style="height:' + h + 'px"></div>'; }).join('') + '</div>';
+        var root = document.getElementById('root'), splash = root.firstElementChild;
+        splash.style.background = 'none';
+        splash.querySelector('img').style.display = 'none';
+        root.insertBefore(d, splash);
+      })();
+    </script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

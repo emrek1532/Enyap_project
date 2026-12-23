@@ -94,7 +94,7 @@ const quoteToRow = (q: Quote): Row => ({
   updated_at: q.updatedAt,
 });
 
-const rowToQuote = (r: Row): Quote => ({
+export const rowToQuote = (r: Row): Quote => ({
   id: r.id,
   quoteNumber: r.quote_number,
   customerName: r.customer_name,
@@ -288,6 +288,13 @@ async function remove(table: string, id: string) {
 /** Yönetici teklifi kontrol etti: "Kontrol bekliyor" işaretini kaldır (yalnız yönetici; sunucu da denetler) */
 export async function setQuoteReviewed(id: string): Promise<void> {
   check(await supabase.from('quotes').update({ review_pending: false }).eq('id', id));
+}
+
+/** Tek teklif (bildirimle açılışta eşitleme beklenmeden) */
+export async function fetchQuote(id: string): Promise<Quote | null> {
+  const { data, error } = await supabase.from('quotes').select('*').eq('id', id).maybeSingle();
+  if (error) throw error;
+  return data ? rowToQuote(data) : null;
 }
 
 /** Başkasının teklifini bana da aç ve getir (aynı teklif no kaydedilirken: tek kayıt kalsın) */

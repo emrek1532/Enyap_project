@@ -78,6 +78,20 @@ function versionFile(version: string): Plugin {
   };
 }
 
+/** index.html'deki erken istek (bildirimle açılış) sunucu adresini uygulamayla aynı yerden alır */
+function earlyRecord(): Plugin {
+  return {
+    name: 'early-record',
+    transformIndexHtml(html) {
+      const src = fs.readFileSync(path.resolve(__dirname, 'src/lib/supabase.ts'), 'utf8');
+      const get = (env: string) => process.env[env] || new RegExp(env + " \\|\\| '([^']+)'").exec(src)?.[1];
+      const url = get('VITE_SUPABASE_URL'), key = get('VITE_SUPABASE_PUBLISHABLE_KEY');
+      if (!url || !key) throw new Error('index.html: Supabase adresi bulunamadı');
+      return html.replaceAll('%SB_URL%', url).replaceAll('%SB_KEY%', key).replaceAll('%SB_REF%', new URL(url).hostname.split('.')[0]);
+    },
+  };
+}
+
 export default defineConfig(() => {
   // Sürüm etiketi: hangi commit'in yayında olduğu uygulamada (Kullanım kılavuzu altında) görünür
   const sha = (process.env.WORKERS_CI_COMMIT_SHA || '').slice(0, 7);
@@ -89,7 +103,7 @@ export default defineConfig(() => {
       // Uygulama sürümü (sağ üstte): her güncellemede package.json'daki "version" artırılır
       __APP_VERSION__: JSON.stringify(version),
     },
-    plugins: [react(), tailwindcss(), pdfjsAssets(), ocrAssets(), versionFile(version)],
+    plugins: [react(), tailwindcss(), pdfjsAssets(), ocrAssets(), versionFile(version), earlyRecord()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),

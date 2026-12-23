@@ -1,5 +1,6 @@
 import { AppData, Quote } from '../types';
 import type { PendingOp } from './db';
+import type { QuoteRequest } from './requests';
 
 const LOCAL_STORAGE_KEY = 'enyap_isi_portal_db_v1';
 const OUTBOX_KEY = 'enyap_isi_outbox_v1';
@@ -108,6 +109,34 @@ if (typeof window !== 'undefined') {
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') now(); });
 }
 
+/**
+ * Son bilinen talepler: yalnız bildirimle açılışta, güncel hâli sunucudan gelene kadar göstermek için.
+ * IndexedDB'de değil: oradaki büyük veri okunurken bekliyordu. En yeni 80 talep, en çok ~300 KB.
+ * Liste ve sayılar buradan doldurulmaz (eski kalmasın). Kişiye bağlıdır, çıkışta silinir.
+ */
+const REQ_KEY = 'enyap-known-requests';
+let reqTimer: ReturnType<typeof setTimeout> | undefined;
+export function saveLocalRequests(uid: string, list: QuoteRequest[]): void {
+  clearTimeout(reqTimer);
+  reqTimer = setTimeout(() => {
+    try {
+      let rows = [...list].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 80);
+      let text = JSON.stringify({ uid, list: rows });
+      while (text.length > 300_000 && rows.length > 1) {
+        rows = rows.slice(0, rows.length >> 1);
+        text = JSON.stringify({ uid, list: rows });
+      }
+      if (text.length <= 300_000) localStorage.setItem(REQ_KEY, text); else localStorage.removeItem(REQ_KEY);
+    } catch { /* sığmadı: talep sunucudan gelir */ }
+  }, 1500);
+}
+export function loadLocalRequest(uid: string, id: string): QuoteRequest | null {
+  try {
+    const c: { uid: string; list: QuoteRequest[] } | null = JSON.parse(localStorage.getItem(REQ_KEY) || 'null');
+    return (c?.uid === uid && c.list.find(r => r.id === id)) || null;
+  } catch { return null; }
+}
+
 /** Çevrimdışıyken sunucuya yazılamayan değişiklikler kuyruğu */
 export function loadOutbox(): PendingOp[] {
   try {
@@ -139,5 +168,7 @@ export function clearLocalCache(): void {
   pending = null;
   localStorage.removeItem(LOCAL_STORAGE_KEY);
   localStorage.removeItem(OUTBOX_KEY);
+  clearTimeout(reqTimer);
   idbPut(IDB_KEY, undefined).catch(() => undefined);
+  localStorage.removeItem(REQ_KEY);
 }
