@@ -1,6 +1,9 @@
 import { useState, useEffect, useCallback, useRef, useMemo, lazy, Suspense } from 'react';
 import { navTransition, navDir } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
+import { NotifCover } from './components/NotifCover';
+import { page, preloadPages } from './lib/page';
+import { START_LABEL, openedPurchase, openedRequest, takeStartUrl } from './lib/startRecord';
 import { leaveModalEntry } from './lib/modalBack';
 import type { Session } from '@supabase/supabase-js';
 import { Loader2 } from 'lucide-react';
@@ -81,35 +84,38 @@ const loaders = {
   purchases: () => import('./components/PurchasesPanel'),
   receipts: () => import('./components/ReceiptsPanel'),
 };
-const QuoteManager = lazy(() => loaders.quotes().then(m => ({ default: m.QuoteManager })));
-const QuickNotesPanel = lazy(() => loaders.notes().then(m => ({ default: m.QuickNotesPanel })));
+const QuoteManager = page(() => loaders.quotes().then(m => m.QuoteManager));
+const QuickNotesPanel = page(() => loaders.notes().then(m => m.QuickNotesPanel));
 // Dosya adından Mikro cari bakiye listesi tahmini (paylaşımda önerilen seçenek)
 const MIKRO_NAME = /bakiye|mizan|cari|mikro|ekstre/i;
-const PrintableQuoteModal = lazy(() => loaders.print().then(m => ({ default: m.PrintableQuoteModal })));
-const LedgerPanel = lazy(() => loaders.ledger().then(m => ({ default: m.LedgerPanel })));
-const MaterialsPanel = lazy(() => loaders.materials().then(m => ({ default: m.MaterialsPanel })));
-const ReportsPanel = lazy(() => loaders.reports().then(m => ({ default: m.ReportsPanel })));
-const NewQuoteModal = lazy(() => loaders.newQuote().then(m => ({ default: m.NewQuoteModal })));
-const QuoteDetailModal = lazy(() => import('./components/QuoteDetailModal').then(m => ({ default: m.QuoteDetailModal })));
-const CustomersPanel = lazy(() => loaders.customers().then(m => ({ default: m.CustomersPanel })));
-const PurchasesPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PurchasesPanel })));
-const ReceiptsPanel = lazy(() => loaders.receipts().then(m => ({ default: m.ReceiptsPanel })));
-const PoSuppliersPanel = lazy(() => loaders.purchases().then(m => ({ default: m.PoSuppliersPanel })));
-const PurchaseOverlay = lazy(() => loaders.purchases().then(m => ({ default: m.PurchaseOverlay })));
-const DayReportModal = lazy(() => import('./components/DayReportModal').then(m => ({ default: m.DayReportModal })));
-const NoteOverlay = lazy(() => loaders.notes().then(m => ({ default: m.NoteOverlay })));
-const ReturnsPanel = lazy(() => import('./components/ReturnsPanel').then(m => ({ default: m.ReturnsPanel })));
-const AdminPanel = lazy(() => import('./components/AdminPanel').then(m => ({ default: m.AdminPanel })));
+const PrintableQuoteModal = page(() => loaders.print().then(m => m.PrintableQuoteModal));
+const LedgerPanel = page(() => loaders.ledger().then(m => m.LedgerPanel));
+const MaterialsPanel = page(() => loaders.materials().then(m => m.MaterialsPanel));
+const ReportsPanel = page(() => loaders.reports().then(m => m.ReportsPanel));
+const NewQuoteModal = page(() => loaders.newQuote().then(m => m.NewQuoteModal));
+const QuoteDetailModal = page(() => import('./components/QuoteDetailModal').then(m => m.QuoteDetailModal));
+const CustomersPanel = page(() => loaders.customers().then(m => m.CustomersPanel));
+const PurchasesPanel = page(() => loaders.purchases().then(m => m.PurchasesPanel));
+const ReceiptsPanel = page(() => loaders.receipts().then(m => m.ReceiptsPanel));
+const PoSuppliersPanel = page(() => loaders.purchases().then(m => m.PoSuppliersPanel));
+const PurchaseOverlay = page(() => loaders.purchases().then(m => m.PurchaseOverlay));
+const DayReportModal = page(() => import('./components/DayReportModal').then(m => m.DayReportModal));
+const NoteOverlay = page(() => loaders.notes().then(m => m.NoteOverlay));
+const ReturnsPanel = page(() => import('./components/ReturnsPanel').then(m => m.ReturnsPanel));
+const AdminPanel = page(() => import('./components/AdminPanel').then(m => m.AdminPanel));
+// Bildirimle açılışta gereken pencere hemen indirilir
+if (window.location.search) ({ Teklif: QuoteDetailModal, Sipariş: PurchaseOverlay, Not: NoteOverlay, 'Gün sonu raporu': DayReportModal } as Record<string, { preload: () => Promise<unknown> }>)[START_LABEL]?.preload().catch(() => undefined);
 const PageSpinner = () => <div className="py-16 flex justify-center"><Loader2 className="w-6 h-6 animate-spin text-brand-500" /></div>;
 
 export default function App() {
-  const [session, setSession] = useState<Session | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  // Cihazdaki oturumla hemen açılır (veri sunucuda yine kilitli); sunucu arkadan doğrular, oturum bitmişse girişe döner
+  const [session, setSession] = useState<Session | null>(storedSession);
+  const [authReady, setAuthReady] = useState(!!session);
 
   // Teklif PDF'i (Gönder) için gereken kütüphaneler uygulama açıldıktan sonra arka planda indirilir
   useEffect(() => {
     // Ekran dosyaları hemen ardından (sekme değişimi beklemesiz olsun), PDF kütüphaneleri biraz sonra
-    const t0 = window.setTimeout(() => { Object.values(loaders).forEach(f => { f().catch(() => {}); }); }, 1500);
+    const t0 = window.setTimeout(preloadPages, 1500);
     const t = window.setTimeout(() => { import('html2canvas-pro').catch(() => {}); import('jspdf').catch(() => {}); }, 4000);
     return () => { window.clearTimeout(t0); window.clearTimeout(t); };
   }, []);
@@ -139,7 +145,11 @@ export default function App() {
 
 /** Profili yükler: onaylanmamış / askıdaki kullanıcı veriye ulaşamaz */
 function Gate({ session }: { session: Session }) {
-  const [profile, setProfile] = useState<Profile | null | undefined>(undefined);
+  const [profile, setProfile] = useState<Profile | null | undefined>(() => {
+    // Son bilinen etkin profil hemen açar, sunucu cevabı arkadan düzeltir
+    const c = cachedProfile(session.user.id);
+    return c?.status === 'active' ? c : undefined;
+  });
   // Cihaz onayı: son bilinen onay hemen açar, sunucu cevabı arkadan düzeltir (veri sunucuda yine kilitli)
   const [device, setDevice] = useState<DeviceStatus | undefined>(() => {
     try { return localStorage.getItem(`enyap-device-status-${session.user.id}`) === 'approved' ? 'approved' : undefined; } catch { return undefined; }
@@ -603,18 +613,38 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
 
   // Save new quote
-  // Not bildirimine dokunulduysa (/?open-note=ID) notlar açılır ve not vurgulanır
-  const [highlightNote, setHighlightNote] = useState<string | null>(null);
-  useEffect(() => {
-    const id = new URLSearchParams(window.location.search).get('open-note');
-    if (!id) return;
-    window.history.replaceState(window.history.state, '', '/');
-    setActiveTab('notes');
-    setHighlightNote(id);
-  }, []);
-
+  const openPushRef = useRef<(url: string) => void>(() => undefined);
   // Sayfa bildirim adresiyle mi açıldı (adres birazdan temizlenir)
-  const [startedFromNotif] = useState(() => /[?&](open-|day-report)/.test(window.location.search));
+  const [startUrl] = useState(takeStartUrl);
+  useEffect(() => {
+    // Bildirimle açılış: talep, sipariş ve not ana sayfanın üstünde pencerede açılır (teklif, mesaj, rapor aşağıda)
+    if (!startUrl || !/[?&]open-(request|purchase|note)=/.test(startUrl)) return;
+    window.history.replaceState(window.history.state, '', '/');
+    openPushRef.current(startUrl);
+  }, [startUrl]);
+
+  const startedFromNotif = !!startUrl;
+  // Bildirimle açılış: kayıt ekrana gelene kadar ana sayfa hiç çizilmez, yerinde NotifCover durur (en çok 6 sn)
+  const [opening, setOpening] = useState(startedFromNotif);
+  const [homeReady, setHomeReady] = useState(!startedFromNotif);
+  useEffect(() => {
+    if (!opening) return;
+    const until = performance.now() + 6000;
+    let raf = requestAnimationFrame(function look() {
+      const win = document.querySelector<HTMLElement>('.fixed.inset-0');
+      // İlk pencere animasyonsuz: boş pencerenin yerine geçer (kapanışta modalClose bu ayarı kaldırır)
+      if (win) [win, ...win.children].forEach(el => { (el as HTMLElement).style.animation = 'none'; });
+      if (win || activeTabRef.current !== 'home' || performance.now() > until) setOpening(false);
+      else raf = requestAnimationFrame(look);
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [opening]);
+  // Ana sayfa kaydın arkasında, kayıt göründükten sonra kurulur
+  useEffect(() => {
+    if (opening || homeReady) return;
+    const t = window.setTimeout(() => setHomeReady(true), document.querySelector('.fixed.inset-0') ? 500 : 0);
+    return () => window.clearTimeout(t);
+  }, [opening, homeReady]);
   // Bildirime dokunulduysa (/?open-quote=ID) o teklifi aç
   const [openQuoteId, setOpenQuoteId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-quote'));
   useEffect(() => {
@@ -687,7 +717,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const canReq = can(profile, 'quotes');
   const [requests, setRequests] = useState<QuoteRequest[]>([]);
   const [assignees, setAssignees] = useState<Assignee[]>([]);
-  const [openRequestId, setOpenRequestId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-request'));
+  const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   const [sharedReq, setSharedReq] = useState<SharedRequestInput | null>(null);
   const linkReqRef = useRef<string | null>(null);
   const upsertReq = useCallback((r: QuoteRequest) => setRequests(list => [...(r.deletedAt ? [] : [r]), ...list.filter(x => x.id !== r.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
@@ -706,7 +736,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const canPo = can(profile, 'purchases');
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [poPeople, setPoPeople] = useState<PoPerson[]>([]);
-  const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-purchase'));
+  const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(null);
   const upsertPo = useCallback((p: PurchaseOrder) => setPurchases(list => [...(p.deletedAt ? [] : [p]), ...list.filter(x => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
   const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo });
   useEffect(() => {
@@ -1044,7 +1074,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       const x = requests.find(y => y.id === r);
       if (x) setOverReq(x);
       // Bellekteki talep eski olabilir (bildirim ondan yeni): her zaman güncel hali okunur; teklifi cihazda yoksa indirilir
-      fetchRequest(r).then(y => {
+      openedRequest(r).then(y => {
         if (!y) return;
         upsertReq(y);
         if (!x) setOverReq(y);
@@ -1052,7 +1082,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       }).catch(() => undefined);
     } else if (po && canPo) {
       if (purchases.some(y => y.id === po)) setNotifPo(po);
-      else fetchPurchase(po).then(y => { if (y) { upsertPo(y); setNotifPo(po); } }).catch(() => undefined);
+      else openedPurchase(po).then(y => { if (y) { upsertPo(y); setNotifPo(po); } }).catch(() => undefined);
     } else if (nt) setNotifNote(nt);
   };
   // Kutu açılınca liste de bildirimlerle aynı ana getirilir
@@ -1082,7 +1112,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Bu cihazın bildirim kaydı başka hesapta kalmışsa giriş yapan kişiye geçir
   useEffect(answerChatOpen, []);
   // Uygulama açıkken telefonun bildirimine dokunulursa kayıt bulunulan sayfanın üstünde açılır
-  const openPushRef = useRef<(url: string) => void>(() => undefined);
   openPushRef.current = url => {
     const p = new URLSearchParams(url.split('?')[1] || '');
     const q = p.get('open-quote'), nt = p.get('open-note');
@@ -1183,7 +1212,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
         {/* Ana sayfa: bir kez kurulur, başka sayfadayken gizlenir (silinmez) ve yeniden çizilmez (KeepAlive);
             dönüşte sıfırdan kurulmadığı için hemen gelir, seçili dönem korunur */}
-        {(
+        {opening && <NotifCover label={START_LABEL} />}
+        {homeReady && (
           <div className={activeTab === 'home' ? undefined : 'hidden'}>
           <KeepAlive active={activeTab === 'home'}>
           <SimpleHome
@@ -1372,7 +1402,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             currentRole={currentRole}
             onSaveNote={handleSaveNote}
             onDeleteNote={canRemove ? handleDeleteNote : noRemove}
-            highlightId={highlightNote}
             meId={profile.id}
           />
         )}

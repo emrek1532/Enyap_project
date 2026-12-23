@@ -190,10 +190,12 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
 
   // Filtered quotes (newest first). Memoized: there can be thousands of quotes.
   // Arama dizini: her teklifin aranacak yazıları bir kez sadeleştirilir (her tuşta yeniden değil)
-  const searchIndex = useMemo(() => new Map(quotes.map(qt => {
+  // Yalnız arama yapılınca kurulur: sayfa her açılışta bunu beklemesin
+  const searching = !!searchTerm.trim();
+  const searchIndex = useMemo(() => new Map((searching ? quotes : []).map(qt => {
     const items = (qt.items || []).map(it => `${it.productName} ${it.code || ''}`);
     return [qt.id, { head: fold(`${qt.customerName}\n${qt.quoteNumber}\n${quoteNo(qt)}\n${qt.city || ''}\n${qt.notes || ''}`), items, itemsF: items.map(fold) }];
-  })), [quotes]);
+  })), [quotes, searching]);
   // Yazarken liste bir adım geriden gelir: kutu takılmaz
   const deferredSearch = useDeferredValue(searchTerm);
   // Ödeme dışındaki süzgeçler (ödeme çiplerindeki sayılar buna göre)

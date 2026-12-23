@@ -7,7 +7,7 @@
  * arka planda gelen eşitleme güncellemeleri ekranı oynatmaz. Pencereler (`.fixed.inset-0`) kendi animasyonunu kullanır.
  */
 const ROWS = 'tbody > tr, .divide-y > *, ul > li, ol > li';
-const EASE = 'cubic-bezier(.32, .72, 0, 1)';
+const EASE = 'cubic-bezier(.16, 1, .3, 1)';
 const MAX_STAGGER = 8;
 const MAX_ROWS = 16;
 const CHECK_ROWS = 40;
@@ -61,14 +61,14 @@ function handle(added: Set<HTMLElement>) {
   // 2) Oynat (yalnız yazma)
   for (const rows of rowPlan) {
     rows.forEach((row, i) => row.animate(
-      [{ opacity: 0, transform: 'translateY(6px)' }, { opacity: 1, transform: 'none' }],
-      { duration: 180, delay: Math.min(i, MAX_STAGGER) * 10, easing: EASE, fill: 'backwards' },
+      [{ opacity: 0, transform: 'translateY(10px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 280, delay: Math.min(i, MAX_STAGGER) * 16, easing: EASE, fill: 'backwards' },
     ));
   }
   for (const f of floatPlan) {
     f.animate(
-      [{ opacity: 0, transform: 'translateY(-4px) scale(.97)' }, { opacity: 1, transform: 'none' }],
-      { duration: 140, easing: EASE },
+      [{ opacity: 0, transform: 'translateY(-6px) scale(.96)' }, { opacity: 1, transform: 'none' }],
+      { duration: 180, easing: EASE },
     );
   }
 }

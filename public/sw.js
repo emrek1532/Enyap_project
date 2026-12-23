@@ -230,9 +230,11 @@ self.addEventListener('notificationclick', (event) => {
       .then((c) => c.put('/open-url', new Response(JSON.stringify({ url, at: Date.now() })))).catch(() => undefined);
     const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true });
     const w = wins.find((x) => x.visibilityState === 'visible') || wins[0];
+    // Kayıt, uygulama öne gelirken açılmaya başlasın: adres focus() beklenmeden yollanır
+    const asked = w && askOpen(w, url);
     const front = !!w && await within(w.focus(), 3000).then(() => true, () => false);
     if (!front) await self.clients.openWindow(url).catch(() => undefined);
-    else if (!(await askOpen(w, url))) await within(w.navigate(url), 10000).catch(() => undefined);
+    else if (!(await asked)) await within(w.navigate(url), 10000).catch(() => undefined);
     await saved;
   })());
 });
