@@ -177,7 +177,7 @@ const SupplierLogo: React.FC<{ list: SupplierList; size?: 'md' | 'lg' }> = ({ li
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [list.logo]);
   const box = size === 'lg' ? 'w-12 h-12 rounded-2xl text-lg' : 'w-9 h-9 rounded-xl text-sm';
-  // public/logos dosyaları kutuyla aynı oranda (8:3, 384x144) ve kendi zemin renginde: kutuyu kenarına kadar doldurur.
+  // public/logos dosyaları kutuyla aynı oranda (8:3, 384x144), beyaz zeminde ve kendi payıyla ortalı: kutuya boşluksuz konur.
   // Elle yüklenen logonun oranı belli değil, boşlukla sığdırılır.
   const ready = !!list.logo?.startsWith('/logos/');
   if (list.logo && !broken) {
