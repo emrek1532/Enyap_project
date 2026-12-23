@@ -1,5 +1,5 @@
 /**
- * Sohbet balonu (WhatsApp gibi): sağa kaydırınca cevap, basılı tutunca menü (Cevapla / Düzenle / Kopyala / Sil), tikler.
+ * Mesaj balonu (WhatsApp gibi; Sohbet ve iş konuşmaları): sağa kaydırınca cevap, basılı tutunca menü (Cevapla / Düzenle / Kopyala / Sil), tikler.
  * Kaydırma React'i çizdirmeden doğrudan transform ile yapılır; balon yalnız kendi mesajı değişince çizilir (memo).
  */
 import React, { useEffect, useRef, useState } from 'react';
@@ -24,7 +24,10 @@ export interface TalkActions {
   remove?: (x: { id: string }) => Promise<void>; onError: (s: string) => void;
 }
 
-export const TalkBubble = React.memo<{ m: JobMessage; q?: JobMessage; meId: string; name: boolean } & TalkActions>(({ m, q, meId, name, onReply, edit, retry, remove, onError }) => {
+export const TalkBubble = React.memo<{ m: JobMessage; q?: JobMessage; meId: string; name: boolean;
+  /** İş konuşması ekleri: üstte revize/kalem, metin sonunda termin tarihi, altta soru durumu ve düğmeleri, saat yazısı */
+  top?: React.ReactNode; tail?: React.ReactNode; foot?: React.ReactNode; time?: string; first?: boolean;
+} & TalkActions>(({ m, q, meId, name, top, tail, foot, time, first, onReply, edit, retry, remove, onError }) => {
   const me = m.createdBy === meId, onlyFile = !!m.file && m.body === m.file.name;
   const [mode, setMode] = useState<'' | 'menu' | 'edit' | 'sil'>('');
   const [text, setText] = useState('');
@@ -82,18 +85,19 @@ export const TalkBubble = React.memo<{ m: JobMessage; q?: JobMessage; meId: stri
   const copy = () => { setMode(''); navigator.clipboard?.writeText(m.body).catch(() => onError('Kopyalanamadı.')); };
 
   return (
-    <div ref={row} data-mid={m.id} className={`relative flex flex-col ${me ? 'items-end' : 'items-start'}`}>
+    <div ref={row} data-mid={m.id} className={`relative flex flex-col ${first ? 'mt-auto' : ''} ${me ? 'items-end' : 'items-start'}`}>
       <span ref={icon} aria-hidden style={{ opacity: 0 }} className="absolute left-1 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-slate-100 text-[#025295] flex items-center justify-center"><Reply className="w-4 h-4" /></span>
       <div ref={box} onPointerDown={down} onPointerMove={drag} onPointerUp={() => end(true)} onPointerCancel={() => end(false)}
         onContextMenu={e => { if ((e.target as Element).closest('a,textarea')) return; e.preventDefault(); if (!mode && !m.local) { end(false); setMode('menu'); } }}
         style={{ touchAction: 'pan-y', WebkitTouchCallout: 'none' }}
         className={`relative ${mode === 'edit' ? 'w-[86%]' : 'max-w-[86%] select-none'} rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${me ? 'bg-[#D6E9F8] rounded-br-md' : 'bg-white border border-slate-100 rounded-bl-md'}`}>
         {!me && name && <div className="text-[11.5px] font-extrabold text-[#025295]">{m.authorName}</div>}
+        {top}
         {q && (
           <button type="button" onClick={() => row.current?.parentElement?.querySelector(`[data-mid="${q.id}"]`)?.scrollIntoView({ block: 'center', behavior: 'smooth' })}
             className="block w-full text-left text-[12.5px] rounded-lg bg-slate-900/5 border-l-[3px] border-[#006DBB] px-2 py-1 my-1">
             <span className="block font-extrabold text-[#025295]">{q.createdBy === meId ? 'Siz' : q.authorName}</span>
-            <span className="line-clamp-2 text-slate-700 break-words">{q.body}</span>
+            <span className="line-clamp-2 text-slate-700 break-words">{q.item ? `${q.item} · ` : ''}{q.body}</span>
           </button>
         )}
         {mode === 'edit' ? (
@@ -106,10 +110,11 @@ export const TalkBubble = React.memo<{ m: JobMessage; q?: JobMessage; meId: stri
               <button type="submit" disabled={busy || !text.trim()} className="h-9 px-3 rounded-full bg-[#006DBB] text-white text-[12.5px] font-bold disabled:opacity-50">{busy ? 'Kaydediliyor…' : 'Kaydet'}</button>
             </div>
           </form>
-        ) : !onlyFile && <div className="whitespace-pre-wrap text-slate-900">{m.body}</div>}
+        ) : !onlyFile && <div className="whitespace-pre-wrap text-slate-900">{m.body}{tail}</div>}
         {m.file && <FileLink f={m.file} />}
+        {mode !== 'edit' && foot}
         {mode === 'sil' && remove && <RemoveAsk text="Bu mesaj herkesten silinsin mi?" onYes={() => remove({ id: m.id })} onNo={() => setMode('')} onError={onError} />}
-        <div className="text-[11px] text-slate-500 text-right mt-0.5 whitespace-nowrap">{m.editedAt && 'düzenlendi · '}{new Date(m.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{me && m.local !== 'hata' && <Ticks m={m} />}</div>
+        <div className="text-[11px] text-slate-500 text-right mt-0.5 whitespace-nowrap">{m.editedAt && 'düzenlendi · '}{time || new Date(m.createdAt).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{me && m.local !== 'hata' && <Ticks m={m} />}</div>
       </div>
       {m.local === 'hata' && <button type="button" onClick={() => retry(m.id)} className="py-1.5 text-[12.5px] font-bold text-rose-700">Gönderilemedi · Tekrar dene</button>}
       {mode === 'menu' && (
