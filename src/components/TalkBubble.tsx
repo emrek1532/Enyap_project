@@ -11,9 +11,9 @@ const HOLD = 450, TRIGGER = 52, MAX = 76;
 const btn = 'h-10 px-2 inline-flex items-center gap-1 text-[12.5px] font-bold rounded-xl hover:bg-slate-100 active:bg-slate-100';
 
 /** Tek tik: gönderildi · çift tik: karşı telefona ulaştı · kırmızı çift tik: okundu */
-const Ticks: React.FC<{ m: JobMessage }> = ({ m }) => {
-  const c = 'w-3.5 h-3.5 inline -mt-0.5 ml-1';
-  if (m.local) return <Clock role="img" aria-label="Gönderiliyor" className={`${c} w-3 h-3`} />;
+export const Ticks: React.FC<{ m: JobMessage; cls?: string }> = ({ m, cls = 'w-3.5 h-3.5 ml-1' }) => {
+  const c = `${cls} inline -mt-0.5`;
+  if (m.local) return <Clock role="img" aria-label="Gönderiliyor" className={c} />;
   if (m.readAt) return <CheckCheck role="img" aria-label="Okundu" strokeWidth={2.75} className={`${c} text-red-600`} />;
   if (m.deliveredAt) return <CheckCheck role="img" aria-label="İletildi" className={c} />;
   return <Check role="img" aria-label="Gönderildi" className={c} />;
