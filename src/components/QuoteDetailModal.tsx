@@ -5,7 +5,7 @@
  * Teklifler bellekte; iskonto uyarısı için açılınca kalemlerin fiyat listesi okunur (`checkSavedQuote`, oturumda bir kez). Fiyat değişimi verilmezse yalnız bu teklif için bakılır (bekleyen tekliflerde, tek sorgu).
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Printer, Trash2, Pencil, Check, PackageCheck, Loader2, RotateCcw, Send } from 'lucide-react';
+import { Printer, Trash2, Pencil, Check, PackageCheck, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Quote, QuoteStatus } from '../types';
 import { trMoney } from '../lib/num';
 import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isOrderWaiting, isReviseAsked } from '../lib/quoteRules';
@@ -43,6 +43,8 @@ export interface QuoteDetailProps {
   onMarkReviewed?: (q: Quote) => void;
   /** Yönetici: düzeltme ister (talebe bağlıysa talepten yürür) */
   onRevise?: (q: Quote, note: string) => Promise<void>;
+  /** Yönetici: yanlışlıkla denen "Kontrol ettim"i geri alır */
+  onUndoReview?: (q: Quote) => Promise<void>;
   /** Hazırlayan: değiştirmeden yeniden kontrole gönderir */
   onResubmit?: (q: Quote) => Promise<void>;
   onMarkProcessed?: (q: Quote) => Promise<boolean>;
@@ -52,7 +54,7 @@ export interface QuoteDetailProps {
 
 export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   quote, quotes, requests, raised = false, readOnly = false, rates: ratesIn, priceChanges, older,
-  onClose, onUpdateQuoteStatus, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onRevise, onResubmit, onMarkProcessed, onOpenCustomer,
+  onClose, onUpdateQuoteStatus, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onRevise, onUndoReview, onResubmit, onMarkProcessed, onOpenCustomer,
 }) => {
   // Açık teklifin güncel hâli (durum/takip değişince pencere de güncellenir)
   const q = quotes.find(x => x.id === quote.id) ?? quote;
@@ -127,7 +129,8 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
         {/* Modal Content */}
         <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} items={chatItems} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
           <SavedDiscountAlert quote={q} quotes={quotes} />
-          <ReviewBox key={`${q.id}|${q.reviewPending}|${q.reviseAt}`} q={q} readOnly={readOnly} onEdit={edit} onMarkReviewed={onMarkReviewed} onRevise={onRevise} onResubmit={onResubmit} />
+          <ReviewBox key={`${q.id}|${q.reviewPending}|${q.reviseAt}`} q={q} readOnly={readOnly} onEdit={edit} onMarkReviewed={onMarkReviewed} onRevise={onRevise} onUndoReview={onUndoReview} onResubmit={onResubmit}
+            fromRequest={!!requests?.some(r => r.quoteId === q.id)} />
 
           {/* Stepper / Status Controller */}
           <div className={readOnly ? 'hidden' : ''}>
@@ -311,14 +314,18 @@ const CancelReason: React.FC<{ initial?: string; neverOrdered: boolean; editing:
 
 /** İç kontrol (müşteri onayı değil): kontrol bekliyor → Kontrol ettim / Revize iste; revize istendi → Teklifi düzelt / Tekrar kontrole gönder */
 const ReviewBox: React.FC<{
-  q: Quote; readOnly: boolean; onEdit: () => void;
-} & Pick<QuoteDetailProps, 'onMarkReviewed' | 'onRevise' | 'onResubmit'>> = ({ q, readOnly, onEdit, onMarkReviewed, onRevise, onResubmit }) => {
-  const isAdmin = !!useAccess()?.isAdmin;
+  q: Quote; readOnly: boolean; onEdit: () => void; fromRequest: boolean;
+} & Pick<QuoteDetailProps, 'onMarkReviewed' | 'onRevise' | 'onUndoReview' | 'onResubmit'>> = ({ q, readOnly, onEdit, fromRequest, onMarkReviewed, onRevise, onUndoReview, onResubmit }) => {
+  const me = useAccess();
+  const isAdmin = !!me?.isAdmin;
   const [asking, setAsking] = useState(false);
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const asked = isReviseAsked(q);
-  if (!q.reviewPending && !asked) return null;
+  // Kontrol edilmiş (doğrudan yüklenen, ekipten gelen, müşteride bekleyen) teklif: yönetici geri alabilir ya da revize isteyebilir
+  const checked = !q.reviewPending && !asked;
+  const from = q.reviewBy || q.ownerId;
+  if (checked && !(isAdmin && onUndoReview && !fromRequest && q.status === 'gonderildi' && from && from !== me?.id)) return null;
   const run = async (label: string, job: () => Promise<void>) => {
     setBusy(label); setErr('');
     try { await job(); } catch (e: any) { setErr(e?.message || 'Olmadı, tekrar deneyin.'); }
@@ -327,10 +334,10 @@ const ReviewBox: React.FC<{
   const btn = 'h-9 px-2.5 sm:px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40';
   const canRevise = isAdmin && !!onRevise && q.status === 'gonderildi';
   return (
-    <div className={`rounded-xl border px-3 py-2 space-y-2 ${asked ? 'border-rose-200 bg-rose-50' : 'border-sky-200 bg-sky-50'}`}>
+    <div className={`rounded-xl border px-3 py-2 space-y-2 ${asked ? 'border-rose-200 bg-rose-50' : checked ? 'border-slate-200 bg-white' : 'border-sky-200 bg-sky-50'}`}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
       <div className="min-w-0">
-        <div className={`text-[13px] font-bold ${asked ? 'text-rose-800' : 'text-sky-900'}`}>{asked ? 'Revize istendi' : q.reviseNote ? 'Revize yüklendi · kontrol bekliyor' : 'Kontrol bekliyor'}</div>
+        <div className={`text-[13px] font-bold ${asked ? 'text-rose-800' : checked ? 'text-emerald-700' : 'text-sky-900'}`}>{asked ? 'Revize istendi' : checked ? 'Kontrol edildi' : q.reviseNote ? 'Revize yüklendi · kontrol bekliyor' : 'Kontrol bekliyor'}</div>
         <div className="text-[11px] text-slate-600">
           {asked ? [q.reviseBy, q.reviseAt && new Date(q.reviseAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')
             : isAdmin ? '' : 'Müşteriye göndermeden önce yöneticinin kontrolünü bekleyin.'}
@@ -339,7 +346,8 @@ const ReviewBox: React.FC<{
       {!asking && (isAdmin ? (
         <div className="flex gap-2">
           {canRevise && !asked && <button onClick={() => setAsking(true)} className={`${btn} border border-rose-300 bg-white text-rose-700`}><RotateCcw className="w-3.5 h-3.5 max-sm:hidden" /> Revize iste</button>}
-          {onMarkReviewed && <button onClick={() => onMarkReviewed(q)} className={`${btn} ${asked ? 'border border-emerald-300 bg-white text-emerald-700' : 'bg-emerald-600 text-white'}`}><Check className="w-3.5 h-3.5 max-sm:hidden" /> {asked ? 'Düzeltmeden kabul et' : 'Kontrol ettim'}</button>}
+          {checked && <button onClick={() => run('Geri alınıyor…', () => onUndoReview!(q))} disabled={!!busy} className={`${btn} border border-slate-300 bg-white text-slate-700`}>{busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5 max-sm:hidden" />} Geri al</button>}
+          {onMarkReviewed && !checked && <button onClick={() => onMarkReviewed(q)} className={`${btn} ${asked ? 'border border-emerald-300 bg-white text-emerald-700' : 'bg-emerald-600 text-white'}`}><Check className="w-3.5 h-3.5 max-sm:hidden" /> {asked ? 'Düzeltmeden kabul et' : 'Kontrol ettim'}</button>}
         </div>
       ) : asked && !readOnly && (
         <div className="flex gap-2">
