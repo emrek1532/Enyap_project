@@ -6,7 +6,7 @@ import type { Quote, QuickNote } from '../types';
 import type { HomeNotif } from '../components/HomeLauncher';
 import { isHeld, type QuoteRequest } from './requests';
 import { isOpenPo, isUrgentFor, type PurchaseOrder } from './purchases';
-import { isOrderWaiting, isPendingQuote } from './quoteRules';
+import { isOrderWaiting, isPendingQuote, isReviseAsked } from './quoteRules';
 import { openAsk, type Thread } from './jobChat';
 
 export interface PendingCtx { meId: string; isAdmin: boolean; requests: QuoteRequest[]; quotes: Quote[]; purchases: PurchaseOrder[]; notes: QuickNote[]; threads?: Thread[] }
@@ -28,6 +28,7 @@ function waits(n: HomeNotif, c: PendingCtx): boolean {
     const x = c.quotes.find(y => y.id === q);
     if (!x) return false;
     if (/Kontrol bekleyen|Revize yüklendi/i.test(t)) return c.isAdmin && !!x.reviewPending;
+    if (/Revize istendi/i.test(t)) return x.reviewBy === c.meId && isReviseAsked(x);
     if (/işleme al|Bekleyen işlerin/i.test(t)) return !c.isAdmin && isOrderWaiting(x);
     // Müşteriyi arama hatırlatması: arandığı bilinemez, okununca iner
     return /Teklif hatırlatma/i.test(t) && !n.read && isPendingQuote(x);

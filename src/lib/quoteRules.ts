@@ -118,3 +118,6 @@ export function supersededMap(quotes: Quote[]): Map<string, Quote> {
 
 /** Onaylanmış, henüz "Siparişe aldım" denmemiş teklif (yalnız onay bilgisi kaydedilenler: approvedAt dolu) */
 export const isOrderWaiting = (q: Quote) => q.status === 'onaylandi' && !!q.approvedAt && !q.processedAt;
+
+/** Yönetici düzeltme istedi, hazırlayan henüz düzeltmedi (doğrudan yüklenen teklif) */
+export const isReviseAsked = (q: Quote): boolean => !!q.reviseNote && !q.reviewPending && q.status === 'gonderildi';

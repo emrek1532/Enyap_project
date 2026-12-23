@@ -131,6 +131,10 @@ export const rowToQuote = (r: Row): Quote => ({
   revisedAt: r.revised_at ?? null,
   revisedBy: r.revised_by ?? null,
   reviewPending: !!r.review_pending,
+  reviewBy: r.review_by ?? null,
+  reviseNote: r.revise_note ?? null,
+  reviseBy: r.revise_by ?? null,
+  reviseAt: r.revise_at ?? null,
   approvedAt: r.approved_at ?? null,
   approvedBy: r.approved_by ?? null,
   processedAt: r.processed_at ?? null,
@@ -292,7 +296,17 @@ async function remove(table: string, id: string) {
 // ---------- Public API ----------
 /** Yönetici teklifi kontrol etti: "Kontrol bekliyor" işaretini kaldır (yalnız yönetici; sunucu da denetler) */
 export async function setQuoteReviewed(id: string): Promise<void> {
-  check(await supabase.from('quotes').update({ review_pending: false }).eq('id', id));
+  check(await supabase.from('quotes').update({ review_pending: false, revise_note: null, revise_by: null, revise_at: null }).eq('id', id));
+}
+
+/** Yönetici doğrudan yüklenen teklifte revize ister; teklifi kaydedene bildirim gider */
+export async function requestQuoteRevise(id: string, note: string): Promise<void> {
+  check(await supabase.rpc('quote_revise', { p_id: id, p_note: note }));
+}
+
+/** Hazırlayan, istenen revizeyi yeniden kontrole gönderir */
+export async function resubmitQuote(id: string): Promise<void> {
+  check(await supabase.rpc('quote_resubmit', { p_id: id }));
 }
 
 /** Tek teklif (bildirimle açılışta eşitleme beklenmeden) */

@@ -66,6 +66,12 @@ export interface Quote {
   revisedBy?: string | null;
   /** Yönetici olmayan biri yükledi; yönetici kontrol edene kadar "Kontrol bekliyor" (sunucu doldurur) */
   reviewPending?: boolean;
+  /** Kontrole düşüren kişi (revize ona döner; sunucu yazar) */
+  reviewBy?: string | null;
+  /** Yöneticinin istediği düzeltme: reviewPending değilse "Revize istendi", reviewPending ise düzeltilip yeniden kontrole gelmiş */
+  reviseNote?: string | null;
+  reviseBy?: string | null;
+  reviseAt?: string | null;
   /** Onaylandı yapan kişi ve zaman (sunucu yazar) */
   approvedAt?: string | null;
   approvedBy?: string | null;

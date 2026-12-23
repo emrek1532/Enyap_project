@@ -5,7 +5,7 @@ import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 're
 import { dayOf } from '../lib/dates';
 import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, FileText, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
-import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays } from '../lib/quoteRules';
+import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, followDue, isExpiring, quoteAgeInDays, daysToExpiry, plusDays, isReviseAsked } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
 import { monthForecast } from '../lib/forecast';
 import { useWide } from './ListUI';
@@ -470,7 +470,7 @@ export const SimpleHome: React.FC<{
                 <TodoRow key={r.id} onClick={() => onOpenRequest?.(r.id)} tag="Talep" title={r.customerName} sub={r.note} />
               ))}
               {reviewQuotes.slice(0, 4).map(q => (
-                <TodoRow key={q.id} onClick={() => (onShowQuote || onOpenQuote)(q)} tag="Kontrol" title={q.customerName} sub={`${quoteNo(q)} · ${lira(quoteTry(q, rates))}`} />
+                <TodoRow key={q.id} onClick={() => (onShowQuote || onOpenQuote)(q)} tag={isReviseAsked(q) ? 'Revize' : 'Kontrol'} title={q.customerName} sub={`${quoteNo(q)} · ${lira(quoteTry(q, rates))}`} />
               ))}
             </TodoList>
           )],
