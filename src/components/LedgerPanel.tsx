@@ -37,8 +37,6 @@ interface LedgerPanelProps {
   startNew?: boolean;
   /** Yeni kayıt düğmesi gösterilsin mi (yetki) */
   canNew?: boolean;
-  /** Sesli asistandan gelen taslak: yeni kayıt formu bu bilgilerle dolu açılır */
-  startDraft?: Partial<Collection & Expense> | null;
   onStartNewHandled?: () => void;
   /** Filtre değişince süzülen kayıtlar (sayfa başlığındaki rakamlar için); filtre yoksa null */
   onViewChange?: (v: { records: LedgerRecord[]; label: string } | null) => void;
@@ -109,7 +107,7 @@ const withExisting = (base: string[], values: (string | undefined)[]) => {
   return [...set];
 };
 
-export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, startDraft, onStartNewHandled, onViewChange, userName = '', quotes = [], onLocalAdd }) => {
+export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, onStartNewHandled, onViewChange, userName = '', quotes = [], onLocalAdd }) => {
   const isCollection = kind === 'collections';
   const t = isCollection
     ? { one: 'Tahsilat', party: 'Müşteri / Firma', Icon: Wallet, tone: 'text-[#008F79] bg-[#E6F7F4]' }
@@ -403,7 +401,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   };
   const changed = <T,>(setter: (v: T) => void) => (v: T) => { setter(v); setLimit(LIST_PAGE); };
 
-  const openNew = (draft?: Partial<Collection & Expense> | null) => {
+  const openNew = () => {
     const now = new Date().toISOString();
     const base = {
       id: `${isCollection ? 'thl' : 'hrc'}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -416,14 +414,13 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       createdAt: now,
       updatedAt: now,
     };
-    const clean = Object.fromEntries(Object.entries(draft || {}).filter(([, v]) => v !== null && v !== undefined && v !== ''));
     setEditing(isCollection
-      ? { ...base, customerName: '', ...clean } as Collection
-      : { ...base, category: '', ...clean } as Expense);
+      ? { ...base, customerName: '' } as Collection
+      : { ...base, category: '' } as Expense);
   };
 
   useEffect(() => {
-    if (startNew) { openNew(startDraft); onStartNewHandled?.(); }
+    if (startNew) { openNew(); onStartNewHandled?.(); }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [startNew]);
 

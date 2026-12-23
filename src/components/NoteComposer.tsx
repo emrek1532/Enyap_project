@@ -1,25 +1,8 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Bell, BellOff, Loader2, Mic, Send, Square, UserRound, X } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Bell, BellOff, Send, UserRound, X } from 'lucide-react';
 import { QuickNote, UserRole } from '../types';
-import { canRecord, startRecording, RecordingHandle } from '../lib/recorder';
-import { canSpeech, listen, SpeechSession } from '../lib/speech';
-import { supabase } from '../lib/supabase';
 import { formatReminder, parseReminder, toLocalInput } from '../lib/noteTime';
 import type { Assignee } from '../lib/requests';
-
-/** Sesi yazıya çevirir (sunucudaki Whisper) */
-async function transcribe(audio: string): Promise<string> {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  const res = await fetch('/api/ai/voice', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
-    body: JSON.stringify({ audio, textOnly: true }),
-  });
-  const out = await res.json().catch(() => null);
-  if (!res.ok || !out?.text) throw new Error(out?.message || 'Ses yazıya çevrilemedi.');
-  return String(out.text);
-}
 
 const nextWeekday = (day: number, hour: number) => {
   const d = new Date();
@@ -30,7 +13,7 @@ const nextWeekday = (day: number, hour: number) => {
 };
 
 /**
- * Not yazma kutusu: yaz ya da mikrofona söyle; "pazartesi 9'da" gibi ifadelerden hatırlatma zamanı
+ * Not yazma kutusu: "pazartesi 9'da" gibi ifadelerden hatırlatma zamanı
  * kendiliğinden bulunur, hazır seçeneklerle de seçilebilir. Hatırlatma saatinde telefona bildirim gider.
  */
 export const NoteComposer: React.FC<{
@@ -48,10 +31,6 @@ export const NoteComposer: React.FC<{
   const [manualRemind, setManualRemind] = useState(!!editing?.remindAt);
   const [showPicker, setShowPicker] = useState(false);
   const [assignedTo, setAssignedTo] = useState<string | null>(editing?.assignedTo || null);
-  const [rec, setRec] = useState<RecordingHandle | SpeechSession | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
-  const taRef = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     setText(editing?.content || ''); setRemindAt(editing?.remindAt || null);
@@ -63,46 +42,6 @@ export const NoteComposer: React.FC<{
   useEffect(() => { if (!manualRemind) setRemindAt(detected ? detected.toISOString() : null); }, [detected, manualRemind]);
 
   const pick = (d: Date | null) => { setManualRemind(true); setRemindAt(d ? d.toISOString() : null); setShowPicker(false); };
-
-  const mic = async () => {
-    setErr('');
-    if (rec) { rec.stop(); return; }
-    // Telefonun kendi tanıyıcısı varsa dikte tamamen cihazda yapılır ve yazı kutuya canlı akar;
-    // susunca bitmez, mikrofona tekrar dokununca biter.
-    if (canSpeech()) {
-      const base = text.trim();
-      const join = (said: string) => (base ? `${base} ${said}` : said);
-      try {
-        const s = listen({ continuous: true, onInterim: (t) => setText(join(t)) });
-        setRec(s);
-        const said = await s.result;
-        if (said) setText(join(said));
-        taRef.current?.focus();
-      } catch (e) {
-        setErr(e instanceof Error ? e.message : 'Ses alınamadı.');
-      } finally {
-        setRec(null);
-      }
-      return;
-    }
-    if (!canRecord()) { setErr('Bu cihazda ses kaydı desteklenmiyor.'); return; }
-    try {
-      const h = await startRecording({ silenceMs: 2500, maxMs: 90000 });
-      setRec(h);
-      const audio = await h.result;
-      setRec(null);
-      if (!audio) return;
-      setBusy(true);
-      const said = await transcribe(audio);
-      setText(t => (t.trim() ? `${t.trim()} ${said}` : said));
-      taRef.current?.focus();
-    } catch (e) {
-      setRec(null);
-      setErr(e instanceof Error ? e.message : 'Ses alınamadı.');
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const save = () => {
     const content = text.trim();
@@ -134,19 +73,14 @@ export const NoteComposer: React.FC<{
     <div className="bg-white rounded-2xl border border-slate-200 p-2.5 space-y-2">
       <div className="flex items-end gap-2">
         <textarea
-          ref={taRef}
           autoFocus={autoFocus}
           value={text}
           onChange={e => setText(e.target.value)}
           onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) save(); }}
           rows={text.length > 60 ? 3 : 1}
-          placeholder={rec ? 'Dinliyorum… konuşun' : assignedTo ? 'Görevi yazın ya da söyleyin…' : 'Not yazın ya da söyleyin…'}
+          placeholder={assignedTo ? 'Görevi yazın…' : 'Not yazın…'}
           className="flex-1 min-w-0 resize-none px-3 py-2 rounded-xl border border-slate-200 text-sm leading-snug focus:outline-none focus:border-brand-400"
         />
-        <button type="button" onClick={mic} disabled={busy} title={rec ? 'Kaydı bitir' : 'Sesle yaz'}
-          className={`shrink-0 w-10 h-10 rounded-xl flex items-center justify-center ${rec ? 'bg-rose-600 text-white animate-pulse' : 'bg-slate-100 text-slate-600 hover:bg-slate-200'}`}>
-          {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : rec ? <Square className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
-        </button>
         <button type="button" onClick={save} disabled={!text.trim()} title="Kaydet"
           className="shrink-0 w-10 h-10 rounded-xl bg-brand-600 text-white flex items-center justify-center disabled:opacity-40">
           <Send className="w-4 h-4" />
@@ -186,7 +120,6 @@ export const NoteComposer: React.FC<{
           onChange={e => e.target.value && pick(new Date(e.target.value))}
           className="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm" />
       )}
-      {err && <div className="text-xs text-rose-700">{err}</div>}
     </div>
   );
 };

@@ -27,7 +27,7 @@ export const FLAGS: { key: Flag; label: string; hint: string }[] = [
   { key: 'others', label: 'Herkesin tekliflerini görür', hint: 'Kapalıysa yalnız kendi açtığı teklifleri ve onların rakamlarını görür' },
   { key: 'remove', label: 'Kayıt silebilir', hint: 'Teklif, müşteri, tahsilat, harcama, not silme' },
   { key: 'balances', label: 'Cari bakiyeleri görür', hint: 'Müşterilerde bakiye ve Mikro bakiyesi' },
-  { key: 'ai', label: 'Yapay zekâ araçları', hint: '"Tekliflere sor" ve "Teklif hazırla"' },
+  { key: 'ai', label: 'Yapay zekâ araçları', hint: '"Tekliflere sor"' },
   { key: 'matImport', label: 'Malzeme listesini Excel\'den yükler', hint: 'Bizim malzemeleri (Mikro\'dan alınan Excel) toplu günceller; malzemeyi tek tek düzenleme izni vermez. Yükleyince yöneticiye bildirim gider' },
   { key: 'reqAi', label: 'Talepten otomatik teklif', hint: 'Talebi okuma (malzeme çıkarma), "Teklife dönüştür" ve "Otomatik hazırla". Kapalıysa talebi ve notları görür, teklifi kendisi yükler' },
 ];
