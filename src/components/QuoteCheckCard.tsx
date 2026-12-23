@@ -167,9 +167,9 @@ export function SavedDiscountAlert({ quote: q, quotes }: { quote: Quote; quotes:
   const hot = red > 0 || !!q.discountNote;
   const by = [q.discountNoteBy, q.discountNoteAt && new Date(q.discountNoteAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ');
   return (
-    <div className={`overflow-hidden rounded-xl border-2 text-[13px] ${hot ? 'border-rose-600' : 'border-amber-300'}`}>
+    <div className={`overflow-hidden rounded-xl border-2 text-[13px] ${hot ? 'border-rose-300' : 'border-amber-300'}`}>
       <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
-        className={`flex w-full items-center gap-2.5 px-3 py-3 text-left ${hot ? 'bg-rose-600 text-white' : 'bg-amber-100 text-amber-950'}`}>
+        className={`flex w-full items-center gap-2.5 px-3 py-3 text-left ${hot ? 'bg-rose-50 text-rose-700' : 'bg-amber-100 text-amber-950'}`}>
         <AlertTriangle size={20} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">
           <b className="text-[15px]">{rows.length ? `İskonto: ${[red ? `${red} kritik` : '', warn ? `${warn} bakılmalı` : ''].filter(Boolean).join(', ')}` : 'Fazla iskonto'}</b>

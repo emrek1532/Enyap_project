@@ -76,6 +76,7 @@ interface QuoteManagerProps {
   /** Yönetici: "Kontrol bekliyor" teklifini kontrol edildi say */
   onMarkReviewed?: (quote: Quote) => void;
   onRevise?: (quote: Quote, note: string) => Promise<void>;
+  onUndoReview?: (quote: Quote) => Promise<void>;
   onResubmit?: (quote: Quote) => Promise<void>;
   /** Sadece görüntüleme yetkisi: onay/düzenle/sil düğmeleri gizlenir */
   readOnly?: boolean;
@@ -109,6 +110,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   onEditQuote,
   onMarkReviewed,
   onRevise,
+  onUndoReview,
   onResubmit,
   onMarkProcessed,
   readOnly = false,
@@ -635,6 +637,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           onEditQuote={onEditQuote}
           onMarkReviewed={onMarkReviewed}
           onRevise={onRevise}
+          onUndoReview={onUndoReview}
           onResubmit={onResubmit}
           onMarkProcessed={onMarkProcessed}
           onOpenCustomer={name => { openCustomer(name); setSelectedQuote(null); }}
