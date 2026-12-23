@@ -17,7 +17,7 @@ export interface JobMessage {
   title: string; src: JobSrc; body: string; file?: ReqFile | null; item?: string | null;
   isQuestion: boolean; qkind?: string | null; replyTo?: string | null; due?: string | null;
   toUser?: string | null; toName?: string | null; createdBy: string; authorName: string;
-  createdAt: string; updatedAt: string; readAt?: string | null; doneAt?: string | null;
+  createdAt: string; updatedAt: string; readAt?: string | null; doneAt?: string | null; deletedAt?: string | null;
 }
 /** Müşteri konusu quoteId 'cari:<müşteri id>', işe bağlı olmayan konu 'genel:<uuid>' olarak saklanır */
 export const cariId = (quoteId?: string | null) => (quoteId?.startsWith('cari:') ? quoteId.slice(5) : null);
@@ -30,14 +30,14 @@ type Row = Record<string, any>;
 const fromRow = (r: Row): JobMessage => ({
   id: r.id, thread: r.thread, requestId: r.request_id, quoteId: r.quote_id, purchaseId: r.purchase_id, title: r.title || '', src: r.src, body: r.body,
   file: r.file, item: r.item, isQuestion: !!r.is_question, qkind: r.qkind, replyTo: r.reply_to, due: r.due, toUser: r.to_user, toName: r.to_name,
-  createdBy: r.created_by, authorName: r.author_name || 'Ekip', createdAt: r.created_at, updatedAt: r.updated_at, readAt: r.read_at, doneAt: r.done_at,
+  createdBy: r.created_by, authorName: r.author_name || 'Ekip', createdAt: r.created_at, updatedAt: r.updated_at, readAt: r.read_at, doneAt: r.done_at, deletedAt: r.deleted_at,
 });
 const must = <T,>(res: { data: T; error: { message: string } | null }): T => { if (res.error) throw new Error(res.error.message); return res.data; };
 const table = () => supabase.from('job_messages');
 
 const fetchAll = async () => {
   const since = new Date(Date.now() - 14 * 86400000).toISOString();
-  return (must(await table().select('*').or(`created_at.gte.${since},and(is_question.eq.true,done_at.is.null)`).order('created_at', { ascending: false }).limit(200)) || []).map(fromRow);
+  return (must(await table().select('*').is('deleted_at', null).or(`created_at.gte.${since},and(is_question.eq.true,done_at.is.null)`).order('created_at', { ascending: false }).limit(200)) || []).map(fromRow);
 };
 const fetchSince = async (iso: string) => (must(await table().select('*').gt('updated_at', iso).order('updated_at').limit(200)) || []).map(fromRow);
 const fetchOne = async (id: string) => { const d = must(await table().select('*').eq('id', id).maybeSingle()); return d ? fromRow(d) : null; };
@@ -46,7 +46,7 @@ const fetchJob = async (j: JobRef) => {
   const safe = (v?: string | null) => (v && /^[\w.:-]+$/.test(v) ? v : null);
   const uuid = (v?: string | null) => (v && /^[0-9a-f-]{36}$/i.test(v) ? v : null);
   const or = [safe(j.quoteId) && `quote_id.eq.${j.quoteId}`, uuid(j.requestId) && `request_id.eq.${j.requestId}`, uuid(j.purchaseId) && `purchase_id.eq.${j.purchaseId}`].filter(Boolean).join(',');
-  return or ? (must(await table().select('*').or(or).order('created_at', { ascending: false }).limit(300)) || []).map(fromRow) : [];
+  return or ? (must(await table().select('*').is('deleted_at', null).or(or).order('created_at', { ascending: false }).limit(300)) || []).map(fromRow) : [];
 };
 /** Önceki konuşmalar: verilen tarihten eskiler (100'er) */
 const fetchOlder = async (before: string) => (must(await table().select('*').lt('created_at', before).order('created_at', { ascending: false }).limit(100)) || []).map(fromRow);
@@ -71,6 +71,8 @@ export interface JobChatValue {
   send: (j: JobRef, m: NewMessage) => Promise<JobMessage>;
   markRead: (thread: string) => void;
   close: (id: string) => Promise<void>;
+  /** Yalnız yöneticide: mesajı ya da bütün konuşmayı siler (kuralı sunucu denetler) */
+  remove?: (x: { id: string } | { thread: string }) => Promise<void>;
   refresh: () => void;
   /** Bildirimden gelinen konuşma: Mesajlar'da öne getirilir (bir kez kullanılır) */
   focus: string | null;
@@ -98,7 +100,7 @@ export const lastTermin = (l: JobMessage[]) => {
   return [...l].reverse().find(m => { const x = m.replyTo && q.get(m.replyTo); return !!x && m.createdBy !== x.createdBy && (!!m.due || (!!x.doneAt && lastReply(l, x) === m)); }) || null;
 };
 
-export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & { setFocus: (t: string | null) => void } {
+export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false): JobChatValue & { setFocus: (t: string | null) => void } {
   const [map, setMap] = useState<Map<string, JobMessage>>(() => new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const loaded = useRef(new Set<string>());
@@ -110,7 +112,7 @@ export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & 
   }), []);
   const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe, setAll: put, upsert: r => put([r]) });
 
-  const list = useMemo(() => [...map.values()].sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
+  const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
     const by = new Map<string, JobMessage[]>();
     for (const m of list) for (const k of [m.quoteId && `q${m.quoteId}`, m.requestId && `r${m.requestId}`, m.purchaseId && `p${m.purchaseId}`]) if (k) { const l = by.get(k); if (l) l.push(m); else by.set(k, [m]); }
@@ -158,7 +160,13 @@ export function useJobChatStore(meId: string, enabled: boolean): JobChatValue & 
     must(await supabase.rpc('job_question_close', { p_id: id }));
     setMap(old => { const q = old.get(id); return q ? new Map(old).set(id, { ...q, doneAt: new Date().toISOString() }) : old; });
   }, []);
+  const removeRow = useCallback(async (x: { id: string } | { thread: string }) => {
+    must(await supabase.rpc('job_messages_remove', 'id' in x ? { p_id: x.id } : { p_thread: x.thread }));
+    const at = new Date().toISOString();
+    setMap(old => { const n = new Map(old); old.forEach(m => { if ('id' in x ? m.id === x.id : m.thread === x.thread) n.set(m.id, { ...m, deletedAt: at }); }); return n; });
+  }, []);
+  const remove = isAdmin ? removeRow : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, markRead, close, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, markRead, close, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, refresh, focus, clearFocus]);
 }

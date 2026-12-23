@@ -3,14 +3,14 @@
  * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Truck, X } from 'lucide-react';
+import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
 import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobRef, type Thread, cariId, isGenel, openRevise, useJobChat } from '../lib/jobChat';
-import { Bubble, Composer, at, pill } from './JobChat';
+import { Bubble, Composer, RemoveAsk, at, pill } from './JobChat';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
@@ -27,6 +27,12 @@ interface Subject { job: JobRef; kind: Kind; title: string; sub: string; req?: Q
 
 const CUR = { TRY: 'TL', USD: 'USD', EUR: 'EUR' } as const;
 const same = (a: JobRef | undefined, b: JobRef) => !!a && ((!!a.quoteId && a.quoteId === b.quoteId) || (!!a.requestId && a.requestId === b.requestId) || (!!a.purchaseId && a.purchaseId === b.purchaseId && !a.quoteId && !b.quoteId));
+/** Genel konuda soru olmasa da sohbet sürer: "Kapat" / "Tamam, bitti" denene ya da 3 gün yazılmayana dek açık kalır */
+const GENEL_OPEN_MS = 3 * 86400000;
+const genelLive = (t: Thread) => isGenel(t.last.quoteId) && Date.now() - Date.parse(t.last.createdAt) < GENEL_OPEN_MS && !t.msgs.some(m => m.doneAt && Date.parse(m.doneAt) >= Date.parse(t.last.createdAt));
+// Kapatılan konular cihazda tutulur (konu → kapatıldığı andaki son mesaj); yeni mesaj gelince konu yeniden açılır
+const CLOSED_KEY = 'chat-closed';
+const readClosed = (): Map<string, string> => { try { return new Map(JSON.parse(localStorage.getItem(CLOSED_KEY) || '[]')); } catch { return new Map(); } };
 const byNew = (a: { createdAt: string }, b: { createdAt: string }) => b.createdAt.localeCompare(a.createdAt);
 
 export const MessagesPanel: React.FC<{
@@ -75,11 +81,12 @@ export const MessagesPanel: React.FC<{
   // Açık konu: cevaplanmamış soru, bitmemiş revize ya da okunmamış mesaj. Sayfadayken biten konu gözün önünden kaçmaz,
   // "Kapat"la ya da sayfaya bir sonraki girişte Önceki konuşmalar'a geçer.
   const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
-  const [closed, setClosed] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [closed, setClosed] = useState<ReadonlyMap<string, string>>(readClosed);
+  useEffect(() => { try { localStorage.setItem(CLOSED_KEY, JSON.stringify([...closed].slice(-100))); } catch { /* yer yoksa yalnız bu oturumda */ } }, [closed]);
   const pending = (t: Thread) => t.ask.length > 0 || t.wait.length > 0 || t.unread > 0 || t.msgs.some(m => m.isQuestion && !m.doneAt);
   const keep = (key: string) => { setKept(s => (s.has(key) ? s : new Set(s).add(key))); setClosed(m => { if (!m.has(key)) return m; const n = new Map(m); n.delete(key); return n; }); };
   const rows = threads.map(t => ({ t, s: subjOfThread(t) }));
-  const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s)));
+  const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s) || genelLive(t)));
   const pendingKeys = threads.filter(pending).map(t => t.key).join('|');
   useEffect(() => { if (pendingKeys) setKept(s => { const add = pendingKeys.split('|').filter(k => !s.has(k)); return add.length ? new Set([...s, ...add]) : s; }); }, [pendingKeys]);
   const open = rows.filter(isOpen).reverse(), old = rows.filter(x => !isOpen(x)), answer = open.filter(x => x.t.ask.length);
@@ -169,7 +176,7 @@ export const MessagesPanel: React.FC<{
           </div>
         )}
         {shown.map(({ t, s }, i) => (
-          <Topic key={t.key} t={t} s={s} first={i === 0 && tab !== 'eski'} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
+          <Topic key={t.key} t={t} s={s} live={tab !== 'eski' && genelLive(t)} first={i === 0 && tab !== 'eski'} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
             onSelect={r => choose(s, r)} onClose={tab === 'eski' || openRevise(t.msgs) || toCheck(s) || t.msgs.some(m => m.isQuestion && !m.doneAt && m.createdBy !== meId) ? undefined : () => closeTopic(t)}
             onApprove={toCheck(s) ? () => onApprove(s.req!).catch(e => setErr((e as Error)?.message || 'Olmadı, tekrar deneyin.')) : undefined}
             onFix={openRevise(t.msgs) && s.quote && s.req?.checkState === 'revize' && canEdit && (s.req.assignedTo === meId || isAdmin) ? () => onFixQuote(s.quote!.id) : undefined} />
@@ -222,12 +229,13 @@ const KindIcon: React.FC<{ kind: Kind; small?: boolean }> = ({ kind, small }) =>
 const TAIL = 4;
 /** Akıştaki tek konu: başlık + mesajlar */
 const Topic: React.FC<{
-  t: Thread; s: Subject; first: boolean; old: boolean; selected: boolean; onOpen?: () => void; onError: (s: string) => void;
+  t: Thread; s: Subject; live: boolean; first: boolean; old: boolean; selected: boolean; onOpen?: () => void; onError: (s: string) => void;
   onSelect: (reply?: string) => void; onClose?: () => void; onApprove?: () => void; onFix?: () => void;
-}> = ({ t, s, first, old, selected, onOpen, onError, onSelect, onClose, onApprove, onFix }) => {
-  const { meId, markRead, load } = useJobChat()!;
+}> = ({ t, s, live, first, old, selected, onOpen, onError, onSelect, onClose, onApprove, onFix }) => {
+  const { meId, markRead, load, remove } = useJobChat()!;
   const [all, setAll] = useState(false);
   const [exp, setExp] = useState(false);
+  const [del, setDel] = useState(false);
   const el = useRef<HTMLElement>(null);
   // Okundu: konu gerçekten ekranda göründüyse
   useEffect(() => {
@@ -246,6 +254,7 @@ const Topic: React.FC<{
     : t.got.length ? <span className={`${pill} bg-sky-100 text-sky-800`}>Cevap geldi</span>
     : t.wait.length ? <span className={`${pill} bg-amber-100 text-amber-800`}>Cevap bekliyor</span>
     : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
+    : live ? <span className={`${pill} bg-sky-100 text-sky-800`}>Açık</span>
     : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
   return (
     <section ref={el} data-key={t.key} className={`rounded-2xl bg-white border shrink-0 ${first ? 'mt-auto' : ''} ${selected ? 'border-[#006DBB] ring-2 ring-[#006DBB]/20' : 'border-slate-200/70'}`}>
@@ -268,7 +277,9 @@ const Topic: React.FC<{
             {onApprove && <Act onClick={onApprove} cls="bg-emerald-600 text-white"><Check className="w-3.5 h-3.5" />Kontrol ettim</Act>}
             {!selected && <Act onClick={() => onSelect()} cls="bg-[#EAF5FC] text-[#025295]"><MessageCircle className="w-3.5 h-3.5" />Yaz</Act>}
             {onClose && <Act onClick={onClose} cls="bg-slate-100 text-slate-700"><Archive className="w-3.5 h-3.5" />Kapat</Act>}
+            {remove && !del && <Act onClick={() => setDel(true)} cls="bg-rose-50 text-rose-700"><Trash2 className="w-3.5 h-3.5" />Konuşmayı sil</Act>}
           </div>
+          {del && remove && <RemoveAsk text="Bu konuşmanın bütün mesajları herkesten silinsin mi?" onYes={() => remove({ thread: t.key })} onNo={() => setDel(false)} onError={onError} />}
         </div>
       )}
     </section>

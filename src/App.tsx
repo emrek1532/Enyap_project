@@ -718,7 +718,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
   const overReqLive = overReq ? requests.find(x => x.id === overReq.id) || overReq : null;
   // ---- İş üzerinden soru-cevap: talep, teklif ve sipariş pencerelerindeki konuşma + Mesajlar sayfası ----
-  const chat = useJobChatStore(profile.id, tabAllowed('messages'));
+  const chat = useJobChatStore(profile.id, tabAllowed('messages'), profile.isAdmin);
   // Bildirimden (/?open-chat=konuşma): Mesajlar sayfası o konuşma öne gelmiş açılır
   const [openChatId, setOpenChatId] = useState<string | null>(() => new URLSearchParams(window.location.search).get('open-chat'));
   useEffect(() => {

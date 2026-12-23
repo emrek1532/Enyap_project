@@ -3,7 +3,7 @@
  * Sağlayıcı (JobChatContext) yoksa yalnız içerik çizilir.
  */
 import React, { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, CheckCheck, Clock, FileSpreadsheet, Loader2, MessageCircle, Paperclip, RotateCcw, Send, X } from 'lucide-react';
+import { Check, CheckCheck, Clock, FileSpreadsheet, Loader2, MessageCircle, Paperclip, RotateCcw, Send, Trash2, X } from 'lucide-react';
 import { JobMessage, JobRef, cariId, isGenel, isAnswered, isRevise, lastReply, lastTermin, openAsk, openGot, openWait, srcLabel, useJobChat } from '../lib/jobChat';
 import { fileUrl } from '../lib/requests';
 import { localDay } from '../lib/dates';
@@ -129,6 +129,20 @@ const FileLink: React.FC<{ f: NonNullable<JobMessage['file']> }> = ({ f }) => {
   );
 };
 
+/** Silmeden önce yerinde sorulur (yalnız yönetici) */
+export const RemoveAsk: React.FC<{ text: string; onYes: () => Promise<void>; onNo: () => void; onError: (s: string) => void }> = ({ text, onYes, onNo, onError }) => {
+  const [busy, setBusy] = useState(false);
+  return (
+    <div className="mt-2 rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-left">
+      <div className="text-[12.5px] font-bold text-rose-800">{text}</div>
+      <div className="mt-1.5 flex gap-1.5">
+        <button type="button" disabled={busy} onClick={e => { e.stopPropagation(); setBusy(true); onYes().catch(() => { setBusy(false); onError('Silinemedi, internet bağlantınızı kontrol edip tekrar deneyin.'); }); }} className="h-9 px-3 rounded-full bg-rose-600 text-white text-[12.5px] font-bold disabled:opacity-50">{busy ? 'Siliniyor…' : 'Evet, sil'}</button>
+        <button type="button" disabled={busy} onClick={e => { e.stopPropagation(); onNo(); }} className="h-9 px-3 rounded-full bg-white border border-slate-200 text-slate-700 text-[12.5px] font-bold">Vazgeç</button>
+      </div>
+    </div>
+  );
+};
+
 /** Tek mesaj balonu (iş pencereleri ve Mesajlar sayfası) */
 export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: boolean; first?: boolean; answering?: boolean; onAnswer?: () => void; onError: (s: string) => void }> = ({ m, list, showSeen, first, answering, onAnswer, onError }) => {
   const chat = useJobChat()!;
@@ -137,6 +151,7 @@ export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: bo
   // Son cevabın altında karar soranda: soru ancak "Tamam, bitti" ile kapanır
   const decide = !me && !!q && !q.doneAt && q.createdBy === chat.meId && lastReply(list, q) === m;
   const [busy, setBusy] = useState(false);
+  const [del, setDel] = useState(false);
   const act = async (f: () => Promise<unknown>) => { if (busy) return; setBusy(true); try { await f(); } catch { onError('Olmadı, internet bağlantınızı kontrol edip tekrar deneyin.'); } finally { setBusy(false); } };
   return (
     <div className={`max-w-[86%] rounded-2xl px-3 py-2 text-[14px] leading-snug break-words shadow-[0_1px_2px_rgba(15,23,42,0.08)] ${first ? 'mt-auto' : ''} ${me ? 'self-end bg-[#D6E9F8] rounded-br-md' : 'self-start bg-white border border-slate-100 rounded-bl-md'}`}>
@@ -160,7 +175,8 @@ export const Bubble: React.FC<{ m: JobMessage; list: JobMessage[]; showSeen?: bo
           <button type="button" disabled={busy} onClick={e => { e.stopPropagation(); act(() => chat.send({ requestId: m.requestId, quoteId: m.quoteId, purchaseId: m.purchaseId, src: m.src }, { body: 'Hâlâ bekliyorum', replyTo: q!.id })); }} className="h-9 px-3 rounded-full bg-amber-100 text-amber-900 text-[12.5px] font-bold inline-flex items-center gap-1 disabled:opacity-50"><Clock className="w-3.5 h-3.5" />Hâlâ bekliyorum</button>
         </div>
       )}
-      <div className="text-[11px] text-slate-500 text-right mt-0.5">{srcLabel(m)} · {at(m.createdAt)}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}</div>
+      {del && chat.remove && <RemoveAsk text="Bu mesaj herkesten silinsin mi?" onYes={() => chat.remove!({ id: m.id })} onNo={() => setDel(false)} onError={onError} />}
+      <div className="text-[11px] text-slate-500 text-right mt-0.5">{srcLabel(m)} · {at(m.createdAt)}{showSeen && <> · {m.readAt ? <span className="text-[#025295] font-semibold whitespace-nowrap"><CheckCheck className="w-3 h-3 inline -mt-0.5" /> {m.toName} gördü</span> : m.toName ? `${m.toName} henüz görmedi` : ''}</>}{chat.remove && !del && <button type="button" onClick={e => { e.stopPropagation(); setDel(true); }} aria-label="Mesajı sil" title="Mesajı sil" className="inline-flex items-center justify-center align-middle w-8 h-8 -my-1.5 -mr-1.5 ml-0.5 rounded-lg text-slate-400 hover:text-rose-600"><Trash2 className="w-3.5 h-3.5" /></button>}</div>
     </div>
   );
 };
