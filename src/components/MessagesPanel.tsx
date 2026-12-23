@@ -11,7 +11,7 @@ import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
 import { type JobMessage, type JobRef, type Thread, cariId, isGenel, isSettled, openRevise, useJobChat } from '../lib/jobChat';
 import { Bubble, Composer, RemoveAsk, pill, replyTarget, useWide } from './JobChat';
-import { TalkBubble } from './TalkBubble';
+import { Ticks, TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
 import { listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
@@ -269,7 +269,7 @@ const statusPill = (t: Thread, check: boolean, short = false) => t.ask.length ? 
   : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
   : short || !isSettled(t.msgs) ? null : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
 
-/** Listedeki tek satır: başlık, iş bilgisi, son mesaj; sağda saat ve okunmamış sayısı */
+/** Listedeki tek satır: başlık, iş bilgisi, son mesaj (kendi mesajımsa önünde tik: gönderildi / ulaştı / okundu); sağda saat ve okunmamış sayısı */
 const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?: JobMessage; msgs: JobMessage[]; meId: string; status?: React.ReactNode; active: boolean; onClick: () => void }> = ({ icon, title, sub, last, msgs, meId, status, active, onClick }) => {
   const unread = msgs.filter(m => m.toUser === meId && !m.readAt).length;
   return (
@@ -282,7 +282,7 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?:
         </span>
         {sub && <span className="block truncate text-[12px] text-slate-500">{sub}</span>}
         <span className="flex items-center gap-2 mt-0.5">
-          <span className={`flex-1 min-w-0 truncate text-[13.5px] ${unread ? 'font-bold text-slate-900' : 'text-slate-600'}`}>{last ? <>{last.createdBy === meId ? 'Siz' : last.authorName}: {last.body}</> : 'Mesaj yazmak için dokunun'}</span>
+          <span className={`flex-1 min-w-0 truncate text-[13.5px] ${unread ? 'font-bold text-slate-900' : 'text-slate-600'}`}>{last ? <>{last.createdBy === meId && (last.local === 'hata' ? <span className="font-bold text-rose-700">Gönderilemedi · </span> : <Ticks m={last} cls="w-4 h-4 mr-1" />)}{last.createdBy === meId ? 'Siz' : last.authorName}: {last.body}</> : 'Mesaj yazmak için dokunun'}</span>
           {status}
           {unread > 0 && <span aria-label={`${unread} okunmamış`} className="shrink-0 min-w-5 h-5 px-1.5 rounded-full bg-[#006DBB] text-white text-[11px] font-bold inline-flex items-center justify-center">{unread}</span>}
         </span>
