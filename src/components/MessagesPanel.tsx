@@ -1,6 +1,6 @@
 /**
  * Mesajlar: bütün işlerin soru-cevabı tek sayfada. Her konu (talep, teklif, sipariş, müşteri, genel) kendi başlığıyla aynı akışta durur;
- * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Cevaplanan / biten konu "Önceki konuşmalar"a geçer.
+ * aşağıdan konu seçilip sorulur, sohbetten revize istenir. Soran "Tamam, bitti" deyince konu "Önceki konuşmalar"a geçer.
  */
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Archive, Building2, Check, ChevronDown, ExternalLink, FileText, Inbox, MessageCircle, PencilLine, Plus, Search, Truck, X } from 'lucide-react';
@@ -125,7 +125,7 @@ export const MessagesPanel: React.FC<{
   }, []);
 
   const closeTopic = async (t: Thread) => {
-    try { for (const m of [...t.ask, ...t.wait]) await chat.close(m.id); setClosed(m => new Map(m).set(t.key, t.last.id)); if (sel?.t.key === t.key) choose(null); }
+    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); setClosed(m => new Map(m).set(t.key, t.last.id)); if (sel?.t.key === t.key) choose(null); }
     catch { setErr('Kapatılamadı, tekrar deneyin.'); }
   };
   const openRecord = (s: Subject) => {
@@ -170,7 +170,7 @@ export const MessagesPanel: React.FC<{
         )}
         {shown.map(({ t, s }, i) => (
           <Topic key={t.key} t={t} s={s} first={i === 0 && tab !== 'eski'} old={tab === 'eski'} selected={sel?.t.key === t.key} onOpen={openRecord(s)} onError={setErr}
-            onSelect={r => choose(s, r)} onClose={tab === 'eski' || openRevise(t.msgs) || toCheck(s) ? undefined : () => closeTopic(t)}
+            onSelect={r => choose(s, r)} onClose={tab === 'eski' || openRevise(t.msgs) || toCheck(s) || t.msgs.some(m => m.isQuestion && !m.doneAt && m.createdBy !== meId) ? undefined : () => closeTopic(t)}
             onApprove={toCheck(s) ? () => onApprove(s.req!).catch(e => setErr((e as Error)?.message || 'Olmadı, tekrar deneyin.')) : undefined}
             onFix={openRevise(t.msgs) && s.quote && s.req?.checkState === 'revize' && canEdit && (s.req.assignedTo === meId || isAdmin) ? () => onFixQuote(s.quote!.id) : undefined} />
         ))}
@@ -243,7 +243,9 @@ const Topic: React.FC<{
   const status = t.ask.length ? <span className={`${pill} bg-rose-600 text-white`}>Cevap ver</span>
     : rev ? <span className={`${pill} bg-rose-100 text-rose-800`}>Revize bekliyor</span>
     : onApprove ? <span className={`${pill} bg-indigo-100 text-indigo-800`}>Kontrol bekliyor</span>
+    : t.got.length ? <span className={`${pill} bg-sky-100 text-sky-800`}>Cevap geldi</span>
     : t.wait.length ? <span className={`${pill} bg-amber-100 text-amber-800`}>Cevap bekliyor</span>
+    : t.msgs.some(m => m.isQuestion && !m.doneAt) ? <span className={`${pill} bg-slate-100 text-slate-700`}>Cevap yazıldı</span>
     : <span className={`${pill} bg-emerald-100 text-emerald-800`}><Check className="w-3 h-3" />Bitti</span>;
   return (
     <section ref={el} data-key={t.key} className={`rounded-2xl bg-white border shrink-0 ${first ? 'mt-auto' : ''} ${selected ? 'border-[#006DBB] ring-2 ring-[#006DBB]/20' : 'border-slate-200/70'}`}>

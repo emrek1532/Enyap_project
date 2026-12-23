@@ -208,7 +208,7 @@ const App = () => {
     tool && h(QuickToolsModal, { mode: tool, tools, onMode: setTool, onClose: () => setTool(null), quotes, customers, allow, onVoice: noop, onOpenQuote: noop }),
   );
 };
-const { JobChatContext, openAsk, openWait } = await import('../src/lib/jobChat');
+const { JobChatContext, openAsk, openGot, openWait } = await import('../src/lib/jobChat');
 const { MessagesPanel } = await import('../src/components/MessagesPanel');
 let addMsg: (m: any) => void = noop;
 const MessagesDemo = () => {
@@ -221,6 +221,7 @@ const jm = (id: string, by: string, hh: number, body: string, x: any = {}) => ({
 const seed: any[] = [
   jm('m1', ME, 3, 'Termin ne?', { isQuestion: true, qkind: 'termin', doneAt: ago(2), src: 'teklif' }), jm('m2', SILA, 2, '1 hafta', { replyTo: 'm1', due: dIso(7) }),
   jm('m3', SILA, 1.9, 'Pompa stokta, vanalar fabrikadan gelecek.'), jm('m4', ME, 0.5, 'Muadili var mı?', { isQuestion: true, qkind: 'muadil', item: 'Sirkülasyon pompası · 4 Adet', src: 'teklif', readAt: null }),
+  jm('m8', ME, 0.4, 'Teklif ne zaman hazır olur?', { thread: 'r10', quoteId: null, requestId: 'r10', title: 'Gemfa Kazan', isQuestion: true, qkind: 'ne_zaman' }), jm('m9', SILA, 0.3, 'şimdi gördüm bakıyorum', { thread: 'r10', quoteId: null, requestId: 'r10', title: 'Gemfa Kazan', replyTo: 'm8' }),
   jm('m6', ME, 30, 'Adres değişti mi?', { thread: 'cari:x1', quoteId: 'cari:x1', requestId: null, title: 'Isparta Tesisat', isQuestion: true, doneAt: ago(29) }), jm('m7', SILA, 29, 'Evet, yeni adresi karta yazdım.', { thread: 'cari:x1', quoteId: 'cari:x1', requestId: null, title: 'Isparta Tesisat', replyTo: 'm6' }),
   jm('m5', SILA, 0.7, 'Kolektör dolaplı mı olacak?', { thread: 'r3', quoteId: null, requestId: 'r3', isQuestion: true, readAt: null, title: 'Burdur Termo' }),
 ];
@@ -229,11 +230,11 @@ const ChatDemo = () => {
   addMsg = m => setL(x => [...x, m]);
   const keys = [...new Set(l.map(m => m.thread))].sort((a, b) => Math.max(...l.filter(m => m.thread === b).map(m => +new Date(m.createdAt))) - Math.max(...l.filter(m => m.thread === a).map(m => +new Date(m.createdAt))));
   const value: any = { meId: ME, of: (j: any) => l.filter(m => (j.quoteId && m.quoteId === j.quoteId) || (j.requestId && m.requestId === j.requestId)),
-    threads: keys.map(k => { const msgs = l.filter(m => m.thread === k); return { key: k, title: msgs[0].title, msgs, last: msgs[msgs.length - 1], ask: openAsk(msgs, ME), wait: openWait(msgs, ME), unread: msgs.filter(m => m.toUser === ME && !m.readAt).length }; }),
+    threads: keys.map(k => { const msgs = l.filter(m => m.thread === k); return { key: k, title: msgs[0].title, msgs, last: msgs[msgs.length - 1], ask: openAsk(msgs, ME), wait: openWait(msgs, ME), got: openGot(msgs, ME), unread: msgs.filter(m => m.toUser === ME && !m.readAt).length }; }),
     waiting: 1, load: async () => {}, loadOlder: async () => false, refresh: noop, close: async (id: string) => setL(x => x.map(m => (m.id === id ? { ...m, doneAt: ago(0) } : m))), focus, clearFocus: () => setFocus(null),
     markRead: (t: string) => setL(x => x.map(m => (m.thread === t && m.toUser === ME ? { ...m, readAt: ago(0) } : m))),
     send: async (j: any, m: any) => { const qid = j.quoteId === 'genel:yeni' ? 'genel:' + Date.now() : j.quoteId; const n = jm('n' + Date.now(), ME, 0, m.body, { ...m, src: j.src, quoteId: qid, requestId: j.requestId, thread: qid || j.requestId, readAt: null });
-      setL(x => [...x.map(y => (y.id === m.replyTo ? { ...y, doneAt: ago(0) } : y)), n]); return n; } };
+      setL(x => [...x, n]); return n; } };
   return h(JobChatContext.Provider, { value }, h(App));
 };
 createRoot(document.getElementById('root')!).render(h(AccessContext.Provider, { value: admin }, h(ChatDemo)));
