@@ -1,6 +1,6 @@
 # Enyap Isı — Teklif & Satış Takibi
 
-Kullanıcıyla Türkçe, kısa yazış. Değişiklikleri yayına almak için: dalı `origin/main`'den aç, commit, PR oluştur, squash ile birleştir (Cloudflare Worker `enyap-project` main'den otomatik yayınlanır).
+Kullanıcıyla Türkçe, kısa yazış. Değişiklikleri yayına almak için: dalı `origin/main`'den aç, commit, PR oluştur, squash ile birleştir (Cloudflare Worker `enyap-project` main'den otomatik yayınlanır). Cloudflare'de PR dallarının deneme derlemesi (Previews Base) bilerek kapalı, yalnız main derlenir: PR'da Cloudflare denetimi görünmemesi normal; birleştirmeden önce `npm run lint` ve `npm run build` çalıştır.
 
 Kullanıcı yazılım ve yapay zekâyı öğrenmek istiyor: her işte, yapılan işlemi ve geçen kavramları (RAG, ajan, API, migration vb.) uygulamadan örnekle 2-4 cümleyle sade Türkçe açıkla.
 
