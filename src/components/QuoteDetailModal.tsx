@@ -14,11 +14,11 @@ import { QuoteFiles } from './QuoteFiles';
 import { SavedDiscountAlert } from './QuoteCheckCard';
 import { ReviseForm } from './ReviseForm';
 import { useAccess } from '../lib/access';
+import { Cur, Totals, lineAmounts, sumLines } from '../lib/quoteTotals';
 import { AskItem, ChatSplit, chatBox } from './JobChat';
 import { useJobChat } from '../lib/jobChat';
 import { markQuoteSeen } from '../lib/quoteNews';
 import type { QuoteRequest } from '../lib/requests';
-import { formatQuoteAmount, itemCurrency, CURRENCY_LABEL } from '../lib/money';
 import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
 import { usePriceChanges, PriceChange } from '../lib/priceWatch';
 
@@ -256,56 +256,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
             </div>
           )}
 
-          {/* Items Table */}
-          {(q.items?.length || 0) > 0 && (
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <label className="text-xs font-bold text-slate-700 uppercase tracking-wider">
-                Talep Edilen Malzemeler ({q.items?.length || 0} Kalem)
-              </label>
-              <span className="text-xs font-bold text-slate-900">
-                Toplam: {formatQuoteAmount(q)}
-              </span>
-            </div>
-            {/* Telefonda tablo yerine satırlar: dar sütunlarda tutarın "TL"si alt satıra iniyordu */}
-            <div className="sm:hidden border border-slate-200 rounded-lg bg-slate-50 divide-y divide-slate-200">
-              {q.items?.map((it, idx) => {
-                const cur = CURRENCY_LABEL[itemCurrency(it, q)];
-                return (
-                  <div key={idx} className="px-3 py-2 text-xs">
-                    <div className="flex items-start gap-2"><div className="flex-1 min-w-0 font-medium text-slate-900 break-words">{it.productName}</div><AskItem item={`${it.productName} · ${it.quantity} ${it.unit}`} /></div>
-                    <div className="mt-0.5 flex items-baseline justify-between gap-2">
-                      <span className="text-slate-600 tabular-nums">{it.quantity} {it.unit}{it.unitPrice > 0 && <> × <span className="whitespace-nowrap">{trMoney(it.unitPrice)} {cur}</span></>}</span>
-                      <b className="text-slate-900 tabular-nums whitespace-nowrap">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${cur}` : '-'}</b>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-            <div className="hidden sm:block border border-slate-200 rounded-lg overflow-hidden bg-slate-50">
-              <table className="w-full text-left text-xs">
-                <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
-                  <tr>
-                    <th className="p-2">Malzeme / Ürün</th>
-                    <th className="p-2">Miktar</th>
-                    <th className="p-2 text-right">Birim Fiyat</th>
-                    <th className="p-2 text-right">Toplam</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {q.items?.map((it, idx) => (
-                    <tr key={idx} className="hover:bg-white">
-                      <td className="p-2 font-medium text-slate-900"><div className="flex items-center gap-2"><span className="flex-1 min-w-0">{it.productName}</span><AskItem item={`${it.productName} · ${it.quantity} ${it.unit}`} /></div></td>
-                      <td className="p-2 text-slate-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
-                      <td className="p-2 text-right text-slate-600 whitespace-nowrap">{it.unitPrice > 0 ? `${trMoney(it.unitPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
-                      <td className="p-2 text-right font-bold text-slate-900 whitespace-nowrap">{it.totalPrice > 0 ? `${trMoney(it.totalPrice)} ${CURRENCY_LABEL[itemCurrency(it, q)]}` : '-'}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-          )}
+          <QuoteItems q={q} />
 
           <RevisionsBox quote={q} rates={rates} older={older} onPrint={onPrintQuote} />
 
@@ -412,6 +363,72 @@ const ReviewBox: React.FC<{
           </>
         )}
       {err && <div className="text-xs font-semibold text-rose-700">{err}</div>}
+    </div>
+  );
+};
+
+const pct = (v: number) => `%${v.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
+
+/** Kalemler ve toplamlar (KDV hariç; hesap resmi teklifle aynı). Birden çok dövizde toplamlar yan yana */
+const QuoteItems: React.FC<{ q: Quote }> = ({ q }) => {
+  const items = q.items || [];
+  if (!items.length) return null;
+  const rows = items.map(it => ({ it, a: lineAmounts(it, q) }));
+  const sums = sumLines(rows.map(r => r.a));
+  const curs = (['TL', 'USD', 'EUR'] as Cur[]).filter(c => sums[c].gross > 0);
+  const hasDisc = curs.some(c => sums[c].discount > 0);
+  const lines: [string, keyof Totals][] = [['Ara toplam', 'gross'], ...(hasDisc ? [['İskonto', 'discount'], ['Net toplam', 'net']] as [string, keyof Totals][] : []), ['KDV (%20)', 'vat'], ['Genel toplam', 'grand']];
+  const ask = (it: Quote['items'][number]) => <AskItem item={`${it.productName} · ${it.quantity} ${it.unit}`} />;
+  return (
+    <div>
+      <div className="flex items-baseline justify-between gap-2 mb-2">
+        <span className="text-xs font-bold text-slate-700 uppercase tracking-wider">Malzemeler ({items.length} kalem)</span>
+        <span className="text-[11px] text-slate-500 whitespace-nowrap">Fiyatlar KDV hariç</span>
+      </div>
+      <div className="border border-slate-200 rounded-lg overflow-hidden bg-slate-50 text-xs tabular-nums">
+        {/* Telefonda tablo yerine satırlar: dar sütunlarda tutarın "TL"si alt satıra iniyordu */}
+        <div className="sm:hidden divide-y divide-slate-200">
+          {rows.map(({ it, a }, i) => (
+            <div key={i} className="px-3 py-2">
+              <div className="flex items-start gap-2"><div className="flex-1 min-w-0 font-medium text-slate-900 break-words">{it.productName}</div>{ask(it)}</div>
+              <div className="mt-0.5 flex items-baseline justify-between gap-2">
+                <span className="text-slate-600">{it.quantity} {it.unit}{a.price > 0 && <> × <span className="whitespace-nowrap">{trMoney(a.price)}</span></>}{a.disc > 0 && <span className="whitespace-nowrap"> · <b className="text-slate-800">{pct(a.disc)}</b> isk.</span>}</span>
+                <b className="text-slate-900 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</b>
+              </div>
+            </div>
+          ))}
+        </div>
+        <table className="hidden sm:table w-full text-left">
+          <thead className="bg-slate-100 text-slate-600 font-semibold border-b border-slate-200">
+            <tr><th className="p-2">Malzeme / Ürün</th><th className="p-2">Miktar</th><th className="p-2 text-right">Birim fiyat</th><th className="p-2 text-right">İsk.</th><th className="p-2 text-right">Net tutar</th></tr>
+          </thead>
+          <tbody className="divide-y divide-slate-200">
+            {rows.map(({ it, a }, i) => (
+              <tr key={i} className="hover:bg-white">
+                <td className="p-2 font-medium text-slate-900"><div className="flex items-center gap-2"><span className="flex-1 min-w-0">{it.productName}</span>{ask(it)}</div></td>
+                <td className="p-2 text-slate-600 whitespace-nowrap">{it.quantity} {it.unit}</td>
+                <td className="p-2 text-right text-slate-600 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.price)} ${a.cur}` : '-'}</td>
+                <td className="p-2 text-right text-slate-600 whitespace-nowrap">{a.disc > 0 ? pct(a.disc) : '-'}</td>
+                <td className="p-2 text-right font-bold text-slate-900 whitespace-nowrap">{a.price > 0 ? `${trMoney(a.net)} ${a.cur}` : '-'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {curs.length > 0 && (
+          <div className="border-t border-slate-300 bg-white px-3 py-2 sm:px-2">
+            <table className={`w-full ${curs.length === 1 ? 'sm:w-72 sm:ml-auto' : 'sm:w-96 sm:ml-auto'}`}>
+              <tbody>
+                {lines.map(([label, k]) => (
+                  <tr key={k} className={k === 'grand' ? 'border-t border-slate-200 font-bold text-slate-900' : k === 'net' ? 'font-semibold text-slate-900' : 'text-slate-600'}>
+                    <td className="py-1 text-left">{label}</td>
+                    {curs.map(c => <td key={c} className="py-1 pl-3 text-right whitespace-nowrap">{k === 'discount' && sums[c][k] > 0 ? '-' : ''}{trMoney(sums[c][k])} {c}</td>)}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </div>
     </div>
   );
 };

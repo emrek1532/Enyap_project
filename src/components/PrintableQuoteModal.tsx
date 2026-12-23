@@ -6,6 +6,7 @@ import { foldName } from '../lib/customerInsights';
 import { revBase, revOf } from '../lib/quoteRules';
 import { OWN_CREATOR, embedQuoteData } from '../lib/pdfParse';
 import { dayOf } from '../lib/dates';
+import { Cur, Totals, VAT_RATE, lineAmounts, sumLines } from '../lib/quoteTotals';
 
 interface PrintableQuoteModalProps {
   quote: Quote | null;
@@ -15,8 +16,6 @@ interface PrintableQuoteModalProps {
   /** PDF paylaşıldı / indirildi (müşteriye gönderildi) */
   onSent?: () => void;
 }
-
-type Cur = 'USD' | 'EUR' | 'TL';
 
 interface Line {
   no: number;
@@ -32,8 +31,6 @@ interface Line {
   cur: Cur;
   rows: number; // ürün adı kaç satıra yayılıyor
 }
-
-interface Totals { gross: number; discount: number; net: number; vat: number; grand: number }
 
 /*
  * Ölçüler (mm) Enyap'ın resmi "FİYAT TEKLİFİ" PDF'inden alınmıştır:
@@ -69,10 +66,6 @@ function nameRows(name: string): number {
   }
   return rows;
 }
-const VAT_RATE = 0.2;
-
-/** Kuruşa yuvarlama (0,795 → 0,80; kayan nokta hatası olmadan) */
-const round2 = (v: number) => Math.round(parseFloat((v * 100).toPrecision(12))) / 100;
 
 const num = (v: number) =>
   v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -87,29 +80,6 @@ const splitPhone = (v: string): [string, string] => {
   if (d.length === 3) return [d, '']; // yalnız alan kodu (Mikro'daki gibi)
   if (d.length !== 10) return ['', (v || '').trim()];
   return [d.slice(0, 3), `${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`];
-};
-
-const curOf = (c?: Quote['currency']): Cur => (c === 'USD' ? 'USD' : c === 'EUR' ? 'EUR' : 'TL');
-
-const emptyTotals = (): Totals => ({ gross: 0, discount: 0, net: 0, vat: 0, grand: 0 });
-
-/** Kalemlerden döviz cinsine göre ara toplam / iskonto / KDV / genel toplam */
-const sumLines = (lines: Line[]): Record<Cur, Totals> => {
-  const t: Record<Cur, Totals> = { USD: emptyTotals(), EUR: emptyTotals(), TL: emptyTotals() };
-  // Resmi teklifteki gibi: iskonto ve net tutar her kalemde ayrı kuruşa yuvarlanıp toplanır
-  lines.forEach(l => {
-    t[l.cur].gross += l.gross;
-    t[l.cur].discount += l.discAmount;
-    t[l.cur].net += l.net;
-  });
-  (Object.keys(t) as Cur[]).forEach(c => {
-    t[c].gross = round2(t[c].gross);
-    t[c].discount = round2(t[c].discount);
-    t[c].net = round2(t[c].net);
-    t[c].vat = round2(t[c].net * VAT_RATE);
-    t[c].grand = round2(t[c].net + t[c].vat);
-  });
-  return t;
 };
 
 /** Excel'den aktarılan tekliflerin kalemi yok; tutarlar KDV dahil döviz kırılımından gelir */
@@ -211,25 +181,12 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   const lines = useMemo<Line[]>(() => {
     if (!quote) return [];
     return (quote.items || []).map((it, i) => {
-      const price = Number(it.unitPrice) || 0;
-      const disc = Number(it.discount) || 0;
-      const qty = Number(it.quantity) || 0;
-      const netUnit = price * (1 - disc / 100);
-      const gross = round2(qty * price);
-      const discAmount = round2(qty * price * disc / 100);
       const name = (it.productName + (it.notes ? ` ${it.notes}` : '')).trim();
       return {
         no: i + 1,
         name,
-        qty,
         unit: (it.unit || 'Adet').toLocaleUpperCase('tr-TR'),
-        price,
-        disc,
-        netUnit,
-        gross,
-        discAmount,
-        net: round2(qty * price - qty * price * disc / 100),
-        cur: curOf(it.currency || quote.currency),
+        ...lineAmounts(it, quote),
         rows: nameRows(name),
       };
     });
