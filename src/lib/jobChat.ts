@@ -37,7 +37,7 @@ const table = () => supabase.from('job_messages');
 
 const fetchAll = async () => {
   const since = new Date(Date.now() - 14 * 86400000).toISOString();
-  return (must(await table().select('*').is('deleted_at', null).or(`created_at.gte.${since},and(is_question.eq.true,done_at.is.null)`).order('created_at', { ascending: false }).limit(200)) || []).map(fromRow);
+  return (must(await table().select('*').is('deleted_at', null).or(`created_at.gte.${since},and(is_question.eq.true,done_at.is.null),and(quote_id.like."genel:*",done_at.is.null)`).order('created_at', { ascending: false }).limit(200)) || []).map(fromRow);
 };
 const fetchSince = async (iso: string) => (must(await table().select('*').gt('updated_at', iso).order('updated_at').limit(200)) || []).map(fromRow);
 const fetchOne = async (id: string) => { const d = must(await table().select('*').eq('id', id).maybeSingle()); return d ? fromRow(d) : null; };
@@ -73,6 +73,8 @@ export interface JobChatValue {
   close: (id: string) => Promise<void>;
   /** Yalnız yöneticide: mesajı ya da bütün konuşmayı siler (kuralı sunucu denetler) */
   remove?: (x: { id: string } | { thread: string }) => Promise<void>;
+  /** Yalnız yöneticide: açık sohbeti (verilen mesaja kadar) kapatır */
+  closeTalk?: (until: string) => Promise<void>;
   refresh: () => void;
   /** Bildirimden gelinen konuşma: Mesajlar'da öne getirilir (bir kez kullanılır) */
   focus: string | null;
@@ -165,8 +167,13 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     const at = new Date().toISOString();
     setMap(old => { const n = new Map(old); old.forEach(m => { if ('id' in x ? m.id === x.id : m.thread === x.thread) n.set(m.id, { ...m, deletedAt: at }); }); return n; });
   }, []);
+  const closeRow = useCallback(async (until: string) => {
+    const at = must(await supabase.rpc('job_talk_close', { p_until: until })) as string;
+    setMap(old => { const n = new Map(old); old.forEach(m => { if (isGenel(m.quoteId) && !m.doneAt && !m.deletedAt && m.createdAt <= until) n.set(m.id, { ...m, doneAt: at }); }); return n; });
+  }, []);
+  const closeTalk = isAdmin ? closeRow : undefined;
   const remove = isAdmin ? removeRow : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, closeTalk, refresh, focus, clearFocus]);
 }
