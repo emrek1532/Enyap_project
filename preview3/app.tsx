@@ -134,6 +134,8 @@ const demoNotifs: any[] = [
   { id: '4', kind: 'task', title: 'Ali sana görev yazdı: numune gönder', body: 'Kozanlar Jeotermal için vana numunesi', from: 'Ali Yılmaz', at: agoH(5.5), read: true },
   { id: '5', kind: 'money', title: 'Çek alarmı: 1 çek 3 iş günü içinde', body: 'Enorpa Enerji 300.000,00 TL', from: 'Muhasebe', at: agoH(26), read: true },
   { id: '6', kind: 'quote', title: 'Siparişe alındı: 69690 Özer Tesisat', from: 'Sıla Nur Alçı', at: agoH(28), read: true },
+  // Gerçek başlıklar: işaret kutucuğa geçer
+  ...['🔎 Teklif kontrol bekliyor · Sıla', '✏️ Revize istendi · Emre', '✅ Teklif onaylandı · Emre', '📥 Teklif yüklendi · Sıla', '🛠 Talep hazırlanıyor', '🚫 Talep iptal edildi · Emre', '🛒 Yeni sipariş · Sıla', '🚚 Sipariş yola çıktı', '📝 Not hatırlatma', '💬 Emre yazdı · As Mühendislik', '❓ Emre sordu · Afyon Mekanik', '⏰ Bekleyen işlerin var', '📊 Bugün ekip', '👀 3 saattir bakmadın', 'Kontrol bekleyen teklif', 'Teklif hatırlatma · 70024', '2 talep teklif bekliyor'].map((title, i) => ({ id: 'e' + i, kind: 'other', title, body: 'Afyon Mekanik · 70368', at: agoH(30 + i), read: i > 3 })),
 ];
 // Taslak kartlar (&cards=1): örnek görevler, sipariş bekleyen onaylı teklifler, yakın vadeli çekler
 const demoNotes: any[] = [

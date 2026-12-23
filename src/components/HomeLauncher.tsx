@@ -1,8 +1,9 @@
 // TASLAK (yayında değil): ana sayfaya "Uygulamalar" bölümü, widget seçimi (Düzenle) ve bildirim kutusu.
 // SimpleHome `launcher` verilirse kullanılır; şimdilik yalnız deneme sayfası (/preview3/app.html?launch=1) verir.
 import React, { useState } from 'react';
+import { notifLook } from '../lib/notifLook';
 import { dragProps, setEditing, useHomeLayout } from '../lib/homeDock';
-import { Minus, ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, FileText, Inbox, Truck, Wallet, ListChecks, Settings2 } from 'lucide-react';
+import { Minus, ArrowRight, Bell, ChevronRight, LayoutGrid, List, X, Settings2 } from 'lucide-react';
 
 export type LaunchApp = { id: string; title: string; icon: React.ElementType; tone: string; badge?: number };
 export type HomeNotif = { id: string; title: string; body?: string; from?: string; at: string; read: boolean; kind: 'quote' | 'request' | 'task' | 'po' | 'money' | 'other'; url?: string | null };
@@ -138,14 +139,6 @@ export const EditHomeModal: React.FC<{ widgets: WidgetDef[]; hiddenW: string[]; 
   );
 };
 
-const N_ICON: Record<HomeNotif['kind'], [React.ElementType, string]> = {
-  quote: [FileText, 'bg-[#F1F6FC] text-[#006DBB]'],
-  request: [Inbox, 'bg-[#EAF5FC] text-[#009FE3]'],
-  task: [ListChecks, 'bg-[#E6F7F4] text-[#008F79]'],
-  po: [Truck, 'bg-[#F1F6FC] text-[#173F73]'],
-  money: [Wallet, 'bg-[#E6F7F4] text-[#00B49A]'],
-  other: [Bell, 'bg-[#F1F6FC] text-[#5E7491]'],
-};
 export const notifAgo = (iso: string) => {
   const m = Math.max(1, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
   if (m < 60) return `${m} dk`;
@@ -154,13 +147,13 @@ export const notifAgo = (iso: string) => {
   return d.toDateString() === new Date().toDateString() ? d.toTimeString().slice(0, 5) : 'Dün';
 };
 const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void }> = ({ n, onClick }) => {
-  const [I, tone] = N_ICON[n.kind];
+  const { icon, tone, text } = notifLook(n.title, n.kind);
   return (
     <li>
       <button onClick={onClick} className="w-full flex items-start gap-3 px-2 py-2.5 text-left rounded-xl hover:bg-[#F1F6FC]">
-        <span className={`relative w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${tone}`}><I className="w-5 h-5" />{!n.read && <span className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-[#009FE3] ring-2 ring-white" />}</span>
+        <span className={`relative w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ring-1 ring-inset ${tone}`}><span aria-hidden className="text-[20px] leading-none">{icon}</span>{!n.read && <span className="absolute -top-0.5 -left-0.5 w-3 h-3 rounded-full bg-[#009FE3] ring-2 ring-white" />}</span>
         <span className="flex-1 min-w-0">
-          <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{n.title}</span>
+          <span className={`block text-[14px] leading-snug text-[#17365D] break-words ${n.read ? 'font-semibold' : 'font-black'}`}>{text}</span>
           {n.body && <span className="block text-[12px] text-[#5E7491] truncate">{n.body}</span>}
           {n.from && <span className="block text-[11px] text-slate-500">{n.from}</span>}
         </span>
