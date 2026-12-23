@@ -458,18 +458,30 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         const label = (no: string, rev: number) => (rev ? `${no}-R${rev}` : no);
         const pdfNo = label(pdf.own.no, pdf.own.rev);
         const rev = found ? revOf(found.quoteNumber) + (found.rev || 0) : 0;
-        if (!found?.items?.length || rev !== pdf.own.rev) {
-          setPdfMsg({ ok: false, text: `Bu PDF sistemin eski çıktısı (${pdfNo}); sayfası resim olduğu için kalemleri okunamıyor. ${!found ? 'Teklif sizin listenizde bulunamadı.'
-            : rev !== pdf.own.rev ? `Sistemdeki teklif şu an ${label(revBase(found.quoteNumber), rev)}, kalemler farklı olabileceği için form değiştirilmedi.` : 'Sistemdeki teklifte de kalem yok.'}` });
-          return;
+        if (found?.items?.length && rev === pdf.own.rev) {
+          pdf.items = found.items.map(it => ({ ...it, currency: it.currency || found.currency }));
+          pdf.customerName = found.customerName;
+          pdf.city = found.city || null;
+          pdf.date = dayOf(found.createdAt);
+          pdf.paymentTerm = found.paymentTerm || null;
+          pdf.preparedBy = found.preparedBy || null;
+          pdf.warnings.push('eski sistem çıktısı, kalemler kayıttaki tekliften alındı');
+        } else {
+          // Kayıt değişmiş ya da yok: sayfa resmindeki yazı cihazda okunur (OCR), rakamlar PDF'in toplamlarıyla sınanır
+          setPdfMsg({ ok: true, text: `${pdfNo} resim PDF, yazısı okunuyor… (birkaç saniye sürebilir)` });
+          const ocr = await import('../lib/pdfOcr').then(async m => {
+            const r = await m.ocrOwnPdf(file, (p, n) => n > 1 && setPdfMsg({ ok: true, text: `${pdfNo} resim PDF, yazısı okunuyor… sayfa ${p}/${n}` }));
+            const unknown = m.fixOcrNames(r.items, quotes);
+            r.warnings.push(`${pdfNo} resminden okundu`);
+            if (unknown) r.warnings.push(`${unknown} ürün adı tekliflerinizde yok, yazımını kontrol edin`);
+            return r;
+          }).catch(() => null);
+          if (!ocr?.items.length) {
+            setPdfMsg({ ok: false, text: `Bu PDF sistemin eski çıktısı (${pdfNo}); resmindeki kalemler okunamadı, form değiştirilmedi. İnternet bağlıyken tekrar deneyin.` });
+            return;
+          }
+          Object.assign(pdf, ocr, { own: pdf.own, quoteNumber: pdf.quoteNumber, customerName: found?.customerName || ocr.customerName, city: found?.city || null });
         }
-        pdf.items = found.items.map(it => ({ ...it, currency: it.currency || found.currency }));
-        pdf.customerName = found.customerName;
-        pdf.city = found.city || null;
-        pdf.date = dayOf(found.createdAt);
-        pdf.paymentTerm = found.paymentTerm || null;
-        pdf.preparedBy = found.preparedBy || null;
-        pdf.warnings.push('eski sistem çıktısı, kalemler kayıttaki tekliften alındı');
       }
       if (pdf.quoteNumber && !isEdit) {
         setQuoteNoInput(pdf.quoteNumber);
