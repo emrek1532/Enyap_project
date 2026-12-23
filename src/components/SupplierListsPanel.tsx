@@ -177,13 +177,10 @@ const SupplierLogo: React.FC<{ list: SupplierList; size?: 'md' | 'lg' }> = ({ li
   const [broken, setBroken] = useState(false);
   useEffect(() => setBroken(false), [list.logo]);
   const box = size === 'lg' ? 'w-12 h-12 rounded-2xl text-lg' : 'w-9 h-9 rounded-xl text-sm';
-  // public/logos dosyaları kutuyla aynı oranda (8:3, 384x144), beyaz zeminde ve kendi payıyla ortalı: kutuya boşluksuz konur.
-  // Elle yüklenen logonun oranı belli değil, boşlukla sığdırılır.
-  const ready = !!list.logo?.startsWith('/logos/');
   if (list.logo && !broken) {
     return (
-      <span className={`${size === 'lg' ? 'h-12 w-32 rounded-2xl' : 'h-9 w-24 rounded-xl'} ${ready ? '' : size === 'lg' ? 'px-2.5 py-1.5' : 'px-2 py-1'} max-w-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0`}>
-        <img src={ready ? `${list.logo}?v=2` : list.logo} alt={list.name} loading="lazy" onError={() => setBroken(true)} className={ready ? 'w-full h-full object-cover' : 'max-w-full max-h-full object-contain'} />
+      <span className={`${size === 'lg' ? 'h-12 w-32 rounded-2xl px-2.5 py-1.5' : 'h-9 w-24 rounded-xl px-2 py-1'} max-w-full bg-white border border-slate-200 flex items-center justify-center overflow-hidden shrink-0`}>
+        <img src={list.logo} alt={list.name} loading="lazy" onError={() => setBroken(true)} className="max-w-full max-h-full object-contain" />
       </span>
     );
   }
