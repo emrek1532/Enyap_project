@@ -4,7 +4,7 @@
  * Veri kullanımı: açılışta tek sorgu (cevap bekleyen sorular + son 14 gün, en fazla 200), sonra canlı güncelleme;
  * eski mesajlar yalnız o konuşma açılınca, oturumda bir kez.
  */
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from './supabase';
 import { useLiveList } from './liveList';
 import { uploadFile, type ReqFile } from './requests';
@@ -18,6 +18,9 @@ export interface JobMessage {
   isQuestion: boolean; qkind?: string | null; replyTo?: string | null; due?: string | null;
   toUser?: string | null; toName?: string | null; createdBy: string; authorName: string;
   createdAt: string; updatedAt: string; readAt?: string | null; doneAt?: string | null; deletedAt?: string | null;
+  deliveredAt?: string | null; editedAt?: string | null;
+  /** Yalnız bu cihazda: gönderiliyor / gönderilemedi */
+  local?: 'gidiyor' | 'hata';
 }
 /** Müşteri konusu quoteId 'cari:<müşteri id>', işe bağlı olmayan konu 'genel:<uuid>' olarak saklanır */
 export const cariId = (quoteId?: string | null) => (quoteId?.startsWith('cari:') ? quoteId.slice(5) : null);
@@ -28,9 +31,9 @@ export interface JobRef { requestId?: string | null; quoteId?: string | null; pu
 
 type Row = Record<string, any>;
 const fromRow = (r: Row): JobMessage => ({
-  id: r.id, thread: r.thread, requestId: r.request_id, quoteId: r.quote_id, purchaseId: r.purchase_id, title: r.title || '', src: r.src, body: r.body,
+  id: r.id, thread: r.quote_id || r.request_id || r.purchase_id, requestId: r.request_id, quoteId: r.quote_id, purchaseId: r.purchase_id, title: r.title || '', src: r.src, body: r.body,
   file: r.file, item: r.item, isQuestion: !!r.is_question, qkind: r.qkind, replyTo: r.reply_to, due: r.due, toUser: r.to_user, toName: r.to_name,
-  createdBy: r.created_by, authorName: r.author_name || 'Ekip', createdAt: r.created_at, updatedAt: r.updated_at, readAt: r.read_at, doneAt: r.done_at, deletedAt: r.deleted_at,
+  createdBy: r.created_by, authorName: r.author_name || 'Ekip', createdAt: r.created_at, updatedAt: r.updated_at, readAt: r.read_at, doneAt: r.done_at, deletedAt: r.deleted_at, deliveredAt: r.delivered_at, editedAt: r.edited_at,
 });
 const must = <T,>(res: { data: T; error: { message: string } | null }): T => { if (res.error) throw new Error(res.error.message); return res.data; };
 const table = () => supabase.from('job_messages');
@@ -50,9 +53,10 @@ const fetchJob = async (j: JobRef) => {
 };
 /** Önceki konuşmalar: verilen tarihten eskiler (100'er) */
 const fetchOlder = async (before: string) => (must(await table().select('*').lt('created_at', before).order('created_at', { ascending: false }).limit(100)) || []).map(fromRow);
-const subscribe = (onChange: (id: string) => void) => {
+/** Canlı gelen satır doğrudan kullanılır (ayrıca sorgu yok); büyük metin eksik geldiyse tek kayıt çekilir */
+const subscribe = (onChange: (id: string) => void, onRow: (m: JobMessage) => void) => {
   const ch = supabase.channel('enyap-job-messages')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => onChange(p.new?.id || p.old?.id)).subscribe();
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id))).subscribe();
   return () => { supabase.removeChannel(ch); };
 };
 
@@ -69,6 +73,10 @@ export interface JobChatValue {
   /** Daha eski mesajları getirir; kalmadıysa false */
   loadOlder: () => Promise<boolean>;
   send: (j: JobRef, m: NewMessage) => Promise<JobMessage>;
+  /** Sohbet: mesaj hemen ekrana düşer, arkadan gönderilir; gönderilemezse balonda "Tekrar dene" */
+  say: (j: JobRef, body: string, replyTo?: string) => string;
+  retry: (id: string) => void;
+  edit: (id: string, body: string) => Promise<void>;
   markRead: (thread: string) => void;
   close: (id: string) => Promise<void>;
   /** Yalnız yöneticide: mesajı ya da bütün konuşmayı siler (kuralı sunucu denetler) */
@@ -112,7 +120,7 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     if (!fresh.length) return m;
     const n = new Map(m); fresh.forEach(r => n.set(r.id, r)); return n;
   }), []);
-  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe, setAll: put, upsert: r => put([r]) });
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => put([m])), setAll: put, upsert: r => put([r]) });
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
@@ -146,6 +154,48 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     put([sent]);
     return sent;
   }, [put]);
+  // Sohbet mesajları sırayla gider (peş peşe yazılanların yeri karışmasın)
+  const queue = useRef<Promise<unknown>>(Promise.resolve());
+  const post = useCallback((m: JobMessage) => {
+    queue.current = queue.current.then(async () => {
+      try {
+        const res = await table().insert({ id: m.id, quote_id: m.quoteId, src: m.src, body: m.body, reply_to: m.replyTo || null }).select('*').single();
+        // 23505: önceki denemede kaydolmuş, yalnız cevabı gelmemiş
+        const row = res.error?.code === '23505' ? await fetchOne(m.id) : fromRow(must(res));
+        if (row) put([row]);
+      } catch { setMap(old => { const x = old.get(m.id); return x?.local ? new Map(old).set(m.id, { ...x, local: 'hata' }) : old; }); }
+    });
+  }, [put]);
+  const mapRef = useRef(map);
+  mapRef.current = map;
+  const say = useCallback((j: JobRef, body: string, replyTo?: string) => {
+    const quoteId = !j.quoteId || j.quoteId === 'genel:yeni' ? `genel:${crypto.randomUUID()}` : j.quoteId;
+    // Telefon saati geri kalsa da en alta düşsün; updatedAt boş: sunucudan gelen kayıt her zaman yerine geçer
+    let t = Date.now();
+    mapRef.current.forEach(m => { if (isGenel(m.quoteId)) t = Math.max(t, Date.parse(m.createdAt) + 1); });
+    const m: JobMessage = { id: crypto.randomUUID(), thread: quoteId, quoteId, title: 'Sohbet', src: 'teklif', body, isQuestion: false, replyTo, createdBy: meId, authorName: '', createdAt: new Date(t).toISOString(), updatedAt: '', local: 'gidiyor' };
+    put([m]); post(m);
+    return m.id;
+  }, [meId, put, post]);
+  const retry = useCallback((id: string) => {
+    const m = mapRef.current.get(id);
+    if (!m?.local) return;
+    setMap(old => new Map(old).set(id, { ...m, local: 'gidiyor' })); post(m);
+  }, [post]);
+  const edit = useCallback(async (id: string, body: string) => { put([fromRow(must(await supabase.rpc('job_message_edit', { p_id: id, p_body: body })) as Row)]); }, [put]);
+  // Bana gelenler bu cihaza ulaştı: karşıda çift tik (toplu, tek istek)
+  const arrived = useRef(new Set<string>());
+  useEffect(() => {
+    if (!list.some(m => m.toUser === meId && !m.deliveredAt && !m.readAt && !arrived.current.has(m.id))) return;
+    const t = setTimeout(() => {
+      // Bu arada okunduysa ayrıca yazmaya gerek yok
+      const ids = [...mapRef.current.values()].filter(m => m.toUser === meId && !m.deliveredAt && !m.readAt && !arrived.current.has(m.id)).map(m => m.id);
+      if (!ids.length) return;
+      ids.forEach(i => arrived.current.add(i));
+      supabase.rpc('job_messages_delivered').then(r => { if (r.error) ids.forEach(i => arrived.current.delete(i)); }, () => ids.forEach(i => arrived.current.delete(i)));
+    }, 400);
+    return () => clearTimeout(t);
+  }, [list, meId]);
   const oldest = useRef<string | null>(null);
   const loadOlder = useCallback(async () => {
     // İlk sayfa 14 günden başlar: açık eski soru tek başına bellekte olabilir, arası atlanmasın
@@ -175,5 +225,5 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const remove = isAdmin ? removeRow : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, markRead, close, remove, closeTalk, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, remove, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, remove, closeTalk, refresh, focus, clearFocus]);
 }
