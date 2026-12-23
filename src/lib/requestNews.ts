@@ -1,9 +1,10 @@
 /**
  * Taleplerde kırmızı "yeni" işareti: yeni talep, yüklenen teklif, istenen revize. Talep açılınca söner.
- * Ek sorgu yok: bellekteki canlı talep listesinden hesaplanır; bakılanlar kişi başına cihazda (`req-seen-<kişi>`) saklanır.
+ * Ek sorgu yok: bellekteki canlı talep listesinden hesaplanır; bakılanlar kişi başına sunucuda (`seenMarks.ts`), her cihazda aynı.
  */
-import { useEffect, useMemo, useSyncExternalStore } from 'react';
+import { useMemo, useSyncExternalStore } from 'react';
 import type { QuoteRequest } from './requests';
+import { BASELINE, loadMarks, putMark, subscribeMarks } from './seenMarks';
 
 export interface RequestNews { key: string; label: string; done: boolean }
 
@@ -22,47 +23,25 @@ export function newsOf(r: QuoteRequest, meId: string, isAdmin: boolean): Request
   return isAdmin && r.status === 'yeni' ? { key: 'yeni', label: 'Yeni talep', done: false } : null;
 }
 
-type Seen = Record<string, string>;
-const MAX = 600;
-const subs = new Set<() => void>();
-let owner = '';
-let seen: Seen | null = null; // null: bu cihazda henüz hiç kaydedilmedi
-const load = (meId: string): Seen | null => {
-  if (owner !== meId) {
-    owner = meId;
-    try { seen = JSON.parse(localStorage.getItem(`req-seen-${meId}`) || 'null'); } catch { seen = null; }
-  }
-  return seen;
-};
-const save = (next: Seen) => {
-  seen = Object.fromEntries(Object.entries(next).slice(-MAX));
-  try { localStorage.setItem(`req-seen-${owner}`, JSON.stringify(seen)); } catch { /* yer yoksa yalnız bellekte */ }
-  subs.forEach(f => f());
-};
-const subscribe = (f: () => void) => { subs.add(f); return () => { subs.delete(f); }; };
-
 /** Talebe bakıldı: işaret söner (yeni bir gelişme olunca yeniden yanar) */
 export function markRequestSeen(r: QuoteRequest, meId: string, isAdmin: boolean) {
   const n = newsOf(r, meId, isAdmin);
-  const s = load(meId) || {};
-  if (!n || s[r.id] === n.key) return;
-  const { [r.id]: _old, ...rest } = s;
-  save({ ...rest, [r.id]: n.key });
+  loadMarks(meId);
+  if (n) putMark(r.id, n.key);
 }
 
 /** Bakılmamış gelişmeler (talep → işaret) */
 export function useRequestNews(requests: QuoteRequest[], meId: string, isAdmin: boolean): Map<string, RequestNews> {
-  const s = useSyncExternalStore(subscribe, () => load(meId));
-  // Cihazda ilk açılış: geçmişte yüklenmiş teklifler bakılmış sayılır, yalnız süren işler yanar
-  useEffect(() => {
-    if (load(meId) || !requests.length) return;
-    const first: Seen = {};
-    for (const r of requests) { const n = newsOf(r, meId, isAdmin); if (n?.done) first[r.id] = n.key; }
-    save(first);
-  }, [requests, meId, isAdmin, s]);
+  const s = useSyncExternalStore(subscribeMarks, () => loadMarks(meId));
   return useMemo(() => {
     const m = new Map<string, RequestNews>();
-    if (s) for (const r of requests) { const n = newsOf(r, meId, isAdmin); if (n && s[r.id] !== n.key) m.set(r.id, n); }
+    const since = Date.parse(s?.[BASELINE] || '');
+    if (!s || !since) return m;
+    for (const r of requests) {
+      const n = newsOf(r, meId, isAdmin);
+      // Kişi eklenmeden önce yüklenmiş teklifler yanmaz, süren işler yanar
+      if (n && s[r.id] !== n.key && !(n.done && Date.parse(r.checkedAt || r.updatedAt) < since)) m.set(r.id, n);
+    }
     return m;
   }, [requests, meId, isAdmin, s]);
 }
