@@ -185,7 +185,7 @@ export const MessagesPanel: React.FC<{
   ) : talkKey ? (
     <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain typing={oldTalk ? NONE : TALK_KEYS} onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
       onClose={!oldTalk && talkRoom && chat.closeTalk ? () => { chat.closeTalk!(talkRoom.last.createdAt).then(leave, () => setErr('Kapatılamadı, tekrar deneyin.')); } : undefined}
-      onRemove={talkRoom && chat.remove ? async () => { for (const m of talkRoom.msgs) await chat.remove!({ id: m.id }); leave(); } : undefined}>
+      onRemove={talkRoom && chat.removeTalk ? async () => { await chat.removeTalk!(talkRoom.msgs); leave(); } : undefined}>
       {oldTalk ? <div className="px-3 py-3 text-center text-[13px] text-slate-500">{err ? <span className="text-rose-700">{err}</span> : 'Bu sohbet kapatıldı.'} <button type="button" onClick={() => { setTab('acik'); openTalk(TALK); }} className="font-bold text-[#025295] h-9 px-1">Yeni mesaj yaz</button></div>
         : <Composer job={talk ? { quoteId: talk.last.quoteId, src: 'teklif' } : GENEL} list={[]} item="" setItem={setItem} reply="" setReply={setReply} err={err} setErr={setErr} quick={false} quote={quote} onQuoteClear={() => setQuote(null)} placeholder="Mesaj yazın" />}
     </Room>
