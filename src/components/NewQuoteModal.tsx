@@ -17,7 +17,7 @@ import { allowed, useAccess } from '../lib/access';
 import { supabase } from '../lib/supabase';
 import { shareQuoteWithMe } from '../lib/db';
 import { catalogCode, findPdfQuote, logOcrRead, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
-import { BrandNote, CheckRow, Suggestion, runQuoteCheck, termClass, totalsMismatch } from '../lib/quoteCheck';
+import { BrandNote, CheckRow, Suggestion, levelOf, runQuoteCheck, termClass, totalsMismatch } from '../lib/quoteCheck';
 import { SuggestMatchBox } from './SuggestMatchBox';
 import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
 
@@ -391,6 +391,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const [pdfNotes, setPdfNotes] = useState<BrandNote[]>([]);
   // Sorunsuz kalemler varsayılan kapalı ("✓ N kalem uyumlu" ile açılır)
   const [showOkRows, setShowOkRows] = useState(false);
+  // Sorunu üstteki marka notunda yazılı kalemler (tekrar olmasın diye kapalı)
+  const [showNotedRows, setShowNotedRows] = useState(false);
   // Kontrolün firma ve teklif no'su (öneri bağlanınca kontrol yeniden çalışır)
   const checkCtx = useRef<{ customer: string | null; quoteNo: string | null; term: string | null }>({ customer: null, quoteNo: null, term: null });
   // PDF'teki teklif no sistemde zaten var mı (yeni teklif açarken)
@@ -444,7 +446,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   }, [paymentTerm]);
 
   const fillFromPdf = async (file: File) => {
-    setPdfBusy(true); setPdfMsg(null); setPdfCheck(null); setPdfNotes([]); setShowOkRows(false);
+    setPdfBusy(true); setPdfMsg(null); setPdfCheck(null); setPdfNotes([]); setShowOkRows(false); setShowNotedRows(false);
     try {
       const pdf = await readQuotePdf(file);
       if (!pdf.items.length && !pdf.quoteNumber) {
@@ -733,7 +735,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
             )}
             {pdfCheck && (() => {
               // Kırmızı yok: sarı (bakılmalı) ve gri (bilgi)
-              const warnRows = pdfCheck.filter(r => r.level === 'warn');
+              const warnRows = pdfCheck.filter(r => r.issues.some(x => x.level === 'warn'));
               const warnNotes = pdfNotes.filter(n => n.level === 'warn');
               const warnCount = warnRows.length + warnNotes.length;
               const infoOnly = !warnCount && (pdfNotes.length > 0 || pdfCheck.some(r => r.issues.length));
@@ -742,7 +744,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
               const tone = warnCount ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-emerald-50 text-emerald-900 border-emerald-200';
               const pctTr = (v: number) => `%${v.toLocaleString('tr-TR')}`;
               const okCount = pdfCheck.filter(r => r.level === 'ok' && !r.linked).length;
-              const infoCount = pdfCheck.filter(r => r.level === 'info').length + pdfNotes.filter(n => n.level !== 'warn').length;
+              const infoCount = pdfCheck.filter(r => r.level === 'info' && r.issues.length).length + pdfNotes.filter(n => n.level !== 'warn').length;
               const moneyTr = (v: number, cur?: string) => `${v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${!cur || cur === 'TRY' ? 'TL' : cur}`;
               const Pill = ({ cls, children }: { cls: string; children: React.ReactNode }) => (
                 <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${cls}`}>{children}</span>
@@ -801,7 +803,9 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
               };
               // Sorunlu kalemler önce ve açık; sorunsuzlar tek düğmede toplanır
               const okRows = pdfCheck.filter(r => r.level === 'ok' && !r.linked);
-              const rest = pdfCheck.filter(r => !okRows.includes(r)).sort((a, b) => (a.level === 'warn' ? 0 : 1) - (b.level === 'warn' ? 0 : 1));
+              const notedRows = pdfCheck.filter(r => r.noted && r.level !== 'ok' && !r.issues.length && !r.linked);
+              const notedWarn = notedRows.some(r => r.level === 'warn');
+              const rest = pdfCheck.filter(r => !okRows.includes(r) && !notedRows.includes(r)).sort((a, b) => (a.level === 'warn' ? 0 : 1) - (b.level === 'warn' ? 0 : 1));
               return (
                 <div className={`rounded-2xl border overflow-hidden ${warnCount ? 'border-amber-200' : 'border-emerald-200'}`}>
                   {/* Başlık: tek bakışta durum + sayılar */}
@@ -826,6 +830,14 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                       </div>
                     ))}
                     {rest.map(rowView)}
+                    {notedRows.length > 0 && (
+                      <button type="button" onClick={() => setShowNotedRows(v => !v)}
+                        className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-[12px] font-bold ${notedWarn ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
+                        <span className="flex items-center gap-1.5">{notedWarn ? <AlertTriangle size={14} className="text-amber-600" /> : <Info size={14} className="text-slate-400" />}Yukarıdaki notların kalemleri ({notedRows.length})</span>
+                        <span className="flex items-center gap-0.5 font-semibold">{showNotedRows ? 'Gizle' : 'Göster'}<ChevronDown size={14} className={showNotedRows ? 'rotate-180' : ''} /></span>
+                      </button>
+                    )}
+                    {showNotedRows && notedRows.map(rowView)}
                     {okRows.length > 0 && (
                       <button type="button" onClick={() => setShowOkRows(v => !v)}
                         className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[12px] font-bold text-emerald-800">
@@ -841,7 +853,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                             const want = new Map(discFix.map(r => [r.item.id, r.expected!]));
                             setItems(prev => prev.map(it => (want.has(it.id) ? { ...it, discount: want.get(it.id)! } : it)));
                             setPdfCheck(prev => prev && prev.map(r => (want.has(r.item.id)
-                              ? (() => { const issues = r.issues.filter(x => x.kind !== 'discount'); return { ...r, item: { ...r.item, discount: want.get(r.item.id)! }, issues, level: issues.some(x => x.level === 'warn') ? 'warn' as const : issues.length ? 'info' as const : 'ok' as const }; })()
+                              ? (() => { const issues = r.issues.filter(x => x.kind !== 'discount'); const noted = r.noted?.price ? { price: r.noted.price } : undefined; return { ...r, item: { ...r.item, discount: want.get(r.item.id)! }, issues, noted, level: levelOf(issues, noted) }; })()
                               : r)));
                             setPdfNotes(prev => prev.filter(n => n.level !== 'warn' || !/iskonto|verilmiş/.test(n.text)));
                           }} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold">İskontoları önerilene göre düzelt ({discFix.length})</button>
