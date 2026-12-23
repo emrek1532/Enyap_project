@@ -9,7 +9,7 @@
  *   (ya da tersi): aynı markanın birden çok kaleminde fark aynı oransa kalemlere "liste değişmiş" yazılır.
  *   Eski tekliflerdeki fiyatlarla karşılaştırma yalnız listeye bağlı olmayan ürünlerde yapılır (listesi olanda eski fiyat zaten eskidir).
  * - İskonto marka (fiyat listesi) bazındadır: aynı teklifte aynı markanın kalemleri aynı iskontoyu alır (%95). Beklenen iskonto önce bu
- *   firmanın o markada en son aldığı (%63 birebir), yoksa markanın son 6 aydaki aralığı, yoksa liste iskontosu.
+ *   firmanın o markada en son aldığı (%63 birebir), ilk kez veriliyorsa liste iskontosu; başka firmalara verilenlere bakılmaz.
  *   Ayrı hafıza tutulmaz; geçmiş teklifler anında okunur (`quote_brand_ref`).
  * - Vade: peşin (PEŞİN / KREDİ KARTI) teklif yalnız peşin tekliflerle, vadeli (GÜN'lü ya da vadesi boş) yalnız vadelilerle karşılaştırılır.
  * - İskonto formda değişince sunucuya gidilmez: okunan liste ve geçmiş bilgisiyle yeniden değerlendirilir (`evaluateCheck`).
@@ -177,8 +177,9 @@ export function compareWithHistory(rows: CheckRow[], quotes: Quote[], customerNa
     const issues = [...r.issues];
     const who = own ? 'Bu firmaya' : `${ref.q.customerName} firmasına`;
     const was = ref.it.discount || 0, now = r.item.discount || 0;
-    if (Math.abs(was - now) >= 0.05) {
-      issues.push({ level: own && now > was ? 'red' : 'warn', kind: 'discount', text: `${who} en son ${day(ref.q.createdAt)} tarihli ${ref.q.quoteNumber} teklifinde ${pct(was)} iskonto verilmiş, bu teklifte ${pct(now)}` });
+    // Başka firmaya verilen iskonto ölçü değildir
+    if (own && Math.abs(was - now) >= 0.05) {
+      issues.push({ level: now > was ? 'red' : 'warn', kind: 'discount', text: `${who} en son ${day(ref.q.createdAt)} tarihli ${ref.q.quoteNumber} teklifinde ${pct(was)} iskonto verilmiş, bu teklifte ${pct(now)}` });
     }
     const cur = r.item.currency || 'TRY';
     const was$ = ref.it.unitPrice || 0, now$ = r.item.unitPrice || 0;
@@ -190,9 +191,9 @@ export function compareWithHistory(rows: CheckRow[], quotes: Quote[], customerNa
   });
 }
 
-type BrandRef = { list: string; own: { quote: string; date: string; discount: number } | null; range: { n: number; lo: number; hi: number; p25: number; p75: number } | null };
+type BrandRef = { list: string; own: { quote: string; date: string; discount: number } | null };
 
-/** Markaların geçmiş iskontoları (bu firmaya son verilen + son 6 ay aralığı); tek sorgu */
+/** Markalarda bu firmaya son verilen iskonto; tek sorgu */
 async function fetchBrandRefs(rows: CheckRow[], customerName: string | null, quoteNumber: string | null, term: TermClass | null): Promise<BrandRef[]> {
   const ids = [...new Set(rows.filter(r => r.list).map(r => r.list!.id))];
   if (!ids.length) return [];
@@ -227,13 +228,12 @@ export function applyBrandRules(rows: CheckRow[], brandRefs: BrandRef[], term: T
       for (const r of same) r.issues = [...r.issues.filter(x => x.kind !== 'price'), { level: 'warn', kind: 'price', text }];
     }
 
-    // 2) İskonto: markanın bu teklifteki iskontosu (en çok kullanılan), bu firmaya son verilen, yoksa son 6 ay, yoksa liste iskontosu
+    // 2) İskonto: markanın bu teklifteki iskontosu (en çok kullanılan), bu firmaya son verilen, yoksa liste iskontosu
     const count = new Map<number, number>();
     for (const r of group) count.set(r.item.discount || 0, (count.get(r.item.discount || 0) || 0) + 1);
     const mode = [...count.entries()].sort((a, b) => b[1] - a[1])[0][0];
     const ref = refs.get(id);
     const own = ref?.own ? { discount: Number(ref.own.discount), quote: ref.own.quote, date: ref.own.date } : undefined;
-    const range = ref?.range && ref.range.n >= 3 ? ref.range : null;
     const ld = group[0].list!.discount;
     for (const r of group) {
       const now = r.item.discount || 0;
@@ -245,16 +245,14 @@ export function applyBrandRules(rows: CheckRow[], brandRefs: BrandRef[], term: T
           add(more ? 'red' : 'warn', `${brand}: bu firmaya en son ${day(own.date)} tarihli${tw} ${own.quote} teklifinde ${pct(own.discount)} verilmiş, bu teklifte ${pct(now)}${more ? ' (fazla)' : ''}.`);
           if (more) r.expected = own.discount;
         }
-      } else if (range) {
-        const lo = Number(range.lo), hi = Number(range.hi), usual = `genelde ${pct(Number(range.p25))}–${pct(Number(range.p75))}`;
-        if (now > hi + 0.05) {
-          add('warn', `${brand}: son 6 ayda${tw} tekliflerde en fazla ${pct(hi)} verilmiş (${usual}), bu teklifte ${pct(now)}.`);
-          r.expected = Number(range.p75);
-        } else add(now < lo - 0.05 ? 'warn' : 'info', `${brand}: bu firmaya ilk kez${tw} veriliyor; son 6 ayda${tw} tekliflerde ${pct(lo)}–${pct(hi)} (${usual}), bu teklifte ${pct(now)}.`);
-      } else if (ld > 0 && differs(now, ld)) {
+      } else if (!(ld > 0)) {
+        add('info', `${brand}: bu firmaya ilk kez${tw} veriliyor ve listede iskonto girilmemiş; iskonto karşılaştırılamadı.`);
+      } else if (differs(now, ld)) {
+        // İlk kez verilen marka: başka firmalara verilen iskontolara bakılmaz (büyük siparişte fazla verilmiş olabilir), ölçü liste iskontosudur.
         // Liste iskontosu genelde vadeli içindir; peşinde fazlası olağan (yalnız bilgi)
-        if (term === 'cash') add('info', `${brand}: peşin teklif geçmişi yok; liste iskontosu ${pct(ld)}, bu peşin teklifte ${pct(now)}.`);
-        else { add('warn', `${brand}: liste iskontosu ${pct(ld)}, bu teklifte ${pct(now)}.`); if (now > ld) r.expected = ld; }
+        const text = `${brand}: bu firmaya ilk kez${tw} veriliyor; liste iskontosu ${pct(ld)}, bu teklifte ${pct(now)}${now > ld ? ' (fazla)' : ''}.`;
+        if (term === 'cash') add('info', text);
+        else { add('warn', text); if (now > ld) r.expected = ld; }
       }
       // Markanın çoğundan farklı; bu firmaya son verilen oranda olan kalem doğrudur, işaretlenmez
       if (differs(now, mode) && !(own && !differs(now, own.discount))) {
