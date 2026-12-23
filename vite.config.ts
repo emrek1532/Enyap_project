@@ -53,12 +53,12 @@ function ocrAssets(): Plugin {
 }
 
 // Yayındaki sürüm: uygulama /version.json'u okuyup yeni sürüm var mı bakar
-function versionFile(version: string): Plugin {
+function versionFile(version: string, commit: string): Plugin {
   return {
     name: 'version-file',
     writeBundle(opts, bundle) {
       const out = opts.dir || path.resolve(__dirname, 'dist');
-      fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({version}));
+      fs.writeFileSync(path.join(out, 'version.json'), JSON.stringify({version, commit}));
       // Önbellek adı sürüme bağlanır; service worker sürümün bütün ekran dosyalarını listeden önceden indirir
       const sw = path.join(out, 'sw.js');
       if (!fs.existsSync(sw)) return;
@@ -66,7 +66,7 @@ function versionFile(version: string): Plugin {
       const entry = Object.values(bundle).find(f => f.type === 'chunk' && f.isEntry)?.fileName || '';
       let code = fs.readFileSync(sw, 'utf8');
       for (const [from, to] of [
-        ["'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version)],
+        ["'enyap-shell-dev'", JSON.stringify('enyap-shell-' + version + (commit && '-' + commit))],
         ['const ASSETS = [];', `const ASSETS = ${JSON.stringify(assets)};`],
         ["const ENTRY = '';", `const ENTRY = ${JSON.stringify(entry)};`],
       ]) {
@@ -100,10 +100,12 @@ export default defineConfig(() => {
   return {
     define: {
       __APP_BUILD__: JSON.stringify([sha, built].filter(Boolean).join(' · ')),
+      // Aynı sürüm numarasıyla iki yayın çıkarsa ayırt etmek için (lib/appUpdate.ts)
+      __APP_COMMIT__: JSON.stringify(sha),
       // Uygulama sürümü (sağ üstte): her güncellemede package.json'daki "version" artırılır
       __APP_VERSION__: JSON.stringify(version),
     },
-    plugins: [react(), tailwindcss(), pdfjsAssets(), ocrAssets(), versionFile(version), earlyRecord()],
+    plugins: [react(), tailwindcss(), pdfjsAssets(), ocrAssets(), versionFile(version, sha), earlyRecord()],
     resolve: {
       alias: {
         '@': path.resolve(__dirname, '.'),
