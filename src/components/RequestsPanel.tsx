@@ -484,12 +484,6 @@ const RequestDetail: React.FC<{
         {canEdit && !closed && (
           <button onClick={() => setEditOpen(true)} disabled={!!busy} className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-bold text-brand-700 inline-flex items-center gap-1"><PencilLine className="w-3.5 h-3.5" /> Düzenle</button>
         )}
-        {canEdit && !closed && (
-          <select value={req.assignedTo || ''} onChange={e => patch({ assignedTo: e.target.value || null })} className="px-2 py-1.5 rounded-lg border border-slate-200 text-xs bg-white" aria-label="Kim hazırlasın">
-            <option value="">— atanmadı —</option>
-            {assignees.map(a => <option key={a.id} value={a.id}>{a.fullName}</option>)}
-          </select>
-        )}
       </div>
       {held && (
         <CheckBox req={req} flow={flow} names={names} canApprove={canApprove} canFix={canEdit && (req.assignedTo === meId || isAdmin)} busy={busy}
