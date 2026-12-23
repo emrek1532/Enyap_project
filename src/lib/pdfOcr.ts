@@ -215,7 +215,7 @@ export async function ocrOwnPdf(file: File, onPage?: (page: number, total: numbe
     }
   } finally {
     await worker?.terminate();
-    doc.destroy();
+    doc.loadingTask.destroy();
   }
   return parseOcrPages(pages, file.name);
 }

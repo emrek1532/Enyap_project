@@ -34,7 +34,6 @@ const CUR: Record<string, string> = { TRY: 'TL', USD: 'USD', EUR: 'EUR' };
 type Kind = 'nakit' | 'kart' | 'havale' | 'cek' | 'senet';
 const kindOf = (m: string): Kind =>
   m === 'Nakit' ? 'nakit' : m === 'Çek' ? 'cek' : m === 'Senet' ? 'senet' : m.startsWith('Kredi Kart') ? 'kart' : 'havale';
-const KIND_LABEL: Record<Kind, string> = { nakit: 'NAKİT', kart: 'KREDİ KARTI', havale: 'HAVALE / EFT', cek: 'ÇEK', senet: 'SENET' };
 const KIND_ORDER: Kind[] = ['nakit', 'kart', 'havale', 'cek', 'senet'];
 /** Tek ödeme şeklinde "Sayın … 'den" satırının sonu */
 const KIND_PHRASE: Record<Kind, string> = {

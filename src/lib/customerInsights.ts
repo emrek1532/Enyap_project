@@ -40,7 +40,7 @@ export interface Evaluation {
 }
 
 /** Bir firmanın tekliflerine, siparişlerine ve tahsilatlarına göre değerlendirmesi */
-export function evaluate(quotes: Quote[], collections: Collection[], rates: Rates, maxWon: number, now = Date.now()): Evaluation {
+export function evaluate(quotes: Quote[], collections: Collection[], rates: Rates, now = Date.now()): Evaluation {
   const live = quotes.filter(q => q.status !== 'iptal');
   const won = live.filter(isWon);
   const pending = live.filter(q => isPendingQuote(q));

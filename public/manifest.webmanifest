@@ -1,7 +1,7 @@
 {
   "name": "Enyap Isı - Teklif & Sipariş Takibi",
   "short_name": "Enyap Isı",
-  "description": "Isparta saha satış ve İstanbul merkez ofis için teklif, sipariş, sevkiyat ve ortak takvim takibi.",
+  "description": "Teklif, talep, satın alma, tahsilat ve harcama takibi.",
   "lang": "tr",
   "start_url": "/",
   "scope": "/",

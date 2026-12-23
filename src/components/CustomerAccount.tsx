@@ -3,7 +3,7 @@ import React, { useMemo, useState } from 'react';
 import { dayOf } from '../lib/dates';
 import { Building2, CalendarDays, ChevronRight, CircleCheck, Clock3, Database, FileText, Hash, History, IdCard, Landmark, Mail, MapPin, Pencil, Phone, Search, StickyNote, Trash2, User, Wallet, X } from 'lucide-react';
 import { DateInput } from './DateInput';
-import { Collection, Customer, CustomerStatus, Quote, QuoteStatus, UserRole } from '../types';
+import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
 import { CustomerInsights } from './CustomerInsights';
 import { CUSTOMER_STATUS, evaluate, statusOf } from '../lib/customerInsights';
 import { CityInput } from './TextSuggest';
@@ -49,7 +49,6 @@ export const CustomerAccount: React.FC<{
   customers?: Customer[];
   currentRole?: UserRole;
   /** Değerlendirme puanı için en yüksek onaylı ciro (tüm müşteriler) */
-  maxWon?: number;
   onSetStatus?: (s: CustomerStatus, note: string) => void;
   /** Mikro'dan yüklenen bakiye ve sonrasındaki tahsilatlarla tahmini güncel bakiye */
   balance?: { balance: number; date: string; collectedAfter: number; estimate: number } | null;
@@ -58,8 +57,8 @@ export const CustomerAccount: React.FC<{
   onSaveCustomer?: (c: Customer) => string | null;
   /** Müşteriyi sil (yetki varsa) */
   onDelete?: () => void;
-}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onNewQuote, onSaveCollection, allCollectionRecords = [], customers = [], currentRole = 'isparta', maxWon = 0, onSetStatus, balance }) => {
-  const ev = useMemo(() => evaluate(allQuotes, allCollections, rates, maxWon), [allQuotes, allCollections, rates, maxWon]);
+}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onSetStatus, balance }) => {
+  const ev = useMemo(() => evaluate(allQuotes, allCollections, rates), [allQuotes, allCollections, rates]);
   const cStatus = statusOf(customer);
   const [tab, setTab] = useState<Tab>('info');
   const [qFilter, setQFilter] = useState<QFilter>('all');

@@ -94,7 +94,6 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   revised,
   requests,
   onOpenRequestOf,
-  currentRole,
   onOpenNewQuote,
   canNew,
   onUpdateQuoteStatus,

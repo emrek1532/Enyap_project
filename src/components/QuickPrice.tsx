@@ -1,5 +1,5 @@
 import { isPendingQuote } from '../lib/quoteRules';
-import { trNum, trMoney } from '../lib/num';
+import { trMoney } from '../lib/num';
 import React, { useEffect, useMemo, useState } from 'react';
 import { Building2, ChevronDown, ChevronRight, Lightbulb, Loader2, Mic, Search, Send, Sparkles, Square, Star, X } from 'lucide-react';
 import { SpeechSession, canSpeech, listen } from '../lib/speech';

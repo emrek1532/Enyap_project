@@ -38,9 +38,14 @@ const fromRow = (r: Row): JobMessage => ({
 const must = <T,>(res: { data: T; error: { message: string } | null }): T => { if (res.error) throw new Error(res.error.message); return res.data; };
 const table = () => supabase.from('job_messages');
 
+const FIRST = 200;
 const fetchAll = async () => {
   const since = new Date(Date.now() - 14 * 86400000).toISOString();
-  return (must(await table().select('*').is('deleted_at', null).or(`created_at.gte.${since},and(is_question.eq.true,done_at.is.null),and(quote_id.like."genel:*",done_at.is.null)`).order('created_at', { ascending: false }).limit(200)) || []).map(fromRow);
+  const open = 'and(is_question.eq.true,done_at.is.null),and(quote_id.like."genel:*",done_at.is.null)';
+  const rows = (must(await table().select('*').is('deleted_at', null).or(`created_at.gte.${since},${open}`).order('created_at', { ascending: false }).limit(FIRST)) || []).map(fromRow);
+  if (rows.length < FIRST) return rows;
+  // Yoğun dönem: sınırın dışında kalan eski açık sorular kaybolmasın (yalnız sınır dolunca ikinci sorgu)
+  return [...rows, ...(must(await table().select('*').is('deleted_at', null).or(open).lt('created_at', rows[rows.length - 1].createdAt).order('created_at', { ascending: false }).limit(FIRST)) || []).map(fromRow)];
 };
 const fetchSince = async (iso: string) => (must(await table().select('*').gt('updated_at', iso).order('updated_at').limit(200)) || []).map(fromRow);
 const fetchOne = async (id: string) => { const d = must(await table().select('*').eq('id', id).maybeSingle()); return d ? fromRow(d) : null; };
@@ -135,7 +140,9 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     if (!fresh.length) return m;
     const n = new Map(m); fresh.forEach(r => n.set(r.id, r)); return n;
   }), []);
-  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => put([m])), setAll: put, upsert: r => put([r]) });
+  // "Daha eskileri getir" buradan sürer: ilk liste sınıra takıldıysa son gelen mesajdan, takılmadıysa 14 gün öncesinden
+  const oldest = useRef<string | null>(null);
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => put([m])), setAll: rows => { if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt; put(rows); }, upsert: r => put([r]) });
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
@@ -173,15 +180,17 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const queue = useRef<Promise<unknown>>(Promise.resolve());
   const post = useCallback((m: JobMessage) => {
     queue.current = queue.current.then(async () => {
+      // Yanıtsız kalan istek arkadaki mesajları bekletmesin (kaydolduysa tekrar denemede 23505 döner, çift olmaz)
+      const ctl = new AbortController(), timer = setTimeout(() => ctl.abort(), 20000);
       try {
         const res = await table().insert({
           id: m.id, request_id: m.requestId || null, quote_id: m.quoteId || null, purchase_id: m.purchaseId || null, src: m.src, body: m.body, item: m.item || null,
           is_question: m.isQuestion, qkind: m.qkind || null, reply_to: m.replyTo || null, due: m.due || null,
-        }).select('*').single();
+        }).select('*').abortSignal(ctl.signal).single();
         // 23505: önceki denemede kaydolmuş, yalnız cevabı gelmemiş
         const row = res.error?.code === '23505' ? await fetchOne(m.id) : fromRow(must(res));
         if (row) put([row]);
-      } catch { setMap(old => { const x = old.get(m.id); return x?.local ? new Map(old).set(m.id, { ...x, local: 'hata' }) : old; }); }
+      } catch { setMap(old => { const x = old.get(m.id); return x?.local ? new Map(old).set(m.id, { ...x, local: 'hata' }) : old; }); } finally { clearTimeout(timer); }
     });
   }, [put]);
   const mapRef = useRef(map);
@@ -214,7 +223,6 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     }, 400);
     return () => clearTimeout(t);
   }, [list, meId]);
-  const oldest = useRef<string | null>(null);
   const loadOlder = useCallback(async () => {
     // İlk sayfa 14 günden başlar: açık eski soru tek başına bellekte olabilir, arası atlanmasın
     const rows = await fetchOlder(oldest.current || new Date(Date.now() - 14 * 86400000).toISOString());

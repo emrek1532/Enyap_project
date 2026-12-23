@@ -59,7 +59,6 @@ const OwnMaterials: React.FC<{
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<MaterialFilters>({ currency: '', unit: '', price: '', stock: '' });
   const [sort, setSort] = useState<SortState<MaterialSortKey>>({ key: 'default', dir: 'asc' });
-  const setFilter = <K extends keyof MaterialFilters>(k: K, v: MaterialFilters[K]) => setFilters(prev => ({ ...prev, [k]: v }));
   const activeFilters = Object.values(filters).filter(Boolean).length;
   const [items, setItems] = useState<Material[]>([]);
   const [total, setTotal] = useState(0);

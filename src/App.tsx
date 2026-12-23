@@ -3,7 +3,7 @@ import { navTransition, navDir } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
 import { leaveModalEntry } from './lib/modalBack';
 import type { Session } from '@supabase/supabase-js';
-import { Loader2, Plus } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import {
   AppData,
   Customer,
@@ -50,7 +50,6 @@ import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
 import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
-import { useSetting } from './lib/settings';
 import { useLiveList } from './lib/liveList';
 import { JobChatContext, useJobChatStore } from './lib/jobChat';
 import { MessagesPanel } from './components/MessagesPanel';
@@ -1089,10 +1088,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     setLedgerStartNew(r.kind === 'collection' ? 'collections' : 'expenses');
     setActiveTab(r.kind === 'collection' ? 'collections' : 'expenses');
   };
-  // "Yeni …" düğmesi sayacı yalnız basıldığı sayfaya gider (başka sayfaya geçince form kendiliğinden açılmasın)
-  const [newReq, setNewReq] = useState<{ tab: ActiveTab; n: number }>({ tab: 'home', n: 0 });
-  const newRequest = newReq.tab === activeTab ? newReq.n : 0;
-  const bumpNew = () => setNewReq(r => ({ tab: activeTab, n: r.n + 1 }));
   const noRemove = () => setShareError('Kayıt silme yetkiniz yok. Yöneticinizden isteyin.');
   const openTool = (m: ToolMode) => { setToolMode(m); try { localStorage.setItem('home-assistant', m); } catch { /* */ } };
 
@@ -1252,7 +1247,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onOpenQuote={showQuote}
             openId={openRequestId}
             onOpenedId={() => setOpenRequestId(null)}
-            newRequest={newRequest}
             shared={sharedReq}
             onSharedUsed={() => setSharedReq(null)}
           />
@@ -1271,7 +1265,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onOpenQuote={openQuoteOverPanel}
             openId={openPurchaseId}
             onOpenedId={() => setOpenPurchaseId(null)}
-            newRequest={newRequest}
           />
         )}
 
@@ -1284,7 +1277,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             orders={purchases}
             canEdit={can(profile, 'purchases', 'edit')}
             onOpenOrder={id => { setActiveTab('purchases'); setOpenPurchaseId(id); }}
-            newRequest={newRequest}
             quotes={data.quotes}
             meId={profile.id}
             people={poPeople}
@@ -1340,7 +1332,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onFocusHandled={() => setFocusCustomer(null)}
             openMikro={openMikro}
             onMikroHandled={() => setOpenMikro(false)}
-            newRequest={newRequest}
             onCreateQuoteForCustomer={(customer) => {
               setQuoteCustomer(customer);
               setIsNewQuoteOpen(true);
@@ -1399,7 +1390,6 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             currentRole={currentRole}
             canEdit={toolAllow.collection}
             onLocalAdd={addLocalCollection}
-            newRequest={newRequest}
           />
         )}
 
@@ -1419,10 +1409,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         )}
 
         {/* Malzemeler (fiyat kataloğu) */}
-        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} newRequest={newRequest} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
+        {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
           purchases={canPo ? purchases : undefined} onOpenPurchase={setNotifPo} />}
 
-        {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} newRequest={newRequest} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
+        {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
 
         {/* Rapor */}
         {activeTab === 'reports' && (

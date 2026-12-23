@@ -1,4 +1,4 @@
-import { trNum, trMoney } from '../lib/num';
+import { trMoney } from '../lib/num';
 import React, { useMemo, useState } from 'react';
 import { Ban, CirclePause, CircleCheck } from 'lucide-react';
 import { Collection, CustomerStatus, Quote } from '../types';
@@ -24,7 +24,7 @@ export const CustomerInsights: React.FC<{
   whatsapp?: React.ReactNode;
   /** Firmanın tahsilatları: ödeme alışkanlığı için (yetki yoksa verilmez) */
   collections?: Collection[];
-}> = ({ ev, status, statusNote, onSetStatus, onOpenQuote, balance, whatsapp, collections }) => {
+}> = ({ ev, status, statusNote, onSetStatus, collections }) => {
   const pay = useMemo(() => paymentHabit(collections || []), [collections]);
   const [asking, setAsking] = useState<CustomerStatus | null>(null);
   const [note, setNote] = useState('');
