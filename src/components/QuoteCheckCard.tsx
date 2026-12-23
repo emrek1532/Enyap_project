@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Quote } from '../types';
 import { AlertTriangle, CheckCircle2, ChevronDown, Info, Link2, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { CheckLevel, CheckRow, Suggestion, isFixable, isUnchecked } from '../lib/quoteCheck';
+import { CheckLevel, CheckRow, Suggestion, checkSavedQuote, isFixable, isUnchecked } from '../lib/quoteCheck';
 import { SuggestMatchBox } from './SuggestMatchBox';
 
 const pct = (v: number) => `%${v.toLocaleString('tr-TR', { maximumFractionDigits: 2 })}`;
@@ -15,6 +16,19 @@ const LOOK: Record<CheckLevel, { label: string; edge: string; pill: string; text
 };
 const LevelIcon = ({ level }: { level: CheckLevel }) => (level === 'ok' ? <CheckCircle2 size={13} className="mt-0.5 shrink-0" /> : level === 'info'
   ? <Info size={13} className="mt-0.5 shrink-0" /> : <AlertTriangle size={13} className="mt-0.5 shrink-0" />);
+
+/** Ölçü ve bu teklifin iskontosu: telefonda "%55 → %60", geniş ekranda yazılı */
+const Rates = ({ r }: { r: CheckRow }) => {
+  const ref = r.prev ? r.prev.discount : r.list && r.list.discount > 0 ? r.list.discount : null;
+  const now = <b className={r.level === 'red' ? 'text-rose-700' : 'text-slate-900'}>{pct(r.item.discount || 0)}</b>;
+  return (
+    <>
+      <span className="shrink-0 whitespace-nowrap tabular-nums text-slate-500 sm:hidden">{ref !== null && <>{pct(ref)} → </>}{now}</span>
+      <span className="hidden w-24 shrink-0 whitespace-nowrap tabular-nums text-slate-500 sm:inline">Bu teklif {now}</span>
+      <span className="hidden w-24 shrink-0 whitespace-nowrap tabular-nums text-slate-500 sm:inline">{!r.prev && ref !== null ? 'Liste' : 'Önceki'} <b className="text-slate-900">{ref !== null ? pct(ref) : '–'}</b></span>
+    </>
+  );
+};
 
 /** Teklif kontrolü: her kalem tek satır (ürün, bu teklif, önceki, seviye); ayrıntı ve bağlama önerileri dokununca açılır */
 export function QuoteCheckCard({ rows, linking, onLink, onFix }: {
@@ -32,22 +46,20 @@ export function QuoteCheckCard({ rows, linking, onLink, onFix }: {
   const unchecked = rows.filter(isUnchecked).length;
   const okRows = rows.filter(r => r.level === 'ok');
   const rest = rows.filter(r => r.level !== 'ok').sort((a, b) => LOOK[a.level].rank - LOOK[b.level].rank);
+  const infos = rows.filter(r => r.level === 'info').length;
   const fixable = rows.filter(isFixable);
   const tone = red ? 'border-rose-200 bg-rose-50 text-rose-900' : warn ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-emerald-200 bg-emerald-50 text-emerald-900';
 
   const line = (r: CheckRow) => {
     const look = LOOK[r.level], on = open.has(r.item.id);
     return (
-      <div key={r.item.id} className={`border-l-4 ${look.edge} bg-white`}>
+      <div key={r.item.id} className={`border-l-4 ${look.edge} bg-white ${r.level === 'info' && !showOk ? 'max-sm:hidden' : ''}`}>
         <button type="button" onClick={() => toggle(r.item.id)} aria-expanded={on}
-          className="flex w-full flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2.5 text-left text-[13px] sm:flex-nowrap">
-          <span className={`min-w-0 basis-full font-semibold text-slate-900 sm:flex-1 sm:basis-0 ${on ? 'break-words' : 'truncate'}`} title={r.item.productName}>{r.item.productName}</span>
-          <span className="whitespace-nowrap text-slate-500 sm:w-24">Bu teklif <b className={`tabular-nums ${r.level === 'red' ? 'text-rose-700' : 'text-slate-900'}`}>{pct(r.item.discount || 0)}</b></span>
-          <span className="whitespace-nowrap text-slate-500 sm:w-24">{!r.prev && r.list && r.list.discount > 0 ? 'Liste' : 'Önceki'} <b className="tabular-nums text-slate-900">{r.prev ? pct(r.prev.discount) : r.list && r.list.discount > 0 ? pct(r.list.discount) : '–'}</b></span>
-          <span className="ml-auto flex items-center justify-end gap-1.5 sm:ml-0 sm:w-28">
-            <span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${look.pill}`}>{look.label}</span>
-            <ChevronDown size={16} className={`shrink-0 text-slate-400 ${on ? 'rotate-180' : ''}`} />
-          </span>
+          className="flex w-full items-center gap-2 px-3 py-2.5 text-left text-[13px] sm:gap-3">
+          <span className={`min-w-0 flex-1 font-semibold text-slate-900 ${on ? 'break-words' : 'truncate'}`}>{r.item.productName}</span>
+          <Rates r={r} />
+          <span className="hidden justify-end sm:flex sm:w-20"><span className={`rounded-full px-2 py-0.5 text-[11px] font-bold ${look.pill}`}>{look.label}</span></span>
+          <ChevronDown size={16} className={`shrink-0 text-slate-400 ${on ? 'rotate-180' : ''}`} />
         </button>
         {on && (
           <div className="space-y-1.5 px-3 pb-3 text-[12px]">
@@ -71,25 +83,28 @@ export function QuoteCheckCard({ rows, linking, onLink, onFix }: {
 
   return (
     <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white">
-      <div className={`flex flex-wrap items-center gap-x-3 gap-y-2 border-b px-3 py-2.5 ${tone}`}>
+      <div className={`flex flex-wrap items-center gap-x-2 gap-y-2 border-b px-3 py-2 sm:gap-x-3 sm:py-2.5 ${tone}`}>
         {red || warn ? <ShieldAlert size={18} className="shrink-0" /> : <ShieldCheck size={18} className="shrink-0" />}
-        <div className="min-w-0 flex-1 basis-[70%] text-[13px] sm:basis-0">
-          <b>Teklif kontrolü</b>
-          <div>{[`${rows.length - unchecked} kalem kontrol edildi`, `${red} kritik`, warn ? `${warn} bakılmalı` : '', unchecked ? `${unchecked} kontrol edilemedi` : ''].filter(Boolean).join(', ')}</div>
+        <div className="min-w-0 flex-1 text-[13px]">
+          <b className="max-sm:hidden">Teklif kontrolü</b>
+          <div className="sm:hidden">{red || warn ? <b>{[red ? `${red} kritik` : '', warn ? `${warn} bakılmalı` : ''].filter(Boolean).join(', ')}</b> : <b>İskontolar uygun</b>}{unchecked ? ` · ${unchecked} kontrol edilemedi` : ''}</div>
+          <div className="max-sm:hidden">{[`${rows.length - unchecked} kalem kontrol edildi`, `${red} kritik`, warn ? `${warn} bakılmalı` : '', unchecked ? `${unchecked} kontrol edilemedi` : ''].filter(Boolean).join(', ')}</div>
         </div>
         {fixable.length > 0 && (
-          <button type="button" onClick={() => onFix(fixable)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-[12px] font-bold text-slate-800">
-            İskontoları önerilene göre düzelt ({fixable.length})
+          <button type="button" onClick={() => onFix(fixable)} className="shrink-0 rounded-lg border border-slate-300 bg-white px-3 py-2 text-[12px] font-bold text-slate-800">
+            <span className="sm:hidden">Düzelt ({fixable.length})</span><span className="max-sm:hidden">İskontoları önerilene göre düzelt ({fixable.length})</span>
           </button>
         )}
       </div>
       <div className="divide-y divide-slate-100">
         {rest.map(line)}
-        {okRows.length > 0 && (
+        {/* Telefonda gri (bilgi) kalemler de burada toplanır */}
+        {okRows.length + infos > 0 && (
           <button type="button" onClick={() => setShowOk(v => !v)} aria-expanded={showOk}
-            className="flex w-full items-center justify-between border-l-4 border-l-emerald-500 bg-white px-3 py-2.5 text-[13px] font-semibold text-emerald-800">
-            {okRows.length} kalem uyumlu
-            <span className="flex items-center gap-1">{showOk ? 'Gizle' : 'Göster'}<ChevronDown size={16} className={showOk ? 'rotate-180' : ''} /></span>
+            className={`flex w-full items-center justify-between bg-white px-3 py-2.5 text-[13px] font-semibold text-slate-600 ${okRows.length ? '' : 'sm:hidden'}`}>
+            <span className="sm:hidden">{[okRows.length ? `${okRows.length} uyumlu` : '', infos ? `${infos} bilgi` : ''].filter(Boolean).join(', ')}</span>
+            <span className="max-sm:hidden">{okRows.length} kalem uyumlu</span>
+            <ChevronDown size={16} className={showOk ? 'rotate-180' : ''} />
           </button>
         )}
         {showOk && okRows.map(line)}
@@ -126,12 +141,53 @@ export function DiscountConfirm({ rows, onFix, onSave, onClose }: { rows: CheckR
           <textarea id="discReason" rows={2} maxLength={300} value={reason} onChange={e => setReason(e.target.value)}
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-900" />
         </div>
-        <div className="flex flex-wrap justify-end gap-2 border-t border-slate-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-          <button type="button" onClick={onClose} className="mr-auto rounded-xl px-3 py-2.5 text-sm font-semibold text-slate-600">Vazgeç</button>
+        <div className="flex flex-col-reverse gap-2 border-t sm:flex-row sm:justify-end border-slate-200 px-4 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+          <button type="button" onClick={onClose} className="rounded-xl px-3 py-2 text-sm font-semibold text-slate-600 sm:mr-auto">Vazgeç</button>
           <button type="button" disabled={!ok} onClick={() => onSave(reason.trim())} className="rounded-xl border border-rose-300 bg-white px-4 py-2.5 text-sm font-bold text-rose-700 disabled:opacity-50">Bu iskontolarla kaydet</button>
           <button type="button" onClick={onFix} className="rounded-xl bg-[#006DBB] px-4 py-2.5 text-sm font-bold text-white">Önerilene göre düzelt</button>
         </div>
       </div>
+    </div>
+  );
+}
+
+/** Teklif penceresinde iskonto uyarıları + fazla iskonto sebebi: tek satır, dokununca kalemler. Uyarı ve sebep yoksa hiç görünmez */
+export function SavedDiscountAlert({ quote: q, quotes }: { quote: Quote; quotes: Quote[] }) {
+  const [rows, setRows] = useState<CheckRow[]>([]);
+  const [open, setOpen] = useState(false);
+  useEffect(() => { setRows([]); setOpen(false); }, [q.id, q.updatedAt, q.status]);
+  useEffect(() => {
+    let alive = true;
+    // Pencere açılış animasyonu bitsin; iptal teklifte bakılmaz
+    const t = q.status === 'iptal' ? undefined : setTimeout(() => { checkSavedQuote(q, quotes).then(r => { if (alive) setRows(r || []); }); }, 350);
+    return () => { alive = false; clearTimeout(t); };
+  }, [q.id, q.updatedAt, q.status, quotes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!rows.length && !q.discountNote) return null;
+  const red = rows.filter(r => r.level === 'red').length, warn = rows.length - red;
+  const hot = red > 0 || !!q.discountNote;
+  const by = [q.discountNoteBy, q.discountNoteAt && new Date(q.discountNoteAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ');
+  return (
+    <div className={`overflow-hidden rounded-xl border text-[13px] ${hot ? 'border-rose-200' : 'border-amber-200'}`}>
+      <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
+        className={`flex w-full items-center gap-2 px-3 py-2.5 text-left ${hot ? 'bg-rose-50 text-rose-900' : 'bg-amber-50 text-amber-900'}`}>
+        <AlertTriangle size={15} className="shrink-0" />
+        <span className="min-w-0 flex-1 truncate">
+          <b>{rows.length ? `İskonto: ${[red ? `${red} kritik` : '', warn ? `${warn} bakılmalı` : ''].filter(Boolean).join(', ')}` : 'Fazla iskonto'}</b>
+          {q.discountNote && ` · ${q.discountNote}`}
+        </span>
+        <ChevronDown size={16} className={`shrink-0 ${open ? 'rotate-180' : ''}`} />
+      </button>
+      {open && (
+        <div className="divide-y divide-slate-100 bg-white">
+          {q.discountNote && <div className="px-3 py-2 break-words text-slate-700"><b>Sebep:</b> {q.discountNote}{by && <div className="text-[11px] text-slate-500">{by}</div>}</div>}
+          {[...rows].sort((a, b) => LOOK[a.level].rank - LOOK[b.level].rank).map(r => (
+            <div key={r.item.id} className={`border-l-4 px-3 py-2 ${LOOK[r.level].edge}`}>
+              <div className="flex items-start gap-3"><span className="min-w-0 flex-1 break-words font-semibold text-slate-900">{r.item.productName}</span><Rates r={r} /></div>
+              {r.issues.map(x => <div key={x.text} className="mt-0.5 text-[12px] text-slate-600">{x.text}</div>)}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   );
 }
