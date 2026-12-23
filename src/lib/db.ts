@@ -90,6 +90,8 @@ const quoteToRow = (q: Quote): Row => ({
   imported: !!q.imported,
   payment_term: orNull(q.paymentTerm),
   follow_up_at: orNull(q.followUpAt),
+  // Eski sürümün önbelleğindeki teklifte alan yoktur: sütun hiç gönderilmez, sunucudaki sebep silinmez
+  ...(q.discountNote !== undefined ? { discount_note: q.discountNote } : {}),
   created_at: q.createdAt,
   updated_at: q.updatedAt,
 });
@@ -133,6 +135,9 @@ export const rowToQuote = (r: Row): Quote => ({
   approvedBy: r.approved_by ?? null,
   processedAt: r.processed_at ?? null,
   processedBy: r.processed_by ?? null,
+  discountNote: r.discount_note ?? null,
+  discountNoteBy: r.discount_note_by ?? null,
+  discountNoteAt: r.discount_note_at ?? null,
 });
 
 const noteToRow = (n: QuickNote): Row => ({

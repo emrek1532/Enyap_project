@@ -344,6 +344,10 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   /** Bakılmamış revize: teklif no'nun yanında kırmızı nokta + yazı */
   const revDot = (q: Quote) => revised?.has(q.id)
     ? <span className="ml-1.5 align-middle inline-block text-[11px] leading-none px-2 py-1 rounded-full font-bold whitespace-nowrap bg-rose-500 text-white">Revize geldi</span> : null;
+  // Fazla iskontoyla, sebep yazılarak kaydedilen teklif: küçük kırmızı işaret
+  const discMark = (q: Quote) => q.discountNote
+    ? <span title={`Fazla iskonto: ${q.discountNote}${q.discountNoteBy ? ` · ${q.discountNoteBy}` : ''}`} aria-label="Fazla iskontolu kaydedildi"
+        className="ml-1.5 align-middle inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-black leading-none text-white">%</span> : null;
   const revisedList = revised?.size ? quotes.filter(q => revised.has(q.id)).sort((a, b) => (b.revisedAt || '').localeCompare(a.revisedAt || '')) : [];
   const extraBadges = (q: Quote) => {
     if (!isPendingQuote(q)) return null;
@@ -559,7 +563,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               {/* Sol: no, ad (tek satır, sığmazsa "…"), şehir·tarih; sağ: tutar */}
               <div className="flex items-start justify-between gap-3">
                 <div className="min-w-0 flex-1">
-                  <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}{revDot(quote)}</button>
+                  <button onClick={() => setSelectedQuote(quote)} className="font-black text-[#173F73] text-base leading-tight tabular-nums">{quoteNo(quote)}{discMark(quote)}{revDot(quote)}</button>
                   <button onClick={() => setCustomerView(quote.customerName)} title={quote.customerName} className="block w-full truncate font-semibold text-slate-900 text-sm leading-snug text-left mt-0.5">{quote.customerName}</button>
                   <div className="text-[11px] text-slate-500 truncate">{quote.city || '-'} · {new Date(quote.createdAt).toLocaleDateString('tr-TR')}{approvedDay(quote) && <span className="text-[#008F79] font-semibold"> · Onay {approvedDay(quote)}</span>}</div>
                 </div>
@@ -612,7 +616,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
                 <tr key={quote.id} className={`transition-colors duration-150 hover:bg-[#EAF5FC]/70 ${selected.has(quote.id) ? 'bg-[#EAF5FC]' : 'bg-white'}`}>
                   <td className="hidden xl:table-cell py-3 pl-5 pr-1"><input type="checkbox" checked={selected.has(quote.id)} onChange={() => toggleSel(quote.id)} aria-label="Seç" className="w-4 h-4 rounded border-slate-300 accent-brand-500" /></td>
                   <td className="py-3 px-3 max-xl:pl-4 align-middle">
-                    <button onClick={() => setSelectedQuote(quote)} title="Teklifi aç" className="font-black text-[15px] text-[#173F73] hover:text-[#006DBB] whitespace-nowrap tabular-nums leading-tight transition-colors">{quoteNo(quote)}{revDot(quote)}</button>
+                    <button onClick={() => setSelectedQuote(quote)} title="Teklifi aç" className="font-black text-[15px] text-[#173F73] hover:text-[#006DBB] whitespace-nowrap tabular-nums leading-tight transition-colors">{quoteNo(quote)}{discMark(quote)}{revDot(quote)}</button>
                     <div className="xl:hidden text-[11px] text-slate-500 tabular-nums">{new Date(quote.createdAt).toLocaleDateString('tr-TR')}</div>
                   </td>
                   <td className="py-3 px-3">

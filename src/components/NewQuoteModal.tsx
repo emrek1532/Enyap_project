@@ -1,7 +1,7 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { flushSync } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { dayOf, localDay } from '../lib/dates';
-import { AlertTriangle, ArrowDown, ArrowUp, CheckCircle2, ChevronDown, FileText, FileUp, Info, Link2, ListChecks, ListPlus, Loader2, Plus, ShieldAlert, ShieldCheck, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, FileText, FileUp, ListPlus, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { Quote, QuoteItem, UserRole, Customer } from '../types';
 import { findCustomer } from '../lib/customers';
 import { CityInput } from './TextSuggest';
@@ -17,8 +17,8 @@ import { allowed, useAccess } from '../lib/access';
 import { supabase } from '../lib/supabase';
 import { shareQuoteWithMe } from '../lib/db';
 import { catalogCode, findPdfQuote, logOcrRead, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
-import { BrandNote, CheckRow, Suggestion, levelOf, runQuoteCheck, termClass, totalsMismatch } from '../lib/quoteCheck';
-import { SuggestMatchBox } from './SuggestMatchBox';
+import { CheckBase, CheckRow, Suggestion, baseCovers, evaluateCheck, isFixable, loadCheck, totalsMismatch } from '../lib/quoteCheck';
+import { DiscountConfirm, QuoteCheckCard } from './QuoteCheckCard';
 import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
 
 interface NewQuoteModalProps {
@@ -385,16 +385,37 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [pdfMeta, setPdfMeta] = useState<{ preparedBy?: string; date?: string } | null>(null);
-  // PDF'teki kalemlerin liste fiyatı ve liste iskontosuyla kontrolü (uyarı verir, kaydı engellemez)
-  const [pdfCheck, setPdfCheck] = useState<CheckRow[] | null>(null);
-  // Marka notları: iskonto kuralı ve toplu fiyat farkı (liste değişmiş)
-  const [pdfNotes, setPdfNotes] = useState<BrandNote[]>([]);
-  // Sorunsuz kalemler varsayılan kapalı ("✓ N kalem uyumlu" ile açılır)
-  const [showOkRows, setShowOkRows] = useState(false);
-  // Sorunu üstteki marka notunda yazılı kalemler (tekrar olmasın diye kapalı)
-  const [showNotedRows, setShowNotedRows] = useState(false);
-  // Kontrolün firma ve teklif no'su (öneri bağlanınca kontrol yeniden çalışır)
-  const checkCtx = useRef<{ customer: string | null; quoteNo: string | null; term: string | null }>({ customer: null, quoteNo: null, term: null });
+  // Teklif kontrolü (PDF'ten doldurulunca): okunan liste/geçmiş bilgisi. İskonto değişince sorgusuz yeniden hesaplanır
+  const [checkBase, setCheckBase] = useState<CheckBase | null>(null);
+  const [linked, setLinked] = useState<Map<string, string>>(new Map());
+  const checkItems = items.filter(it => it.productName.trim());
+  const checkCustomer = customerName.trim() || null;
+  const checkRows = useMemo<CheckRow[] | null>(() => checkBase && evaluateCheck(checkBase, checkItems, quotes).map(r => (linked.has(r.item.id) ? { ...r, suggest: undefined, linked: linked.get(r.item.id) } : r)),
+    [checkBase, items, quotes, linked]); // eslint-disable-line react-hooks/exhaustive-deps
+  const checkSeq = useRef(0);
+  // Form kapandıysa bekleyen denetim teklifi kaydetmesin
+  const aliveRef = useRef(true);
+  useEffect(() => { aliveRef.current = true; return () => { aliveRef.current = false; }; }, []);
+  // Firma, vade ya da kalemin kendisi (ad, kod, fiyat) değiştiyse bilgiler yeniden okunur
+  const reloadCheck = async (): Promise<CheckBase | null> => {
+    const seq = ++checkSeq.current;
+    const b = await loadCheck(checkItems, quotes, checkCustomer, checkBase?.quoteNo ?? null, paymentTerm);
+    if (b && seq === checkSeq.current) setCheckBase(b);
+    return b;
+  };
+  const checkStale = !!checkBase && !baseCovers(checkBase, checkItems, checkCustomer, paymentTerm);
+  useEffect(() => {
+    if (!checkStale) return;
+    const t = setTimeout(() => { reloadCheck().catch(() => null); }, 1200);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [checkStale, items, customerName, paymentTerm]);
+  const fixDiscounts = (rows: CheckRow[]) => {
+    const want = new Map(rows.filter(isFixable).map(r => [r.item.id, r.expected!]));
+    setItems(prev => prev.map(it => (want.has(it.id) ? { ...it, discount: want.get(it.id)! } : it)));
+  };
+  // Kritik (kırmızı) iskonto varken kaydetme: onay penceresi
+  const [confirmRows, setConfirmRows] = useState<CheckRow[] | null>(null);
   // PDF'teki teklif no sistemde zaten var mı (yeni teklif açarken)
   const [existing, setExisting] = useState<{ q: Quote; file: File } | null>(null);
 
@@ -409,17 +430,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     try {
       await setSupplierOurCode(s.id, row.code);
       await learnFromLinked(s.id).catch(() => 0);
-      // Marka kuralları kalemler birlikte değerlendirildiği için tüm kontrol yeniden çalışır
-      const prev = pdfCheck || [];
-      const res = await runQuoteCheck(prev.map(r => r.item), quotes, checkCtx.current.customer, checkCtx.current.quoteNo, paymentTerm || checkCtx.current.term).catch(() => null);
-      const linked = new Map(prev.filter(r => r.linked).map(r => [r.item.id, r.linked!]));
-      linked.set(row.item.id, `${s.list} · ${s.name}`);
-      if (res) {
-        setPdfCheck(res.rows.map(r => (linked.has(r.item.id) ? { ...r, suggest: undefined, linked: linked.get(r.item.id) } : r)));
-        setPdfNotes(res.notes);
-      } else {
-        setPdfCheck(p => p && p.map(r => (r.item.id === row.item.id ? { ...r, suggest: undefined, linked: linked.get(r.item.id) } : r)));
-      }
+      setLinked(m => new Map(m).set(row.item.id, `${s.list} · ${s.name}`));
+      await reloadCheck();
     } catch (e) {
       alert(`Bağlanamadı: ${e instanceof Error ? e.message : e}`);
     } finally {
@@ -427,26 +439,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     }
   };
 
-  // Vade peşin ↔ vadeli değişirse iskonto kontrolü o vadedeki geçmiş tekliflerle yeniden yapılır
-  useEffect(() => {
-    if (!pdfCheck || !paymentTerm) return;
-    const was = checkCtx.current.term;
-    if (was && termClass(was) === termClass(paymentTerm)) { checkCtx.current.term = paymentTerm; return; }
-    checkCtx.current.term = paymentTerm;
-    const prev = pdfCheck;
-    let alive = true;
-    runQuoteCheck(prev.map(r => r.item), quotes, checkCtx.current.customer, checkCtx.current.quoteNo, paymentTerm).then(res => {
-      if (!alive || !res) return;
-      const linked = new Map(prev.filter(r => r.linked).map(r => [r.item.id, r.linked!]));
-      setPdfCheck(res.rows.map(r => (linked.has(r.item.id) ? { ...r, suggest: undefined, linked: linked.get(r.item.id) } : r)));
-      setPdfNotes(res.notes);
-    }).catch(() => {});
-    return () => { alive = false; };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paymentTerm]);
-
   const fillFromPdf = async (file: File) => {
-    setPdfBusy(true); setPdfMsg(null); setPdfCheck(null); setPdfNotes([]); setShowOkRows(false); setShowNotedRows(false);
+    setPdfBusy(true); setPdfMsg(null); checkSeq.current++; setCheckBase(null); setLinked(new Map());
     try {
       const pdf = await readQuotePdf(file);
       if (!pdf.items.length && !pdf.quoteNumber) {
@@ -491,11 +485,11 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         setExisting(found ? { q: found, file } : null);
       }
       // Kontrolde kullanılacak firma: düzenlemede formdaki, yenide PDF'ten eşleşen
-      let checkCustomer: string | null = isEdit ? customerName : pdf.customerName;
+      let pdfCustomer: string | null = isEdit ? customerName : pdf.customerName;
       if (pdf.customerName && !isEdit) {
         const names = [...new Set([...customers.map(c => c.name), ...quotes.map(q => q.customerName)].filter(Boolean))];
         const name = matchCustomer(pdf.customerName, names) || titleTr(pdf.customerName.split(/\s+/).slice(0, 3).join(' '));
-        checkCustomer = name;
+        pdfCustomer = name;
         handleCustomerNameChange(name);
         if (!findCustomer(customers, name)) {
           const known = quotes.find(q => q.customerName === name)?.city;
@@ -515,10 +509,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         // Liste fiyatı + marka iskonto kuralı + geçmiş + bağsız ürünlere eşleşme önerisi
         const quoteNo = pdf.quoteNumber || (isEdit ? editQuote!.quoteNumber : null);
         const term = (pdf.paymentTerm && PAYMENT_TERMS.includes(pdf.paymentTerm) ? pdf.paymentTerm : paymentTerm) || null;
-        checkCtx.current = { customer: checkCustomer, quoteNo, term };
-        const res = await runQuoteCheck(pdf.items.map((it, k) => ({ ...it, id: ids[k] })), quotes, checkCustomer, quoteNo, term).catch(() => null);
-        setPdfCheck(res ? res.rows : null);
-        setPdfNotes(res ? res.notes : []);
+        setCheckBase(await loadCheck(pdf.items.map((it, k) => ({ ...it, id: ids[k] })), quotes, pdfCustomer?.trim() || null, quoteNo, term));
       }
       setPdfMeta({ preparedBy: pdf.preparedBy || undefined, date: pdf.date || undefined });
       // Kalem okunamadıysa (sıra boşluğu ya da genel toplam tutmuyor) uyarı sarı gösterilir
@@ -560,6 +551,24 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     if (!isEdit && (localMatch || remoteDup) && !window.confirm('Bu teklif numarası zaten kayıtlı. Yeni teklif açılmayacak; mevcut teklif güncellenecek. Devam edilsin mi?')) return;
     if (savedItems.some(item => !item.productName?.trim())) { setSaveErr('Malzeme adı boş olan kalemleri tamamlayın.'); return; }
 
+    // Son verilenden fazla / markanın çoğundan farklı iskonto varsa önce onay penceresi
+    if (!checkBase) { doSave(); return; }
+    const ask = (rows: CheckRow[]) => {
+      const red = rows.filter(r => r.level === 'red');
+      if (red.length) setConfirmRows(red); else saveRef.current();
+    };
+    if (!checkStale) { ask(checkRows || []); return; }
+    // Kalem/firma yeni değişti: güncel bilgiyle bakılır; bağlantı yoksa (en çok 6 sn) eldeki bilgiyle
+    setSaving(true);
+    Promise.race([reloadCheck().catch(() => null), new Promise<null>(r => setTimeout(() => r(null), 6000))])
+      .then(b => { if (!aliveRef.current) return; setSaving(false); ask(evaluateCheck(b || checkBase, checkItems, quotes)); });
+  };
+
+  /** reason: fazla iskonto bilerek kaydediliyorsa sebebi (kaydeden ve zamanı sunucu yazar) */
+  const doSave = (reason?: string) => {
+    // Kontrol yapılmadıysa eski sebep olduğu gibi kalır; yapıldıysa ve kritik yoksa silinir
+    const note: Partial<Quote> = reason ? { discountNote: reason, discountNoteBy: me?.fullName || null, discountNoteAt: new Date().toISOString() }
+      : checkBase ? { discountNote: null, discountNoteBy: null, discountNoteAt: null } : {};
     const filledItems = savedItems;
     if (pdfRead.current && filledItems.length < pdfRead.current.length) {
       logPdfItemLoss(typedNo || editQuote?.quoteNumber || '', pdfRead.current, filledItems.map(it => it.productName.trim()));
@@ -575,6 +584,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         customerName: customerName.trim(),
         city: city.trim(),
         items: filledItems,
+        ...note,
         ...(keepAmounts ? {} : {
           totalAmount: totalQuoteAmount,
           currency: quoteCurrency,
@@ -601,6 +611,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         customerName: customerName.trim(),
         city: city.trim(),
         items: filledItems,
+        ...note,
         totalAmount: totalQuoteAmount,
         currency: quoteCurrency,
         amountTry: totalsByCurrency.TRY,
@@ -628,6 +639,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
           customerName: customerName.trim(),
           city: city.trim(),
           items: filledItems,
+        ...note,
           totalAmount: totalQuoteAmount,
           currency: quoteCurrency,
           amountTry: totalsByCurrency.TRY,
@@ -660,6 +672,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       requestChannel: 'telefon',
       status: 'gonderildi',
       items: filledItems,
+        ...note,
       totalAmount: totalQuoteAmount,
       currency: quoteCurrency,
       amountTry: totalsByCurrency.TRY,
@@ -678,6 +691,9 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     onSaveQuote(newQuote, { fromPdf: !!pdfMeta });
     onClose();
   };
+  // Bekleyen denetimden sonra formun son hâli kaydedilsin
+  const saveRef = useRef(doSave);
+  saveRef.current = doSave;
 
   const fmt2 = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
@@ -733,138 +749,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
                 {pdfMsg.text}
               </div>
             )}
-            {pdfCheck && (() => {
-              // Kırmızı yok: sarı (bakılmalı) ve gri (bilgi)
-              const warnRows = pdfCheck.filter(r => r.issues.some(x => x.level === 'warn'));
-              const warnNotes = pdfNotes.filter(n => n.level === 'warn');
-              const warnCount = warnRows.length + warnNotes.length;
-              const infoOnly = !warnCount && (pdfNotes.length > 0 || pdfCheck.some(r => r.issues.length));
-              const discFix = pdfCheck.filter(r => r.expected !== undefined && Math.abs((r.item.discount || 0) - r.expected) >= 0.05);
-              const day = (iso: string) => (iso || '').slice(0, 10).split('-').reverse().join('.');
-              const tone = warnCount ? 'bg-amber-50 text-amber-900 border-amber-200' : 'bg-emerald-50 text-emerald-900 border-emerald-200';
-              const pctTr = (v: number) => `%${v.toLocaleString('tr-TR')}`;
-              const okCount = pdfCheck.filter(r => r.level === 'ok' && !r.linked).length;
-              const infoCount = pdfCheck.filter(r => r.level === 'info' && r.issues.length).length + pdfNotes.filter(n => n.level !== 'warn').length;
-              const moneyTr = (v: number, cur?: string) => `${v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${!cur || cur === 'TRY' ? 'TL' : cur}`;
-              const Pill = ({ cls, children }: { cls: string; children: React.ReactNode }) => (
-                <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold ${cls}`}>{children}</span>
-              );
-              // Her kalem ayrı kart: renkli sol kenar (sarı bakılmalı, gri bilgi, yeşil uyumlu); bu teklif ve önceki iskonto yan yana
-              const rowView = (r: CheckRow) => {
-                const disc = r.item.discount || 0;
-                const prevDiff = r.history && Math.abs(r.history.discount - disc) >= 0.05;
-                const edge = r.level === 'warn' ? 'border-l-amber-500' : r.level === 'info' ? 'border-l-slate-400' : 'border-l-emerald-500';
-                return (
-                  <div key={r.item.id} className={`rounded-xl border border-slate-200 border-l-4 ${edge} bg-white p-2.5 space-y-2`}>
-                    <div className="flex items-start justify-between gap-2">
-                      <div className="font-bold text-[13px] text-slate-900 leading-snug">{r.item.productName}</div>
-                      {r.level === 'warn' ? <Pill cls="bg-amber-100 text-amber-800"><AlertTriangle size={11} />Bakılmalı</Pill>
-                        : r.level === 'info' ? <Pill cls="bg-slate-100 text-slate-600"><Info size={11} />Bilgi</Pill>
-                        : <Pill cls="bg-emerald-100 text-emerald-700"><CheckCircle2 size={11} />Uyumlu</Pill>}
-                    </div>
-                    <div className="grid grid-cols-2 gap-2">
-                      <div className="rounded-lg bg-slate-50 px-2 py-1.5">
-                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">Bu teklif</div>
-                        <div className="text-base font-extrabold text-slate-900">{pctTr(disc)} <span className="text-[11px] font-semibold text-slate-500">iskonto</span></div>
-                      </div>
-                      <div className={`rounded-lg px-2 py-1.5 ${prevDiff ? 'bg-amber-50' : 'bg-slate-50'}`}>
-                        <div className="text-[10px] font-semibold uppercase tracking-wide text-slate-500">
-                          Önceki{r.history ? (r.history.own ? ' · bu firma' : '') : ''}{r.history?.otherTerm ? ` · ${r.history.otherTerm}` : ''}
-                        </div>
-                        {r.history ? (
-                          <>
-                            <div className={`text-base font-extrabold ${prevDiff ? 'text-amber-800' : 'text-slate-900'}`}>
-                              {pctTr(r.history.discount)}{r.history.price ? <span className="text-[11px] font-semibold text-slate-600"> · {moneyTr(r.history.price, r.history.currency)}</span> : null}
-                            </div>
-                            <div className="text-[11px] text-slate-500 leading-snug">{r.history.own ? '' : `${r.history.customer} · `}{day(r.history.date)} · No {r.history.quoteNumber}</div>
-                          </>
-                        ) : <div className="text-[12px] font-semibold text-slate-500 pt-0.5">İlk kez teklif ediliyor</div>}
-                      </div>
-                    </div>
-                    {r.list && (
-                      <div className="flex items-center gap-1 text-[11px] text-slate-500"><ListChecks size={12} />Fiyat listesi: <span className="font-semibold text-slate-700">{r.list.name}</span></div>
-                    )}
-                    {r.issues.map(x => (
-                      <div key={x.text} className={`flex items-start gap-1.5 rounded-lg px-2 py-1.5 text-[12px] ${x.level === 'warn' ? 'bg-amber-50 text-amber-900' : 'bg-slate-50 text-slate-600'}`}>
-                        {x.level === 'warn' ? <AlertTriangle size={13} className="mt-0.5 shrink-0 text-amber-600" /> : <Info size={13} className="mt-0.5 shrink-0 text-slate-400" />}
-                        <span>{x.text}</span>
-                      </div>
-                    ))}
-                    {r.linked && (
-                      <div className="flex items-start gap-1.5 rounded-lg bg-emerald-50 px-2 py-1.5 text-[12px] text-emerald-800">
-                        <Link2 size={13} className="mt-0.5 shrink-0" /><span>Fiyat listesine bağlandı: <b>{r.linked}</b></span>
-                      </div>
-                    )}
-                    {!r.linked && r.code && r.issues.some(x => x.kind === 'nolist') && (
-                      <SuggestMatchBox productName={r.item.productName} suggest={r.suggest || []} busyId={linking} onLink={s => linkSuggestion(r, s)} />
-                    )}
-                  </div>
-                );
-              };
-              // Sorunlu kalemler önce ve açık; sorunsuzlar tek düğmede toplanır
-              const okRows = pdfCheck.filter(r => r.level === 'ok' && !r.linked);
-              const notedRows = pdfCheck.filter(r => r.noted && r.level !== 'ok' && !r.issues.length && !r.linked);
-              const notedWarn = notedRows.some(r => r.level === 'warn');
-              const rest = pdfCheck.filter(r => !okRows.includes(r) && !notedRows.includes(r)).sort((a, b) => (a.level === 'warn' ? 0 : 1) - (b.level === 'warn' ? 0 : 1));
-              return (
-                <div className={`rounded-2xl border overflow-hidden ${warnCount ? 'border-amber-200' : 'border-emerald-200'}`}>
-                  {/* Başlık: tek bakışta durum + sayılar */}
-                  <div className={`flex flex-wrap items-center gap-2 px-3 py-2.5 ${tone}`}>
-                    {warnCount ? <ShieldAlert size={18} className="text-amber-600" /> : <ShieldCheck size={18} className="text-emerald-600" />}
-                    <div className="font-extrabold text-sm">{warnCount ? 'Teklif kontrolü' : infoOnly ? 'Önemli uyarı yok' : 'Her şey uyumlu'}</div>
-                    <div className="ml-auto flex flex-wrap gap-1">
-                      {warnCount > 0 && <Pill cls="bg-amber-500 text-white"><AlertTriangle size={11} />{warnCount} bakılmalı</Pill>}
-                      {infoCount > 0 && <Pill cls="bg-white text-slate-600 border border-slate-200"><Info size={11} />{infoCount} bilgi</Pill>}
-                      {okCount > 0 && <Pill cls="bg-emerald-600 text-white"><CheckCircle2 size={11} />{okCount} uyumlu</Pill>}
-                    </div>
-                  </div>
-                  <div className="bg-slate-50/60 p-2.5 space-y-2">
-                    {!warnCount && !infoOnly && (
-                      <div className="text-[12px] text-emerald-800">Fiyatlar ve iskontolar fiyat listeleriyle ve önceki tekliflerle uyumlu.</div>
-                    )}
-                    {/* Marka notları: firmanın bu markada son aldığı iskonto, toplu fiyat farkı */}
-                    {pdfNotes.map(n => (
-                      <div key={n.list + n.text} className={`flex items-start gap-1.5 rounded-xl border px-2.5 py-2 text-[12px] ${n.level === 'warn' ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
-                        {n.level === 'warn' ? <AlertTriangle size={14} className="mt-0.5 shrink-0 text-amber-600" /> : <Info size={14} className="mt-0.5 shrink-0 text-slate-400" />}
-                        <span>{n.text}</span>
-                      </div>
-                    ))}
-                    {rest.map(rowView)}
-                    {notedRows.length > 0 && (
-                      <button type="button" onClick={() => setShowNotedRows(v => !v)}
-                        className={`flex w-full items-center justify-between rounded-xl border px-2.5 py-2 text-[12px] font-bold ${notedWarn ? 'border-amber-200 bg-amber-50 text-amber-900' : 'border-slate-200 bg-white text-slate-600'}`}>
-                        <span className="flex items-center gap-1.5">{notedWarn ? <AlertTriangle size={14} className="text-amber-600" /> : <Info size={14} className="text-slate-400" />}Yukarıdaki notların kalemleri ({notedRows.length})</span>
-                        <span className="flex items-center gap-0.5 font-semibold">{showNotedRows ? 'Gizle' : 'Göster'}<ChevronDown size={14} className={showNotedRows ? 'rotate-180' : ''} /></span>
-                      </button>
-                    )}
-                    {showNotedRows && notedRows.map(rowView)}
-                    {okRows.length > 0 && (
-                      <button type="button" onClick={() => setShowOkRows(v => !v)}
-                        className="flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[12px] font-bold text-emerald-800">
-                        <span className="flex items-center gap-1.5"><CheckCircle2 size={14} />{okRows.length} kalem fiyat listesi ve önceki tekliflerle uyumlu</span>
-                        <span className="flex items-center gap-0.5 font-semibold">{showOkRows ? 'Gizle' : 'Göster'}<ChevronDown size={14} className={showOkRows ? 'rotate-180' : ''} /></span>
-                      </button>
-                    )}
-                    {showOkRows && okRows.map(rowView)}
-                    {warnCount > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 pt-1 text-[12px]">
-                        {discFix.length > 0 && (
-                          <button type="button" onClick={() => {
-                            const want = new Map(discFix.map(r => [r.item.id, r.expected!]));
-                            setItems(prev => prev.map(it => (want.has(it.id) ? { ...it, discount: want.get(it.id)! } : it)));
-                            setPdfCheck(prev => prev && prev.map(r => (want.has(r.item.id)
-                              ? (() => { const issues = r.issues.filter(x => x.kind !== 'discount'); const noted = r.noted?.price ? { price: r.noted.price } : undefined; return { ...r, item: { ...r.item, discount: want.get(r.item.id)! }, issues, noted, level: levelOf(issues, noted) }; })()
-                              : r)));
-                            setPdfNotes(prev => prev.filter(n => n.level !== 'warn' || !/iskonto|verilmiş/.test(n.text)));
-                          }} className="px-3 py-1.5 rounded-lg bg-amber-600 text-white font-bold">İskontoları önerilene göre düzelt ({discFix.length})</button>
-                        )}
-                        <span className="text-slate-500">Uyarılar kaydı engellemez; Mikro'daki gibi kalması gerekiyorsa doğrudan kaydedebilirsiniz.</span>
-                      </div>
-                    )}
-                  </div>
-                </div>
-              );
-            })()}
+            {checkRows && checkRows.length > 0 && <QuoteCheckCard rows={checkRows} linking={linking} onLink={linkSuggestion} onFix={fixDiscounts} />}
             {remoteDup && (
               <div className="text-xs rounded-md px-3 py-2.5 bg-amber-50 text-amber-900 border border-amber-300">
                 <b>Bu teklif sistemde zaten var:</b> {typedNo} · {remoteDup.customer} · {remoteDup.date} · {remoteDup.owner} ekledi.
@@ -1113,6 +998,10 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
           </button>
         </div>
       </div>
+      {confirmRows && createPortal(
+        <DiscountConfirm rows={confirmRows} onClose={() => setConfirmRows(null)}
+          onFix={() => { fixDiscounts(confirmRows); setConfirmRows(null); }}
+          onSave={reason => { setConfirmRows(null); doSave(reason); }} />, document.body)}
     </div>
   );
 };

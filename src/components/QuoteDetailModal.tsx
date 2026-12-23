@@ -121,6 +121,12 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
         {/* Modal Content */}
         <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
+          {q.discountNote && (
+            <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-rose-900 break-words">
+              <b>Fazla iskontoyla kaydedildi:</b> {q.discountNote}
+              {(q.discountNoteBy || q.discountNoteAt) && <div className="text-[11px] text-rose-700">{[q.discountNoteBy, q.discountNoteAt && new Date(q.discountNoteAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ')}</div>}
+            </div>
+          )}
           {q.reviewPending && (
             <div className="rounded-xl border border-sky-200 bg-sky-50 p-3 flex items-center gap-2 flex-wrap">
               <span className="flex-1 min-w-0 text-sky-900 font-semibold">Ekip yükledi, kontrolünüzü bekliyor. Kontrol edip üstteki "Resmi Teklif" ile PDF olarak müşteriye gönderin.</span>
