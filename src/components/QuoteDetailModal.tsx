@@ -17,7 +17,7 @@ import { useAccess } from '../lib/access';
 import { Cur, Totals, lineAmounts, sumLines } from '../lib/quoteTotals';
 import { ChatSplit } from './JobChat';
 import { markQuoteSeen } from '../lib/quoteNews';
-import type { QuoteRequest } from '../lib/requests';
+import { isHeld, type QuoteRequest } from '../lib/requests';
 import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
 import { usePriceChanges, PriceChange } from '../lib/priceWatch';
 
@@ -131,7 +131,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
         {/* Modal Content */}
         <ChatSplit job={{ quoteId: q.id, src: 'teklif' }} items={chatItems} className="p-4 sm:p-5 space-y-4 text-xs sm:text-sm">
           <SavedDiscountAlert quote={q} quotes={quotes} />
-          <ReviewBox key={`${q.id}|${q.reviewPending}|${q.reviseAt}`} q={q} readOnly={readOnly} onEdit={edit} onMarkReviewed={onMarkReviewed} onRevise={onRevise && (async (x, note) => { await onRevise(x, note); if (x.status === 'onaylandi' && linked) onClose(); })} onUndoReview={onUndoReview} onResubmit={onResubmit}
+          <ReviewBox key={`${q.id}|${q.reviewPending}|${q.reviseAt}`} q={q} readOnly={readOnly} onEdit={edit} onMarkReviewed={onMarkReviewed} onRevise={onRevise && (async (x, note) => { await onRevise(x, note); if (linked) onClose(); })} onUndoReview={onUndoReview} onResubmit={onResubmit}
             linked={linked} meId={me?.id} />
 
           {/* Stepper / Status Controller */}
@@ -323,6 +323,8 @@ const ReviewBox: React.FC<{
   const [busy, setBusy] = useState('');
   const [err, setErr] = useState('');
   const asked = isReviseAsked(q);
+  // Talepten gelen teklif: revize buradan da istenir, istek talebe döner (talepteki düğmeyle aynı kayıt)
+  const reqAsked = !!linked && linked.checkState === 'revize' && isHeld(linked);
   // Müşteri onaylı teklif: yönetici onayı elle geri almadan tek adımda revize isteyebilir (talebe bağlıysa hazırlayana döner)
   const approved = q.status === 'onaylandi';
   const reviseTo = linked ? linked.assignedTo : q.reviewBy || q.ownerId;
@@ -331,19 +333,26 @@ const ReviewBox: React.FC<{
   const checked = !q.reviewPending && !asked;
   const from = q.reviewBy || q.ownerId;
   const canUndo = checked && isAdmin && !!onUndoReview && !linked && q.status === 'gonderildi' && !!from && from !== meId;
-  if (checked && !canUndo && !canReviseApproved) return null;
+  const canReviseLinked = !!linked && isAdmin && !!onRevise && q.status === 'gonderildi' && !!linked.assignedTo && linked.assignedTo !== meId;
+  if (reqAsked) return (
+    <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2">
+      <div className="text-[13px] font-bold text-rose-800">Revize istendi</div>
+      {linked!.checkNote && <div className="mt-0.5 text-[13px] text-slate-800 whitespace-pre-wrap break-words"><b>Düzeltilecek:</b> {linked!.checkNote}</div>}
+    </div>
+  );
+  if (checked && !canUndo && !canReviseApproved && !canReviseLinked) return null;
   const run = async (label: string, job: () => Promise<void>) => {
     setBusy(label); setErr('');
     try { await job(); } catch (e: any) { setErr(e?.message || 'Olmadı, tekrar deneyin.'); }
     setBusy('');
   };
   const btn = 'h-9 px-2.5 sm:px-3 rounded-lg text-xs font-bold inline-flex items-center justify-center gap-1 whitespace-nowrap disabled:opacity-40';
-  const canRevise = canReviseApproved || (isAdmin && !!onRevise && q.status === 'gonderildi');
+  const canRevise = linked && !approved ? canReviseLinked : canReviseApproved || (isAdmin && !!onRevise && q.status === 'gonderildi');
   return (
     <div className={`rounded-xl border px-3 py-2 space-y-2 ${asked ? 'border-rose-200 bg-rose-50' : checked ? 'border-slate-200 bg-white' : 'border-sky-200 bg-sky-50'}`}>
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1.5">
       <div className="min-w-0">
-        <div className={`text-[13px] font-bold ${asked ? 'text-rose-800' : checked ? (approved ? 'text-slate-700' : 'text-emerald-700') : 'text-sky-900'}`}>{asked ? 'Revize istendi' : checked ? (approved ? 'Onaydan sonra değişiklik mi var?' : 'Kontrol edildi') : q.reviseNote ? 'Revize yüklendi · kontrol bekliyor' : 'Kontrol bekliyor'}</div>
+        <div className={`text-[13px] font-bold ${asked ? 'text-rose-800' : checked ? (approved || linked ? 'text-slate-700' : 'text-emerald-700') : 'text-sky-900'}`}>{asked ? 'Revize istendi' : checked ? (approved ? 'Onaydan sonra değişiklik mi var?' : linked ? (isHeld(linked) ? 'Kontrol bekliyor' : 'Değişiklik mi var?') : 'Kontrol edildi') : q.reviseNote ? 'Revize yüklendi · kontrol bekliyor' : 'Kontrol bekliyor'}</div>
         <div className="text-[11px] text-slate-600">
           {asked ? [q.reviseBy, q.reviseAt && new Date(q.reviseAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })].filter(Boolean).join(' · ')
             : isAdmin ? '' : 'Müşteriye göndermeden önce yöneticinin kontrolünü bekleyin.'}
@@ -364,6 +373,7 @@ const ReviewBox: React.FC<{
       </div>
       {q.reviseNote && <div className="rounded-lg bg-white border border-slate-200 px-2.5 py-1.5 text-[13px] text-slate-800 whitespace-pre-wrap break-words"><b>{asked ? 'Düzeltilecek:' : 'İstenen düzeltme:'}</b> {q.reviseNote}</div>}
       {asking && approved && <p className="text-xs font-semibold text-rose-700">{reviseApprovedHint(q)}</p>}
+      {asking && linked && <p className="text-[11px] text-slate-500">Talep "Revize istendi" olur, hazırlayana bildirim gider; teklif düzeltilip kontrol edilene dek Teklifler'de görünmez.</p>}
       {asking && <ReviseForm busy={busy} onCancel={() => setAsking(false)} onSend={note => run('Gönderiliyor…', () => onRevise!(q, note))} />}
       {err && <div className="text-xs font-semibold text-rose-700">{err}</div>}
     </div>
