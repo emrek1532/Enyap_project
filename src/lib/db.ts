@@ -345,6 +345,13 @@ export async function fetchQuoteRevisions(quoteId: string): Promise<QuoteRevisio
   }));
 }
 
+/** Her düzeltmenin numarası ve kaydedildiği an (kalemler okunmaz) */
+export async function fetchRevisionTimes(quoteId: string): Promise<{ rev: number; at: string }[]> {
+  const { data, error } = await supabase.from('quote_revisions').select('rev, created_at').eq('quote_id', quoteId).order('rev', { ascending: true }).limit(100);
+  if (error) throw error;
+  return (data || []).map((r: Row) => ({ rev: r.rev, at: r.created_at }));
+}
+
 /**
  * Supabase tek istekte en fazla 1000 satır döndürür; büyük tabloları
  * sayfa sayfa çekip birleştirir.
