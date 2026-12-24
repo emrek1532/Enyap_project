@@ -43,7 +43,7 @@ const CUR: Record<string, Currency> = { TL: 'TRY', TRY: 'TRY', USD: 'USD', EUR: 
 const NUM = String.raw`\d[\d.]*,\d+`;
 // 1 ) ÜRÜN ADI   500,00 ADET   23,00   28 0,00   16,56 TL   8.280,00 TL
 const CURS = String.raw`(TL|TRY|USD|EUR|EURO)`;
-interface Row { no: number; name: string; qty: number; unit: string; price: number; netUnit: number | null; total: number | null; cur: string; disc: number | null }
+interface Row { no: number; name: string; qty: number; unit: string; price: number; netUnit: number | null; total: number | null; cur: string; disc: number | null; discs: number[] }
 
 /**
  * Kalem satırını sağdan sola okur (sütun düzeni farklı PDF'lere dayanıklı):
@@ -75,6 +75,7 @@ function parseRow(raw: string): Row | null {
     total: trNum(t1[1]),
     cur: (t2 ? t2[2] : t1[2]).toUpperCase(),
     disc: discs.length ? 100 * (1 - discs.reduce((k, d) => k * (1 - d / 100), 1)) : null,
+    discs,
   };
 }
 
@@ -155,7 +156,9 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
     const colDisc = r.disc !== null && r.disc >= 0 && r.disc <= 100 ? Math.round(r.disc * 100) / 100 : null;
     let discount: number;
     if (colDisc !== null && (fromNet === null || Math.abs(colDisc - fromNet) < 0.5
-      || (r.total !== null && Math.abs(quantity * unitPrice * (1 - colDisc / 100) - r.total) < Math.max(0.05, r.total * 0.0005)))) {
+      || (r.total !== null && Math.abs(quantity * unitPrice * (1 - colDisc / 100) - r.total)
+        // Fiyat PDF'te 2 haneye yuvarlı: 0,073 "0,07" yazar, 300 adette 0,54 fark eder (69787'de %40 yerine %42,86 okunuyordu)
+        < Math.max(0.05, r.total * 0.0005, quantity * 0.005 * (1 - colDisc / 100) + 0.005)))) {
       discount = colDisc;
     } else if (fromNet !== null) {
       // Sütun yoksa: tam sayıya çok yakınsa tam sayı kabul edilir
@@ -182,6 +185,7 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
       unit: UNIT[r.unit.toLocaleUpperCase('tr').replace(/\.$/, '')] || 'Adet',
       unitPrice: unitPriceExact,
       discount,
+      ...(r.discs.length === 2 && r.discs[0] > 0 && r.discs[1] > 0 && discount === colDisc ? { printDisc: [r.discs[0], r.discs[1]] as [number, number] } : {}),
       vatRate: 20,
       totalPrice: Math.round(net * 1.2 * 100) / 100,
       currency,
@@ -332,7 +336,7 @@ const EMBED_PREFIX = 'enyap1:';
 
 export interface OwnPdfData {
   no: string; rev: number; customer: string; phone?: string; date?: string; term?: string; by?: string;
-  items: Pick<QuoteItem, 'productName' | 'printName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
+  items: Pick<QuoteItem, 'productName' | 'printName' | 'printDisc' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
 }
 
 export function embedQuoteData(d: OwnPdfData): string {
@@ -353,7 +357,7 @@ export function readOwnPdf(info: any, fileName = ''): PdfQuote | null {
     try {
       const d: OwnPdfData = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(kw.slice(EMBED_PREFIX.length)), c => c.charCodeAt(0))));
       const items: QuoteItem[] = d.items.map((it, i) => ({
-        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.printName ? { printName: String(it.printName) } : {}), ...(it.notes ? { notes: String(it.notes) } : {}),
+        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.printName ? { printName: String(it.printName) } : {}), ...(Array.isArray(it.printDisc) ? { printDisc: [Number(it.printDisc[0]) || 0, Number(it.printDisc[1]) || 0] as [number, number] } : {}), ...(it.notes ? { notes: String(it.notes) } : {}),
         quantity: Number(it.quantity) || 0, unit: it.unit || 'Adet', unitPrice: Number(it.unitPrice) || 0, discount: Number(it.discount) || 0,
         vatRate: 20, currency: it.currency || 'TRY', totalPrice: 0,
       }));

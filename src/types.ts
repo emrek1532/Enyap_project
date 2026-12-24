@@ -15,6 +15,8 @@ export interface QuoteItem {
   productName: string;
   /** Adın Mikro PDF'indeki yazılışı (çift boşluklar dahil); yalnız resmi teklif çıktısında kullanılır */
   printName?: string;
+  /** Mikro'da iki iskonto varsa (ör. %55 + %7) sütunlardaki yazılışı; `discount` ikisinin toplam etkisidir. Yalnız çıktıda kullanılır */
+  printDisc?: [number, number];
   quantity: number;
   unit: 'Adet' | 'Metre' | 'Takım' | 'Paket' | 'Kg' | 'Set';
   unitPrice: number;
