@@ -260,7 +260,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
           for (let i = 0; i < els.length; i++) {
             // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
             const canvas = await html2canvas(els[i], {
-              scale: 3, backgroundColor: '#ffffff', useCORS: true, logging: false,
+              scale: 4, backgroundColor: '#ffffff', useCORS: true, logging: false,
               ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
             });
             if (i > 0) pdf.addPage();
@@ -421,7 +421,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         <T x={10.33} y={263.95}>DÖVİZLİ İŞLEMLERDE FATURA TARİHİNDEKİ T.C.M.B SATIŞ DÖVİZ KURU GEÇERLİDİR.</T>
         {/* "TARİHİDEKİ" Mikro'da böyle yazıyor; kullanıcı birebir aynısını istedi, düzeltme */}
         <T x={10.33} y={268.82} b>ÖDEMESİ SİPARİŞLE BİRLİKTE KAPATILMAYAN ÜRÜNLER İÇİN SEVK TARİHİDEKİ FİYATLAR GEÇERLİDİR....</T>
-        <Img src="/teklif-markalar-net.jpg" alt="FAF, Norm Teknopomp, TDS, Armas, Moneks, Smart, Klepsan, Trakya Döküm"
+        <Img src="/teklif-markalar-hd.jpg" alt="FAF, Norm Teknopomp, TDS, Armas, Moneks, Smart, Klepsan, Trakya Döküm"
           x={18.12} y={273.98} w={173.57} h={12.45} />
       </Page>
     );
