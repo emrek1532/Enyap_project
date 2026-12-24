@@ -8,12 +8,13 @@ import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
 import { quoteAmountParts } from '../lib/money';
 import { formatTl, quoteTry, useRates } from '../lib/rates';
-import { quoteNo } from '../lib/quoteRules';
+import { quoteNo, revOf } from '../lib/quoteRules';
 import type { PurchaseOrder } from '../lib/purchases';
 import { markRequestSeen, useRequestNews } from '../lib/requestNews';
 import { markQuoteSeen, useQuoteNews } from '../lib/quoteNews';
 import { ChatSplit, ChatTag } from './JobChat';
-import { useJobChat, type JobRef } from '../lib/jobChat';
+import { isRevise, useJobChat, type JobRef } from '../lib/jobChat';
+import { fetchRevisionTimes } from '../lib/db';
 import { FlowBar, FlowTimeline, NOW_METRICS, METRIC_LABEL, Metric, PERIODS, Period, ReqFlow, RequestsStats, buildFlow, hitMetric, metricTime, periodRange } from './RequestsStats';
 import {
   Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, editRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
@@ -520,6 +521,7 @@ const RequestDetail: React.FC<{
           <pre className="whitespace-pre-wrap font-sans text-sm bg-slate-50 rounded-xl px-3 py-2 max-h-48 overflow-y-auto">{req.rawText}</pre>
         </div>
       )}
+      <ReviseNotes req={req} quote={flow.quote} />
       {req.files.length > 0 && (
         <div>
           <div className={label}>Dosyalar</div>
@@ -658,6 +660,50 @@ const CancelForm: React.FC<{ busy: string; onCancel: () => void; onSend: (reason
       <div className="flex gap-2">
         <button onClick={onCancel} className="px-3 py-2 rounded-xl border border-slate-200 text-sm font-bold text-slate-600">Vazgeç</button>
         <button onClick={() => onSend(reason)} disabled={!reason || !!busy} className="flex-1 py-2 rounded-xl bg-rose-600 text-white font-bold flex items-center justify-center gap-1.5 disabled:opacity-40">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <X className="w-4 h-4" />} {busy || 'Talebi iptal et'}</button>
+      </div>
+    </div>
+  );
+};
+
+/**
+ * Talep yazısının altında istenen revizeler: konuşmadaki "revize" kayıtları, teklifin aldığı numarayla (R1, R2…).
+ * Numara, istek ile tamamlanması arasında kaydedilen düzeltmeden bulunur (istenmeden yapılan düzeltmeler de R sayısını artırır, sıra numarası tutmaz).
+ */
+const ReviseNotes: React.FC<{ req: QuoteRequest; quote?: Quote }> = ({ req, quote }) => {
+  const chat = useJobChat();
+  const job: JobRef = { requestId: req.id, quoteId: req.quoteId, src: 'talep' };
+  const notes = (chat?.of(job) || []).filter(m => isRevise(m) && m.isQuestion);
+  const [times, setTimes] = useState<{ rev: number; at: string }[]>([]);
+  // Hiç revize istenmemiş talepte sorgu yok; eski istekler konuşmayla aynı sorgudan bir kez gelir
+  const had = !!req.checkNote || notes.length > 0;
+  const load = chat?.load;
+  useEffect(() => { if (had && load) load(job).catch(() => undefined); }, [had, load, req.id, req.quoteId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!had || !req.quoteId) return;
+    let off = false;
+    fetchRevisionTimes(req.quoteId).then(t => { if (!off) setTimes(t); }, () => undefined);
+    return () => { off = true; };
+  }, [had, req.quoteId, quote?.rev, notes.filter(n => n.doneAt).length]);
+  // Konuşma okunamadıysa en azından son istek görünür
+  const rows = notes.length ? notes.map(m => {
+    const from = Date.parse(m.createdAt), to = m.doneAt ? Date.parse(m.doneAt) + 60000 : 0;
+    const rev = Math.max(0, ...times.filter(t => Date.parse(t.at) > from && Date.parse(t.at) <= to).map(t => t.rev));
+    return { id: m.id, body: m.body, who: `${m.authorName} · ${new Date(m.createdAt).toLocaleString('tr-TR', { dateStyle: 'short', timeStyle: 'short' })}`, no: rev ? `R${revOf(quote?.quoteNumber) + rev}` : '', open: !m.doneAt };
+  }) : req.checkNote ? [{ id: 'son', body: req.checkNote, who: '', no: '', open: req.checkState === 'revize' }] : [];
+  if (!rows.length) return null;
+  return (
+    <div>
+      <div className={label}>İstenen revizeler</div>
+      <div className="rounded-xl bg-slate-50 divide-y divide-slate-200">
+        {rows.map(r => (
+          <div key={r.id} className="px-3 py-2">
+            <div className="flex items-center gap-2 text-[11px] text-slate-500">
+              <span className={`rounded-full px-2 py-0.5 font-bold ${r.open ? 'bg-rose-100 text-rose-700' : 'bg-brand-100 text-brand-700'}`}>{r.no || (r.open ? 'Düzeltme bekleniyor' : 'Revize')}</span>
+              <span className="min-w-0 truncate">{r.who}</span>
+            </div>
+            <div className="mt-1 text-sm whitespace-pre-wrap break-words">{r.body}</div>
+          </div>
+        ))}
       </div>
     </div>
   );
