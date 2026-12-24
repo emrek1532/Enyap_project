@@ -135,7 +135,7 @@ export const MikroUpload: React.FC<{
   };
 
   const infoMatches = useMemo(() => (info ? matchCariCustomers(info, customers) : []), [info, customers]);
-  const infoChanged = useMemo(() => infoMatches.map(m => mergeInfo(m.customer, m.row)).filter(Boolean) as Customer[], [infoMatches]);
+  const infoChanged = useMemo(() => infoMatches.map(m => mergeInfo(m.customer, m.row, true)).filter(Boolean) as Customer[], [infoMatches]);
   const saveInfo = async () => {
     if (!info) return;
     setBusy(true); setErr('');
@@ -196,7 +196,7 @@ export const MikroUpload: React.FC<{
                   {infoChanged.slice(0, 200).map(c => (
                     <div key={c.id} className="p-2.5 text-xs">
                       <div className="font-bold text-slate-800">{c.name}</div>
-                      <div className="text-slate-500">{[c.street, c.lane, c.postalCode, c.district, c.province].filter(Boolean).join(', ')}{c.taxNo ? ` · VD ${c.taxOffice || ''} ${c.taxNo}` : ''}</div>
+                      <div className="text-slate-500">{[c.street, c.lane, c.postalCode, c.district, c.province].filter(Boolean).join(', ')}{c.taxNo ? ` · VD ${c.taxOffice || ''} ${c.taxNo}` : ''}{c.fax ? ` · Faks ${c.fax}` : ''}</div>
                     </div>
                   ))}
                 </div>

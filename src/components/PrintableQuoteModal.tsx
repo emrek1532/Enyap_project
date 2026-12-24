@@ -306,6 +306,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   const quoteDate = trDate(new Date(quote.createdAt));
   const stamp = `${trDate(printedAt)} ${printedAt.toLocaleTimeString('tr-TR')}`;
   const [area, phoneNo] = splitPhone((quote.customerPhone || '').trim() || customer?.phone || '');
+  const [faxArea, faxNo] = splitPhone(customer?.fax || '');
   const paymentTerm = quote.paymentTerm ? quote.paymentTerm.toLocaleUpperCase('tr-TR').replace(/G[ÜU]N$/, 'Gün') : '';
 
   const renderPage = (pi: number) => {
@@ -370,7 +371,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         {/* Uzun ünvan Mikro'daki gibi tek satırda kalır, Teklif No'dan önce kesilir */}
         <T x={36.24} y={37.3} w={85.73} b>{quote.customerName.toLocaleUpperCase('tr-TR')}</T>
         <T x={9.02} y={46.57} b>Tel</T><T x={26.59} y={46.27} b>:</T><T x={36.24} y={45.76} b>{area}</T><T x={47.62} y={46.02} b>{phoneNo}</T>
-        <T x={9.02} y={53.17} b>Faks</T><T x={26.59} y={53.17} b>:</T><T x={36.24} y={52.62} b>{area}</T>
+        <T x={9.02} y={53.17} b>Faks</T><T x={26.59} y={53.17} b>:</T><T x={36.24} y={52.62} b>{faxNo ? faxArea : area}</T><T x={47.62} y={52.62} b>{faxNo}</T>
         <T x={136.54} y={37.3} b>Teklif No</T><T x={166.29} y={37.3} b>:</T><T x={175.18} y={37.3} b>{revBase(quote.quoteNumber)}</T>
         <T x={136.78} y={45.76} b>Teklif Tarihi</T><T x={166.29} y={45.76} b>:</T><T x={175.18} y={45.76} b>{quoteDate}</T>
         <T x={136.52} y={52.62} b>Vade Tarihi</T><T x={174.33} y={52.62} b>{paymentTerm}</T>

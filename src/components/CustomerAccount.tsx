@@ -210,7 +210,7 @@ export const CustomerAccount: React.FC<{
   const lastQuote = allQuotes[0]?.createdAt;
   const mapsUrl = `https://www.google.com/maps/search/${encodeURIComponent(`${customer.name} ${customer.city || ''}`)}`;
   // Kart içinde düzenleme: kaleme basınca alanlar kutuya döner (sayfa değişmez)
-  const blank = () => ({ name: customer.name, city: customer.city || '', contactPerson: customer.contactPerson || '', phone: customer.phone || '', email: customer.email || '', mikroCode: customer.mikroCode || '', notes: customer.notes || '' });
+  const blank = () => ({ name: customer.name, city: customer.city || '', contactPerson: customer.contactPerson || '', phone: customer.phone || '', fax: customer.fax || '', email: customer.email || '', mikroCode: customer.mikroCode || '', notes: customer.notes || '' });
   const [edit, setEdit] = useState<ReturnType<typeof blank> | null>(null);
   const [editErr, setEditErr] = useState<string | null>(null);
   const startEdit = () => { setEdit(blank()); setEditErr(null); };
@@ -218,7 +218,7 @@ export const CustomerAccount: React.FC<{
     if (!edit || !onSaveCustomer) return;
     const name = edit.name.trim();
     if (!name) { setEditErr('Firma adı boş olamaz.'); return; }
-    const err = onSaveCustomer({ ...customer, name, city: edit.city.trim(), contactPerson: edit.contactPerson.trim(), phone: edit.phone.trim(), email: edit.email.trim(), mikroCode: edit.mikroCode.trim() || undefined, notes: edit.notes.trim(), updatedAt: new Date().toISOString() });
+    const err = onSaveCustomer({ ...customer, name, city: edit.city.trim(), contactPerson: edit.contactPerson.trim(), phone: edit.phone.trim(), fax: edit.fax.trim(), email: edit.email.trim(), mikroCode: edit.mikroCode.trim() || undefined, notes: edit.notes.trim(), updatedAt: new Date().toISOString() });
     if (err) setEditErr(err); else setEdit(null);
   };
   const inp = 'w-full px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm text-slate-900 focus:outline-none focus:ring-2 focus:ring-brand-500/20 focus:border-brand-400';
@@ -290,6 +290,7 @@ export const CustomerAccount: React.FC<{
                       {field('Şehir', <CityInput value={edit.city} onChange={v => setEdit({ ...edit, city: v })} className={inp} />)}
                       {field('Yetkili', <input value={edit.contactPerson} onChange={e => setEdit({ ...edit, contactPerson: e.target.value })} className={inp} />)}
                       {field('Telefon', <input type="tel" inputMode="tel" value={edit.phone} onChange={e => setEdit({ ...edit, phone: e.target.value })} className={inp} />)}
+                      {field('Faks', <input type="tel" inputMode="tel" value={edit.fax} onChange={e => setEdit({ ...edit, fax: e.target.value })} className={inp} />)}
                       {field('E-posta', <input type="email" value={edit.email} onChange={e => setEdit({ ...edit, email: e.target.value })} className={inp} />)}
                       {field('Mikro cari kodu', <input value={edit.mikroCode} onChange={e => setEdit({ ...edit, mikroCode: e.target.value })} className={inp} />)}
                     </div>
@@ -307,6 +308,7 @@ export const CustomerAccount: React.FC<{
                 {infoRow(MapPin, 'Şehir', customer.city)}
                 {infoRow(User, 'Yetkili', customer.contactPerson)}
                 {infoRow(Phone, 'Telefon', phone && <a href={`tel:${phone}`} className="text-brand-700 hover:underline">{phone}</a>)}
+                {customer.fax && infoRow(Phone, 'Faks', customer.fax)}
                 {infoRow(Mail, 'E-posta', customer.email && <a href={`mailto:${customer.email}`} className="text-brand-700 hover:underline break-all">{customer.email}</a>)}
                 {addressLine(customer) && infoRow(MapPin, 'Adres', addressLine(customer))}
                 {taxLine(customer) && infoRow(Landmark, 'Vergi', taxLine(customer))}

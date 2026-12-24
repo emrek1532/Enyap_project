@@ -144,6 +144,8 @@ export interface Customer {
   province?: string;
   taxOffice?: string;
   taxNo?: string;
+  /** Faks: resmi teklifte yazılır (Mikro PDF'inden, cari listesinden ya da elle) */
+  fax?: string;
   createdAt: string;
   updatedAt: string;
   /** Son değiştiren (ad soyad; veritabanı yazar) */

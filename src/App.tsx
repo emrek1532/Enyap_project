@@ -44,6 +44,7 @@ import {
   resubmitQuote,
 } from './lib/db';
 import { findCustomer } from './lib/customers';
+import { mikroPhone } from './lib/mikroPhone';
 import { AuthScreen } from './components/AuthScreen';
 import { Header, BandTools } from './components/Header';
 import type { ActiveTab } from './components/Sections';
@@ -570,8 +571,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   }, [performSync]);
 
   // Teklif/siparişte geçen firma listede yoksa müşteri olarak ekle
-  const newCustomerFor = (name: string, city: string, contact?: string, phone?: string): Customer | null => {
-    if (!name.trim() || findCustomer(data.customers, name)) return null;
+  const newCustomerFor = (name: string, city: string, contact?: string, phone?: string, faxRaw?: string): Customer | null => {
+    const fax = faxRaw ? mikroPhone(faxRaw) : '';
+    const known = name.trim() ? findCustomer(data.customers, name) : null;
+    // Kayıtlı müşteride faks boşsa Mikro PDF'indeki yazılır (dolu olana dokunulmaz)
+    if (known) return fax && !known.fax ? { ...known, fax, updatedAt: new Date().toISOString() } : null;
+    if (!name.trim()) return null;
     const now = new Date().toISOString();
     return {
       id: 'cus-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
@@ -579,6 +584,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       city: city || '',
       contactPerson: contact || '',
       phone: phone || '',
+      fax,
       createdAt: now,
       updatedAt: now,
     };
@@ -586,7 +592,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
   const addCustomerLocally = (customer: Customer | null) => {
     if (!customer) return;
-    mutate(d => ({ ...d, customers: [...(d.customers || []), customer] }));
+    mutate(d => ({ ...d, customers: [...(d.customers || []).filter(c => c.id !== customer.id), customer] }));
   };
 
   // Customers
@@ -820,7 +826,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSaveQuote = (saved: Quote) => {
+  const handleSaveQuote = (saved: Quote, opts?: { fax?: string }) => {
     // Mevcut teklifin üstüne yazıldıysa revizyon sayısı hemen artar (veritabanı da aynısını yapar)
     const prevQ = data.quotes.find(q => q.id === saved.id);
     const newQuote = prevQ ? { ...saved, rev: nextRev(prevQ, saved) } : saved;
@@ -846,7 +852,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       `${newQuote.customerName} için ${newQuote.quoteNumber} nolu talep oluşturuldu.`,
       'sky'
     );
-    const customer = newCustomerFor(newQuote.customerName, newQuote.city, newQuote.customerContact, newQuote.customerPhone);
+    const customer = newCustomerFor(newQuote.customerName, newQuote.city, newQuote.customerContact, newQuote.customerPhone, opts?.fax);
     addCustomerLocally(customer);
     mutate(d => ({
       ...d,
@@ -899,7 +905,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
 
   // Mevcut teklifi düzenle / revize et
-  const handleUpdateQuote = (edited: Quote, opts?: { fromPdf: boolean }) => {
+  const handleUpdateQuote = (edited: Quote, opts?: { fromPdf: boolean; fax?: string }) => {
     // Düzenleme açıkken başka cihazdan durum değiştiyse (onay/iptal) eski durum geri yazılmaz
     const latest = data.quotes.find(q => q.id === edited.id);
     const merged = latest && editingQuote && edited.status === editingQuote.status && latest.status !== editingQuote.status
@@ -913,7 +919,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       `${updated.customerName} için ${updated.quoteNumber} nolu teklif güncellendi.`,
       'amber'
     );
-    const customer = newCustomerFor(updated.customerName, updated.city, updated.customerContact, updated.customerPhone);
+    const customer = newCustomerFor(updated.customerName, updated.city, updated.customerContact, updated.customerPhone, opts?.fax);
     addCustomerLocally(customer);
     mutate(d => ({
       ...d,

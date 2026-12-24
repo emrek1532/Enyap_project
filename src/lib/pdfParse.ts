@@ -17,6 +17,8 @@ export interface PdfQuote {
   totals: { USD: number; EUR: number; TRY: number } | null;
   /** Telefon (Tel: satırı) */
   phone?: string | null;
+  /** Faks (Faks: satırı) */
+  fax?: string | null;
   /** İskonto sonrası KDV hariç ara toplam ve KDV (para birimine göre) */
   netTotals?: { USD: number; EUR: number; TRY: number } | null;
   vat?: { USD: number; EUR: number; TRY: number } | null;
@@ -113,8 +115,9 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
   };
   const netTotals = triple(String.raw`Ara\s*Toplam`);
   const vat = triple('KDV');
-  const telRaw = pick(/Tel[ \t]*:?[ \t]*([\d()+][\d \t()+-]{6,}\d)/);
-  const phone = telRaw && telRaw.replace(/\D/g, '').length >= 7 ? telRaw.replace(/\s+/g, ' ').trim() : null;
+  const telNo = (re: RegExp) => { const v = pick(re); return v && v.replace(/\D/g, '').length >= 7 ? v.replace(/\s+/g, ' ').trim() : null; };
+  const phone = telNo(/Tel[ \t]*:?[ \t]*([\d()+][\d \t()+-]{6,}\d)/);
+  const fax = telNo(/Faks[ \t]*:?[ \t]*([\d()+][\d \t()+-]{6,}\d)/);
 
   const items: QuoteItem[] = [];
   const seen = new Set<number>();
@@ -212,6 +215,7 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
     items,
     totals,
     phone,
+    fax,
     netTotals,
     vat,
     lineTotals: items.map(it => totalOf.get(it.id) ?? null),
