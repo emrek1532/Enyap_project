@@ -57,6 +57,31 @@ export async function pdfLines(data: ArrayBuffer): Promise<string[]> {
 }
 
 /**
+ * Mikro bazı adları çift boşlukla yazar; pdf.js yazı okurken bunu teke indirir. Sayfanın çizim komutlarında boşluklar
+ * durduğu için oradan alınır (`printName`: yalnız resmi teklif çıktısında kullanılır, ad tek boşluklu kalır).
+ */
+async function addWrittenNames(file: File, q: PdfQuote): Promise<void> {
+  const doc = await openPdf(await file.arrayBuffer());
+  try {
+    const { OPS } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+    const written = new Map<string, string>();
+    for (let p = 1; p <= doc.numPages; p++) {
+      const page = await doc.getPage(p);
+      const ops = await page.getOperatorList();
+      ops.fnArray.forEach((fn: number, i: number) => {
+        if (fn !== OPS.showText) return;
+        const s = fixGlyphs((ops.argsArray[i][0] as any[]).map(g => (g && typeof g === 'object' ? g.unicode || '' : '')).join('')).trim();
+        if (/\s{2}/.test(s)) written.set(s.replace(/\s+/g, ' '), s);
+      });
+      page.cleanup();
+    }
+    for (const it of q.items) { const w = written.get(it.productName.replace(/\s+/g, ' ').trim()); if (w) it.printName = w; }
+  } finally {
+    doc.loadingTask.destroy();
+  }
+}
+
+/**
  * PDF'i okur. Kalem satırları kurallı okunamazsa (farklı PDF düzeni) metin sunucudaki
  * yapay zekaya gönderilir; o da kalemleri çıkarır. Okunamayan PDF metni tanı için kaydedilir.
  */
@@ -67,6 +92,7 @@ export async function readQuotePdf(file: File, opts: { ai?: boolean } = {}): Pro
   const own = readOwnPdf(info, file.name);
   const lines = await pdfLines(await file.arrayBuffer());
   const q = readPdfLines(lines, own, file.name);
+  if (q.items.length) await addWrittenNames(file, q).catch(() => undefined);
   if (opts.ai !== false) logPdfRead(file, q, lines.length);
   if (q.items.length || own || opts.ai === false || !lines.length) return q;
 

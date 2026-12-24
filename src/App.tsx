@@ -45,6 +45,7 @@ import {
 } from './lib/db';
 import { findCustomer } from './lib/customers';
 import { mikroPhone } from './lib/mikroPhone';
+import { keepItems } from './lib/mikroNames';
 import { AuthScreen } from './components/AuthScreen';
 import { Header, BandTools } from './components/Header';
 import type { ActiveTab } from './components/Sections';
@@ -826,9 +827,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     })();
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const handleSaveQuote = (saved: Quote, opts?: { fax?: string }) => {
+  const handleSaveQuote = (toSave: Quote, opts?: { fax?: string }) => {
     // Mevcut teklifin üstüne yazıldıysa revizyon sayısı hemen artar (veritabanı da aynısını yapar)
-    const prevQ = data.quotes.find(q => q.id === saved.id);
+    const prevQ = data.quotes.find(q => q.id === toSave.id);
+    const saved = { ...toSave, items: keepItems(prevQ?.items, toSave.items) };
     const newQuote = prevQ ? { ...saved, rev: nextRev(prevQ, saved) } : saved;
     // Talepten hazırlandıysa talep "Teklif yüklendi" olur ve teklife bağlanır.
     // Yönetici olmayan hazırladıysa teklif önce onaya gider (talep "Onay bekliyor"; teklif onaylanana dek Teklifler'de görünmez)
@@ -908,6 +910,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const handleUpdateQuote = (edited: Quote, opts?: { fromPdf: boolean; fax?: string }) => {
     // Düzenleme açıkken başka cihazdan durum değiştiyse (onay/iptal) eski durum geri yazılmaz
     const latest = data.quotes.find(q => q.id === edited.id);
+    edited = { ...edited, items: keepItems(latest?.items, edited.items) };
     const merged = latest && editingQuote && edited.status === editingQuote.status && latest.status !== editingQuote.status
       ? { ...edited, status: latest.status, lostReason: latest.lostReason }
       : edited;

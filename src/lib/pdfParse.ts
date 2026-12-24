@@ -332,7 +332,7 @@ const EMBED_PREFIX = 'enyap1:';
 
 export interface OwnPdfData {
   no: string; rev: number; customer: string; phone?: string; date?: string; term?: string; by?: string;
-  items: Pick<QuoteItem, 'productName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
+  items: Pick<QuoteItem, 'productName' | 'printName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
 }
 
 export function embedQuoteData(d: OwnPdfData): string {
@@ -353,7 +353,7 @@ export function readOwnPdf(info: any, fileName = ''): PdfQuote | null {
     try {
       const d: OwnPdfData = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(kw.slice(EMBED_PREFIX.length)), c => c.charCodeAt(0))));
       const items: QuoteItem[] = d.items.map((it, i) => ({
-        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.notes ? { notes: String(it.notes) } : {}),
+        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.printName ? { printName: String(it.printName) } : {}), ...(it.notes ? { notes: String(it.notes) } : {}),
         quantity: Number(it.quantity) || 0, unit: it.unit || 'Adet', unitPrice: Number(it.unitPrice) || 0, discount: Number(it.discount) || 0,
         vatRate: 20, currency: it.currency || 'TRY', totalPrice: 0,
       }));

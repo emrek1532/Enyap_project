@@ -1,7 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal, flushSync } from 'react-dom';
+import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
+import { printName } from '../lib/mikroNames';
+import { spacing } from '../lib/mikroType';
 import { fileFirm } from '../lib/fileFirm';
 import { revBase, revOf } from '../lib/quoteRules';
 import { OWN_CREATOR, embedQuoteData } from '../lib/pdfParse';
@@ -28,7 +30,7 @@ interface Line {
   discAmount: number;
   net: number;
   cur: Cur;
-  nameRows: string[]; // ürün adının sayfadaki satırları
+  name: string;
 }
 
 /*
@@ -40,36 +42,10 @@ const FONT_PT = 8.04;
 const ROW_BASE = 72.92;
 const ROW_PITCH = 5.03;
 const ROWS_PER_PAGE = 28;
-/** Ürün tanımı sütununun genişliği (mm) */
-const NAME_WIDTH_MM = 86.23;
-/** Ölçüm yapılamazsa (eski tarayıcı) bir satıra sığan yaklaşık karakter sayısı */
-const NAME_CHARS_PER_ROW = 52;
-
-/**
- * Ürün adını 86 mm'lik sütuna sığan satırlara böler (gerçek yazı genişliğiyle). Sayfada da bu satırlar
- * aynen yazılır, tarayıcı ayrıca bölmez: sayılan satır ile görünen satır hep aynıdır, kalem altında boşluk kalmaz.
- * Alt satıra yalnız işaret kalıyorsa (")") Mikro'daki gibi yazılmaz.
- */
-let measureCtx: CanvasRenderingContext2D | null | undefined;
-function splitName(name: string): string[] {
-  if (measureCtx === undefined) {
-    measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
-  }
-  const ctx = measureCtx;
-  // Yazı tipi sonradan inebilir: her ölçümde yeniden verilir
-  if (ctx) ctx.font = "8.04pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
-  const maxPx = (NAME_WIDTH_MM / 25.4) * 96;
-  const fits = (t: string) => (ctx ? ctx.measureText(t).width <= maxPx : t.length <= NAME_CHARS_PER_ROW);
-  const rows: string[] = [];
-  // Addaki çift boşluklar korunur (Mikro'daki gibi)
-  for (const word of name.trim().match(/\s*\S+/g) || []) {
-    const next = rows.length ? rows[rows.length - 1] + word : word;
-    if (rows.length && fits(next)) rows[rows.length - 1] = next;
-    else rows.push(word.trim());
-  }
-  if (rows.length > 1 && !/[\p{L}\p{N}]/u.test(rows[rows.length - 1])) rows.pop();
-  return rows.length ? rows : [''];
-}
+/** Mikro'nun kestiği kutular (mm): sol, sağ, taban çizgisinin üstü ve altı. Sığmayan yazı alt satıra geçmez, kesilir */
+type Clip = readonly [number, number, number, number];
+const NAME_CLIP: Clip = [16.933, 103.166, 2.542, 0.633];
+const FIRM_CLIP: Clip = [36.237, 121.962, 2.629, 0.673];
 
 const num = (v: number) =>
   v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -108,22 +84,59 @@ const fileNameFor = (q: Quote) => {
 /** Punto → yazı kutusunun (satır yüksekliği 1) üstünden taban çizgisine uzaklık, mm (Arimo/Arial) */
 const baseOffset = (pt: number) => pt * (25.4 / 72) * 0.8465;
 
+/**
+ * Aynı şablon iki türlü çizilir: PDF için ekran dışındaki HTML kopya (ölçüler oradan okunur) ve ekranda/yazdırmada görünen
+ * vektör (SVG) sayfa. Küçültülmüş HTML'de telefon çizgileri tam piksele yuvarlayıp kalınlaştırıyor, yazıları kaydırıyordu.
+ */
+const Vector = React.createContext(false);
+/** SVG birimi: 1 mm = 10 (çok küçük yazı boyutunu bazı tarayıcılar kabul etmiyor) */
+const U = 10;
+
+const Page: React.FC<{ children: React.ReactNode }> = ({ children }) => React.useContext(Vector)
+  ? <svg className="rq-page rq-svg" viewBox={`0 0 ${210 * U} ${297 * U}`} role="img" aria-label="Fiyat teklifi">{children}</svg>
+  : <div className="rq-page">{children}</div>;
+
+/** Resim, dolu kutu ve çerçeve: sol, üst, genişlik, yükseklik (mm) */
+interface Area { x: number; y: number; w: number; h: number }
+const css = ({ x, y, w, h }: Area) => ({ left: `${x}mm`, top: `${y}mm`, width: `${w}mm`, height: `${h}mm` });
+const Img: React.FC<Area & { src: string; alt: string }> = ({ src, alt, ...a }) => React.useContext(Vector)
+  ? <image href={src} x={a.x * U} y={a.y * U} width={a.w * U} height={a.h * U} preserveAspectRatio="none" />
+  : <img src={src} alt={alt} className="rq-img" style={css(a)} />;
+const Fill: React.FC<Area> = a => React.useContext(Vector)
+  ? <rect x={a.x * U} y={a.y * U} width={a.w * U} height={a.h * U} />
+  : <div className="rq-fill" style={css(a)} />;
+const Box: React.FC<Area> = a => React.useContext(Vector)
+  ? <rect x={(a.x + 0.127) * U} y={(a.y + 0.127) * U} width={(a.w - 0.254) * U} height={(a.h - 0.254) * U} rx={2.646 * U} fill="none" stroke="#000" strokeWidth={0.254 * U} />
+  : <div className="rq-box" style={css(a)} />;
+
 /** Mikro'daki gibi mm cinsinden konumlanmış tek satır yazı: sol (x) ya da sağ (r) kenar, taban çizgisi (y).
- *  PDF'e çizerken (`pdfPageText.ts`) data-* içindeki ölçüler aynen kullanılır. `w`: taşan kısım kesilir */
+ *  PDF'e çizerken (`pdfPageText.ts`) data-* içindeki ölçüler aynen kullanılır. `clip`: taşan kısım kesilir */
 const T: React.FC<{
-  x?: number; r?: number; y: number; w?: number;
+  x?: number; r?: number; y: number; clip?: Clip;
   b?: boolean; i?: boolean; red?: boolean; size?: number;
   children?: React.ReactNode;
-}> = ({ x, r, y, w, b, i, red, size = FONT_PT, children }) => (
+}> = ({ x, r, y, clip, b, i, red, size = FONT_PT, children }) => {
+  if (React.useContext(Vector)) {
+    const s = React.Children.toArray(children).join('').trimEnd();
+    if (!s) return null;
+    const text = (
+      <text x={(x ?? r!) * U} y={y * U} textAnchor={r !== undefined ? 'end' : undefined} fontSize={size * (25.4 / 72) * U}
+        fontWeight={b ? 700 : 400} fontStyle={i ? 'italic' : undefined} fill={red ? '#ff0000' : '#000'}
+        letterSpacing={spacing(s, b ? (i ? 'bolditalic' : 'bold') : 'normal', size) * U}>{s}</text>
+    );
+    if (!clip) return text;
+    const [cx, cy, cw, ch] = [clip[0] * U, (y - clip[2]) * U, (clip[1] - clip[0]) * U, (clip[2] + clip[3]) * U];
+    return <svg x={cx} y={cy} width={cw} height={ch} viewBox={`${cx} ${cy} ${cw} ${ch}`} overflow="hidden">{text}</svg>;
+  }
+  return (
   <div
     className="rq-t"
-    data-x={x} data-r={r} data-y={y} data-pt={size}
+    data-x={x} data-r={r} data-y={y} data-pt={size} data-clip={clip && [clip[0], y - clip[2], clip[1] - clip[0], clip[2] + clip[3]].join(' ')}
     style={{
       left: x !== undefined ? `${x}mm` : undefined,
       right: r !== undefined ? `${210 - r}mm` : undefined,
-      top: `${y - baseOffset(size)}mm`,
-      width: w !== undefined ? `${w}mm` : undefined,
-      overflow: w !== undefined ? 'hidden' : undefined,
+      top: `${y - baseOffset(size) - (clip ? 0.5 : 0)}mm`,
+      ...(clip && x !== undefined ? { width: `${clip[1] - x}mm`, overflow: 'hidden', padding: '0.5mm 0' } : {}),
       whiteSpace: 'pre',
       fontWeight: b ? 700 : 400,
       fontStyle: i ? 'italic' : 'normal',
@@ -133,27 +146,36 @@ const T: React.FC<{
   >
     {children}
   </div>
-);
+  );
+};
 
-/** Yatay çizgi (y: üst kenar) */
-const HLine: React.FC<{ y: number; x1?: number; x2?: number; h?: number }> = ({ y, x1 = 8.21, x2 = 203.2, h = 0.35 }) => (
-  <div className="rq-hl" style={{ top: `${y}mm`, left: `${x1}mm`, width: `${x2 - x1}mm`, height: `${h}mm` }} />
+/** Yatay çizgi. Mikro her çizgiyi 0,042 mm arayla üst üste 6 ince (0,132 mm) çizgi olarak çizer; PDF'te aynısı
+ *  yapılır (y: ilk ince çizginin ekseni; under: altta aynı yerde önce gri çizilir) */
+const HLine: React.FC<{ y: number; x1?: number; x2?: number; under?: boolean }> = ({ y, x1 = 8.2127, x2 = 203.2, under }) => React.useContext(Vector) ? (
+  // Üst üste 6 çizginin toplamı: 0,344 mm, yuvarlak uçlu
+  <rect x={(x1 - 0.066) * U} y={(y - 0.066) * U} width={(x2 - x1 + 0.132) * U} height={0.344 * U} rx={0.066 * U} />
+) : (
+  <div className="rq-hl" data-y={y} data-x1={x1} data-x2={x2} data-under={under ? 1 : undefined}
+    style={{ top: `${y - 0.066}mm`, left: `${x1}mm`, width: `${x2 - x1}mm`, height: '0.344mm' }} />
 );
 
 const PAGE_CSS = `
 .rq-page{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;color:#000;
-  font-family:Arimo,Arial,'Liberation Sans',Helvetica,sans-serif;font-size:8.04pt;line-height:1;
+  font-family:Arimo,Arial,'Liberation Sans',Helvetica,sans-serif;font-size:8.04pt;line-height:1;text-rendering:geometricPrecision;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}
+.rq-svg{display:block;width:100%;height:auto;aspect-ratio:210/297}
+.rq-svg text{white-space:pre;font-kerning:none}
 .rq-t{position:absolute}
-.rq-hl{position:absolute;background:#000}
+.rq-hl,.rq-fill{position:absolute;background:#000}
 .rq-img{position:absolute;display:block;max-width:none}
-.rq-box{position:absolute;box-sizing:border-box;border:0.254mm solid #000;border-radius:2.78mm}
+.rq-box{position:absolute;box-sizing:border-box;border:0.254mm solid #000;border-radius:2.773mm}
 #rq-print{display:none}
 @media print{
   @page{size:A4;margin:0}
   html,body{background:#fff!important;margin:0!important;padding:0!important}
   body>*:not(#rq-print){display:none!important}
   #rq-print{display:block!important}
+  .rq-svg{width:210mm;height:297mm}
   .rq-page{break-after:page;page-break-after:always}
   .rq-page:last-child{break-after:auto;page-break-after:auto}
 }
@@ -161,29 +183,17 @@ const PAGE_CSS = `
 
 export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote, customer, onClose, onSent }) => {
   const printedAt = useMemo(() => new Date(), []);
-  // Telefonda A4 sayfası ekrana sığsın diye önizleme küçültülür
-  const fitZoom = () => Math.min(1, (window.innerWidth - 24) / 794);
-  const [zoom, setZoom] = useState(fitZoom);
-  useEffect(() => {
-    const onResize = () => setZoom(fitZoom());
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
-
-  // Arimo inince satırlar gerçek yazı tipiyle yeniden bölünür
-  const [fontReady, setFontReady] = useState(false);
   const lines = useMemo<Line[]>(() => {
     if (!quote) return [];
     return (quote.items || []).map((it, i) => {
-      const name = (it.productName + (it.notes ? ` ${it.notes}` : '')).trim();
       return {
         no: i + 1,
         unit: (it.unit || 'Adet').toLocaleUpperCase('tr-TR'),
         ...lineAmounts(it, quote),
-        nameRows: splitName(name),
+        name: printName(it),
       };
     });
-  }, [quote, fontReady]);
+  }, [quote]);
 
   // PDF kaydederken dosya adı tarayıcı başlığından gelir
   useEffect(() => {
@@ -212,21 +222,19 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
           Promise.all(faces.map(f => document.fonts?.load(f).catch(() => undefined))).then(() => document.fonts?.ready),
           new Promise(r => setTimeout(r, 3000)),
         ]);
-        if (cancelled) return;
-        flushSync(() => setFontReady(true));
         const root = capRef.current;
         if (!root) throw new Error('sayfa yok');
         await Promise.all(Array.from(root.querySelectorAll('img')).map(img => (img.complete ? Promise.resolve() : img.decode().catch(() => undefined))));
         const [{ jsPDF }, pageText] = await Promise.all([import('jspdf'), import('../lib/pdfPageText')]);
         const newPdf = () => {
-          const pdf = new jsPDF({ unit: 'mm', format: 'a4', compress: true });
+          const pdf = new jsPDF({ unit: 'mm', format: [210.0157, 297.0107], compress: true });
           // PDF'in kendi başlığı: bazı görüntüleyiciler (WhatsApp'tan açılınca) dosya adı yerine bunu gösterir
           pdf.setProperties({ title: fileNameFor(quote), subject: `Fiyat Teklifi ${revBase(quote.quoteNumber)}`, author: 'Enyap Isı Sistemleri', creator: OWN_CREATOR,
             // "PDF'ten doldur" birebir okusun diye: PDF'te görünen bilgiler burada da taşınır (kod, iç not yazılmaz)
             ...(quote.items?.length ? { keywords: embedQuoteData({
               no: revBase(quote.quoteNumber), rev: revOf(quote.quoteNumber), customer: quote.customerName, phone: quote.customerPhone || undefined,
               date: dayOf(quote.createdAt), term: quote.paymentTerm, by: quote.preparedBy,
-              items: quote.items.map(it => ({ productName: it.productName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
+              items: quote.items.map(it => ({ productName: it.productName, printName: it.printName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
             }) } : {}),
           });
           return pdf;
@@ -250,7 +258,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
           for (let i = 0; i < els.length; i++) {
             // Sadece teklif sayfası kopyalanır (uygulamanın geri kalanı atlanır: büyük listelerde çok hızlandırır)
             const canvas = await html2canvas(els[i], {
-              scale: 2, backgroundColor: '#ffffff', useCORS: true, logging: false,
+              scale: 3, backgroundColor: '#ffffff', useCORS: true, logging: false,
               ignoreElements: el => el.parentElement === document.body && el !== root && el.tagName !== 'STYLE' && el.tagName !== 'LINK',
             });
             if (i > 0) pdf.addPage();
@@ -291,14 +299,8 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
 
   if (!quote) return null;
 
-  // Sayfalara böl: uzun ürün adları birden fazla satır kaplar
   const pages: Line[][] = [];
-  let used = ROWS_PER_PAGE;
-  lines.forEach(l => {
-    if (used + l.nameRows.length > ROWS_PER_PAGE) { pages.push([]); used = 0; }
-    pages[pages.length - 1].push(l);
-    used += l.nameRows.length;
-  });
+  for (let i = 0; i < lines.length; i += ROWS_PER_PAGE) pages.push(lines.slice(i, i + ROWS_PER_PAGE));
   if (pages.length === 0) pages.push([]);
 
   const useImported = lines.length === 0 && !!quote.imported;
@@ -317,11 +319,11 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     let rowIndex = 0;
     const rows = pageLines.map(l => {
       const y = ROW_BASE + rowIndex * ROW_PITCH;
-      rowIndex += l.nameRows.length;
+      rowIndex++;
       return (
         <React.Fragment key={l.no}>
           <T r={13.52} y={y + 0.26}>{l.no}</T><T r={14.69} y={y - 0.29}>)</T>
-          {l.nameRows.map((t, k) => <T key={k} x={16.93} y={y + k * ROW_PITCH + 0.52}>{t}</T>)}
+          <T x={16.933} y={y + 0.52} clip={NAME_CLIP}>{l.name}</T>
           <T r={111.69} y={y}>{num(l.qty)}</T>
           <T x={114.98} y={y}>{l.unit}</T>
           <T r={138.14} y={y - 0.29}>{num(l.price)}</T>
@@ -335,17 +337,16 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
       );
     });
     if (useImported) {
-      const text = splitName(quote.notes || 'Teklif toplamı (kalem detayı sistemde yok)');
-      rowIndex = text.length;
+      rowIndex = 1;
       rows.push(
         <React.Fragment key="imp">
           <T r={13.52} y={ROW_BASE + 0.26}>1</T><T r={14.69} y={ROW_BASE - 0.29}>)</T>
-          {text.map((t, k) => <T key={k} x={16.93} y={ROW_BASE + k * ROW_PITCH + 0.52}>{t}</T>)}
+          <T x={16.933} y={ROW_BASE + 0.52} clip={NAME_CLIP}>{(quote.notes || 'Teklif toplamı (kalem detayı sistemde yok)').replace(/\s+/g, ' ')}</T>
         </React.Fragment>
       );
     }
     // Sayfa dolmadıysa son kalemin altına çizgi (şablonun 2. sayfasındaki gibi)
-    const endLineY = ROW_BASE + (rowIndex - 1) * ROW_PITCH + 4.51;
+    const endLineY = ROW_BASE + (rowIndex - 1) * ROW_PITCH + 4.581;
 
     const sumRows: [string, keyof Totals, number][] = [
       ['Ara Toplam', 'gross', 223.31],
@@ -356,20 +357,20 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     ];
 
     return (
-      <div className="rq-page">
+      <Page>
         {/* Başlık */}
-        <img src="/teklif-logo.jpg" alt="Enyap Isı Sistemleri Pazarlama Ltd. Şti." className="rq-img"
-          style={{ left: '10.33mm', top: '10.03mm', width: '52.11mm', height: '21.72mm' }} />
+        <Img src="/teklif-logo.jpg" alt="Enyap Isı Sistemleri Pazarlama Ltd. Şti."
+          x={10.33} y={10.03} w={52.11} h={21.72} />
         <T x={182.2} y={10.5}>Sayfa</T>
         <T r={194.96} y={10.5}>{pi + 1}</T>
         <T r={193.97} y={15.75}>{stamp}</T>
         <T x={101.26} y={19.13} b size={9.96}>FİYAT TEKLİFİ</T>
-        <HLine y={19.52} x1={101.26} x2={125.69} h={0.38} />
+        <Fill x={101.261} y={19.516} w={24.427} h={0.381} />
 
         {/* Firma ve teklif bilgileri */}
         <T x={9.02} y={37.3} b>Firma</T><T x={26.59} y={37.3} b>:</T>
         {/* Uzun ünvan Mikro'daki gibi tek satırda kalır, Teklif No'dan önce kesilir */}
-        <T x={36.24} y={37.3} w={85.73} b>{quote.customerName.toLocaleUpperCase('tr-TR')}</T>
+        <T x={36.237} y={37.3} clip={FIRM_CLIP} b>{quote.customerName.toLocaleUpperCase('tr-TR')}</T>
         <T x={9.02} y={46.57} b>Tel</T><T x={26.59} y={46.27} b>:</T><T x={36.24} y={45.76} b>{area}</T><T x={47.62} y={46.02} b>{phoneNo}</T>
         <T x={9.02} y={53.17} b>Faks</T><T x={26.59} y={53.17} b>:</T><T x={36.24} y={52.62} b>{faxNo ? faxArea : area}</T><T x={47.62} y={52.62} b>{faxNo}</T>
         <T x={136.54} y={37.3} b>Teklif No</T><T x={166.29} y={37.3} b>:</T><T x={175.18} y={37.3} b>{revBase(quote.quoteNumber)}</T>
@@ -377,7 +378,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         <T x={136.52} y={52.62} b>Vade Tarihi</T><T x={174.33} y={52.62} b>{paymentTerm}</T>
 
         {/* Tablo başlığı */}
-        <HLine y={61.02} />
+        <HLine y={61.087} />
         <T x={7.66} y={64.52} b i>S. No</T>
         <T x={16.93} y={64.52} b i>Ürün Tanımı</T>
         <T x={105.28} y={64.22} b i>Miktar</T>
@@ -387,16 +388,16 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         <T x={159.19} y={64.52} b i>Net Bir. Fy.</T>
         <T x={176.23} y={64.26} b>Net Tutarı</T>
         <T x={195.54} y={64.52} b>Dvz</T>
-        <HLine y={67.37} x1={7.66} x2={204} />
+        <HLine y={67.437} x1={7.6623} x2={204.0043} />
 
         {rows}
         {rowIndex > 0 && rowIndex < ROWS_PER_PAGE && <HLine y={endLineY} />}
 
         {/* Alt bölüm: teklif veren, onay-kaşe, toplamlar */}
-        <HLine y={213.71} />
+        <HLine y={213.7833} under />
         <T x={61.64} y={218.02} b>FİRMA</T>
         <T x={58.46} y={221.45} b>ONAY-KAŞE</T>
-        <div className="rq-box" style={{ left: '48.55mm', top: '224.49mm', width: '37mm', height: '21.38mm' }} />
+        <Box x={48.556} y={224.493} w={37} h={21.379} />
         <T x={8.47} y={223.31} b>Teklif Veren</T>
         <T x={7.96} y={227.25} b>{giver}</T>
 
@@ -411,15 +412,16 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
             <T x={177.8} y={y - 0.08}>{num(totals.TL[key])}</T>
           </React.Fragment>
         ))}
-        <HLine y={252.36} x1={7.96} x2={202.95} />
+        <HLine y={252.4337} x1={7.9587} x2={202.946} />
 
         {/* Koşullar ve markalar */}
         <T x={10.33} y={259.29} b>BU TEKLİF 1 İŞ GÜNÜ GEÇERLİDİR.</T>
         <T x={10.33} y={263.95}>DÖVİZLİ İŞLEMLERDE FATURA TARİHİNDEKİ T.C.M.B SATIŞ DÖVİZ KURU GEÇERLİDİR.</T>
-        <T x={10.33} y={268.82} b>ÖDEMESİ SİPARİŞLE BİRLİKTE KAPATILMAYAN ÜRÜNLER İÇİN SEVK TARİHİNDEKİ FİYATLAR GEÇERLİDİR....</T>
-        <img src="/teklif-markalar.jpg" alt="FAF, Norm Teknopomp, TDS, Armas, Moneks, Smart, Klepsan, Trakya Döküm" className="rq-img"
-          style={{ left: '18.12mm', top: '273.98mm', width: '173.57mm', height: '12.45mm' }} />
-      </div>
+        {/* "TARİHİDEKİ" Mikro'da böyle yazıyor; kullanıcı birebir aynısını istedi, düzeltme */}
+        <T x={10.33} y={268.82} b>ÖDEMESİ SİPARİŞLE BİRLİKTE KAPATILMAYAN ÜRÜNLER İÇİN SEVK TARİHİDEKİ FİYATLAR GEÇERLİDİR....</T>
+        <Img src="/teklif-markalar-net.jpg" alt="FAF, Norm Teknopomp, TDS, Armas, Moneks, Smart, Klepsan, Trakya Döküm"
+          x={18.12} y={273.98} w={173.57} h={12.45} />
+      </Page>
     );
   };
 
@@ -448,7 +450,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
       <div className="flex-1 overflow-auto p-3 sm:p-6 bg-slate-600">
         <div className="flex flex-col items-center gap-4">
           {pages.map((_, pi) => (
-            <div key={pi} className="shadow-lg" style={{ zoom }}>{renderPage(pi)}</div>
+            <div key={pi} className="shadow-lg w-full max-w-[794px]"><Vector.Provider value={true}>{renderPage(pi)}</Vector.Provider></div>
           ))}
         </div>
       </div>
@@ -458,7 +460,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         <style>{PAGE_CSS}</style>
         {pages.map((_, pi) => <React.Fragment key={pi}>{renderPage(pi)}</React.Fragment>)}
       </div>, document.body)}
-      {createPortal(<div id="rq-print">{pages.map((_, pi) => <React.Fragment key={pi}>{renderPage(pi)}</React.Fragment>)}</div>, document.body)}
+      {createPortal(<div id="rq-print">{pages.map((_, pi) => <Vector.Provider key={pi} value={true}>{renderPage(pi)}</Vector.Provider>)}</div>, document.body)}
     </div>
   );
 };

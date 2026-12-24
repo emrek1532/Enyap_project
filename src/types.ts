@@ -13,6 +13,8 @@ export interface QuoteItem {
   /** Fiyat kataloğundaki malzeme kodu (varsa) */
   code?: string;
   productName: string;
+  /** Adın Mikro PDF'indeki yazılışı (çift boşluklar dahil); yalnız resmi teklif çıktısında kullanılır */
+  printName?: string;
   quantity: number;
   unit: 'Adet' | 'Metre' | 'Takım' | 'Paket' | 'Kg' | 'Set';
   unitPrice: number;
