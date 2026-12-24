@@ -4,6 +4,10 @@ import { Loader2, Send } from 'lucide-react';
 
 const REVISE_CHIPS = ['Fiyat yanlış', 'Eksik ürün', 'Yanlış ürün', 'İskonto', 'Vade / ödeme', 'Adet / birim'];
 
+/** Müşteri onaylı teklifte revize istenince ne olacağı */
+export const reviseApprovedHint = (q: { processedAt?: string | null }) =>
+  `Onay geri alınır${q.processedAt ? ', "siparişe alındı" işareti kalkar' : ''}, teklif Beklemede'ye döner. Düzeltilince yeniden onaylarsınız.`;
+
 export const ReviseForm: React.FC<{ busy: string; onCancel: () => void; onSend: (note: string) => void }> = ({ busy, onCancel, onSend }) => {
   const [picked, setPicked] = useState<string[]>([]);
   const [text, setText] = useState('');

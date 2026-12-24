@@ -322,7 +322,7 @@ export async function loadCheck(items: QuoteItem[], quotes: Quote[], customer: s
 const savedCache = new Map<string, Promise<CheckRow[] | null>>();
 
 /**
- * Kayıtlı teklifin iskonto uyarıları (teklif penceresinde). Ölçü teklifin yazıldığı günkü durumdur: yalnız ondan önceki teklifler sayılır.
+ * Kayıtlı teklifin iskonto kontrolü (teklif penceresinde): uyumlu kalemler dahil hepsi döner, karşılaştırılamayan gri kalır. Ölçü teklifin yazıldığı günkü durumdur: yalnız ondan önceki teklifler sayılır.
  * Geçmiş bellekteki tekliflerden bulunur; sunucudan yalnız kalemlerin fiyat listesi okunur ve oturumda teklif başına bir kez bakılır.
  * Fiyat farkı gösterilmez (liste sonradan yenilenmiş olabilir).
  */
@@ -332,8 +332,11 @@ export function checkSavedQuote(q: Quote, quotes: Quote[]): Promise<CheckRow[] |
   const hit = savedCache.get(key);
   if (hit) return hit;
   const run = (async (): Promise<CheckRow[] | null> => {
-    const items = (q.items || []).filter(it => it.code);
-    if (!items.length) return [];
+    const all = q.items || [];
+    const items = all.filter(it => it.code);
+    // Kodsuz kalem için katalog aranmaz (ek istek olmasın): karşılaştırılamadı sayılır
+    const skipped = (item: QuoteItem, why: string): CheckRow => ({ item, level: 'info', issues: [{ level: 'info', kind: 'nolist', text: `${why}, iskonto karşılaştırılamadı.` }] });
+    if (!items.length) return all.map(it => skipped(it, 'Ürün kodu yok'));
     const term = termClass(q.paymentTerm);
     const from = new Date(new Date(q.createdAt).getTime() - 548 * 86400000).toISOString();
     const at = (s: string) => new Date(s || 0).getTime();
@@ -341,10 +344,14 @@ export function checkSavedQuote(q: Quote, quotes: Quote[]): Promise<CheckRow[] |
     const listed = await checkQuote({ items }, before);
     const refs = await ownRefsBefore(listed, before, q.customerName, term);
     const rows = applyBrandRules(compareWithHistory(listed, before, q.customerName, null, term), refs, term);
-    return rows.map(r => {
-      const issues = r.issues.filter(x => x.kind === 'discount' && x.level !== 'info');
+    const done = rows.map(r => {
+      // Listesiz üründe firmanın aynı ürüne aldığı son iskonto yoksa ölçü de yoktur
+      if (!r.list && !r.prev) return { ...r, ...skipped(r.item, 'Fiyat listesine bağlı değil') };
+      const issues = r.issues.filter(x => x.kind === 'discount');
       return { ...r, issues, level: levelOf(issues) };
-    }).filter(r => r.issues.length);
+    });
+    let i = 0;
+    return all.map(it => (it.code ? done[i++] : skipped(it, 'Ürün kodu yok')));
   })().catch(() => { savedCache.delete(key); return null; });
   savedCache.set(key, run);
   return run;

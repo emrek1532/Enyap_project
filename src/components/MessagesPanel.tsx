@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { Archive, ArrowLeft, Building2, Check, ExternalLink, FileText, Inbox, MessageCircle, MoreVertical, PencilLine, Search, Trash2, Truck, X } from 'lucide-react';
 import type { Customer, Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
+import { reviseApprovedHint } from './ReviseForm';
 import type { PurchaseOrder } from '../lib/purchases';
 import { quoteNo } from '../lib/quoteRules';
 import { trMoney } from '../lib/num';
@@ -80,7 +81,7 @@ export const MessagesPanel: React.FC<{
   // Kontrol / revize: talepteki kuralla aynı (yönetici ya da talebi giren, hazırlayan kendisi değilse)
   const canApprove = (r?: QuoteRequest) => !!r && canEdit && (isAdmin || (r.createdBy === meId && r.assignedTo !== meId));
   const toCheck = (s: Subject) => !!s.req && !!s.req.quoteId && s.req.checkState === 'bekliyor' && isHeld(s.req) && canApprove(s.req);
-  const canRevise = (s: Subject) => !!s.req?.quoteId && canApprove(s.req) && s.req.checkState !== 'revize' && (isHeld(s.req) || (s.req.status === 'yuklendi' && !!s.quote && s.quote.status !== 'onaylandi' && s.quote.status !== 'iptal'));
+  const canRevise = (s: Subject) => !!s.req?.quoteId && canApprove(s.req) && s.req.checkState !== 'revize' && (isHeld(s.req) || (s.req.status === 'yuklendi' && !!s.quote && (isAdmin || s.quote.status !== 'onaylandi') && s.quote.status !== 'iptal'));
 
   // Açık konu: kapatılmamış her konuşma (soru olsun olmasın, hangi pencereden yazılırsa yazılsın). Sayfadayken biten konu gözün önünden kaçmaz,
   // "Kapat"la ya da sayfaya bir sonraki girişte Önceki konuşmalar'a geçer.
@@ -144,7 +145,7 @@ export const MessagesPanel: React.FC<{
   };
   // Seçili işte revize: talebe bağlı teklifte talep revizeye döner; doğrudan teklifte istek soru olarak gider
   const revise = live && live.quote && live.quote.status !== 'iptal' && !openRevise(list) ? (canRevise(live)
-    ? { hint: 'Talep "Revize istendi" olur, hazırlayana bildirim gider.', run: async (note: string) => { await onRevise(live.req!, note); chat.refresh(); } }
+    ? { hint: live.quote.status === 'onaylandi' ? reviseApprovedHint(live.quote) : 'Talep "Revize istendi" olur, hazırlayana bildirim gider.', run: async (note: string) => { await onRevise(live.req!, note); chat.refresh(); } }
     : { hint: 'Teklifi hazırlayana düzeltme isteği gider.', run: async (note: string) => { await chat.send(live.job, { body: `Revize edelim: ${note}`, isQuestion: true }); } }) : undefined;
 
   const tabBtn = (id: typeof tab, label: string, n?: number, red?: boolean) => (

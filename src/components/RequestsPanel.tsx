@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, PencilLine, RotateCcw, ShieldCheck, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, Inbox, Loader2, Paperclip, Send, Trash2, X } from 'lucide-react';
-import { ReviseForm } from './ReviseForm';
+import { ReviseForm, reviseApprovedHint } from './ReviseForm';
 import type { Customer, Quote } from '../types';
 import { listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
 import { foldTr } from '../lib/materials';
@@ -68,6 +68,8 @@ export const RequestsPanel: React.FC<{
   onEditQuote?: (quoteId: string) => void;
   /** Onaylanınca teklifin "Kontrol bekliyor" işareti kalkar */
   onApproved?: (quoteId: string) => void;
+  /** Yönetici: müşteri onaylı teklifte revize ister (onay da geri alınır) */
+  onReviseApproved?: (q: Quote, note: string) => Promise<void>;
   onSaved: (r: QuoteRequest, opts?: { created?: boolean }) => void;
   onDraft: (draft: Partial<Quote>, req: QuoteRequest) => void;
   onOpenQuote: (quoteId: string) => void;
@@ -80,7 +82,7 @@ export const RequestsPanel: React.FC<{
   newRequest?: number;
   shared?: SharedRequestInput | null;
   onSharedUsed?: () => void;
-}> = ({ requests, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
+}> = ({ requests, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onReviseApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
   const [tab, setTab] = useState<Tab>('open');
   const [q, setQ] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -219,7 +221,7 @@ export const RequestsPanel: React.FC<{
           onSaved={r => { setFormOpen(false); onSharedUsed?.(); onSaved(r, { created: true }); setDetailId(r.id); }} />
       )}
       {detail && (
-        <RequestDetail req={detail} flow={flows.get(detail.id)!} meId={meId} isAdmin={!!isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={!!canDelete}
+        <RequestDetail req={detail} flow={flows.get(detail.id)!} meId={meId} isAdmin={!!isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} onReviseApproved={onReviseApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={!!canDelete}
           onSaved={r => onSaved(r)} onDraft={d => { setDetailId(null); onDraft(d, detail); }} onOpenQuote={onOpenQuote}
           onExcelQuote={(f, a, c) => onExcelQuote(detail, f, a, c)}
           onClose={() => setDetailId(null)} />
@@ -232,13 +234,13 @@ export const RequestsPanel: React.FC<{
 export const RequestOverlay: React.FC<{
   req: QuoteRequest; quotes: Quote[]; purchases?: PurchaseOrder[]; customers: Customer[]; meId: string; assignees: Assignee[];
   canEdit: boolean; canDelete: boolean; isAdmin: boolean;
-  onEditQuote?: (id: string) => void; onApproved?: (id: string) => void;
+  onEditQuote?: (id: string) => void; onApproved?: (id: string) => void; onReviseApproved?: (q: Quote, note: string) => Promise<void>;
   onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>, req: QuoteRequest) => void; onOpenQuote: (id: string) => void;
   onExcelQuote: (req: QuoteRequest, file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
   onClose: () => void;
   /** Geniş pencere (bildirimden açılınca) */
   wide?: boolean;
-}> = ({ req, quotes, purchases = [], customers, meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
+}> = ({ req, quotes, purchases = [], customers, meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onReviseApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
   const [fetched, setFetched] = useState<Assignee[] | null>(null);
   const assignees = fetched && fetched.length > given.length ? fetched : given;
   const need = !assignees.some(a => a.id !== meId);
@@ -250,7 +252,7 @@ export const RequestOverlay: React.FC<{
     return buildFlow(req, new Map(quotes.filter(x => x.id === req.quoteId).map(x => [x.id, x])), po);
   }, [req, quotes, purchases]);
   return (
-    <RequestDetail req={req} flow={flow} meId={meId} isAdmin={isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={canDelete}
+    <RequestDetail req={req} flow={flow} meId={meId} isAdmin={isAdmin} onEditQuote={onEditQuote} onApproved={onApproved} onReviseApproved={onReviseApproved} customers={customers} assignees={assignees} names={names} canEdit={canEdit} canDelete={canDelete}
       onSaved={onSaved} onDraft={d => { onClose(); onDraft(d, req); }} onOpenQuote={onOpenQuote}
       onExcelQuote={(f, a, c) => onExcelQuote(req, f, a, c)} onClose={onClose} wide={wide} />
   );
@@ -429,12 +431,12 @@ const RequestForm: React.FC<{
 
 /** Talep detayı: dosyalar, not; "Teklif gir" ile müşteri dolu teklif formu açılır (PDF'ten / yazıdan doldurulabilir) */
 const RequestDetail: React.FC<{
-  req: QuoteRequest; flow: ReqFlow; meId: string; isAdmin: boolean; onEditQuote?: (id: string) => void; onApproved?: (id: string) => void; customers: Customer[]; assignees: Assignee[]; names: Map<string, string>; canEdit: boolean; canDelete: boolean;
+  req: QuoteRequest; flow: ReqFlow; meId: string; isAdmin: boolean; onEditQuote?: (id: string) => void; onApproved?: (id: string) => void; onReviseApproved?: (q: Quote, note: string) => Promise<void>; customers: Customer[]; assignees: Assignee[]; names: Map<string, string>; canEdit: boolean; canDelete: boolean;
   onSaved: (r: QuoteRequest) => void; onDraft: (d: Partial<Quote>) => void;
   onOpenQuote: (id: string) => void; onClose: () => void;
   onExcelQuote: (file: File, amount: number, currency: 'TRY' | 'USD' | 'EUR') => Promise<void>;
   wide?: boolean;
-}> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
+}> = ({ req, flow, meId, isAdmin, onEditQuote, onApproved, onReviseApproved, customers, assignees, names, canEdit, canDelete, onSaved, onDraft, onOpenQuote, onExcelQuote, onClose, wide }) => {
   // Talep açıldı (ya da açıkken değişti): kırmızı işaret söner
   useEffect(() => { markRequestSeen(req, meId, isAdmin); markQuoteSeen(flow.quote); }, [req, meId, isAdmin, flow.quote?.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   // Excel teklif yükle: dosya + isteğe bağlı tutar
@@ -492,6 +494,9 @@ const RequestDetail: React.FC<{
           onApprove={() => run(async () => { onSaved(await patchRequest(req.id, { status: 'yuklendi', checkState: 'onaylandi' })); onApproved?.(req.quoteId!); }, 'Kaydediliyor…')}
           onRevise={note => run(async () => onSaved(await patchRequest(req.id, { checkState: 'revize', checkNote: note })), 'Gönderiliyor…')}
           onResubmit={() => patch({ checkState: 'bekliyor' }, 'Gönderiliyor…')} />
+      )}
+      {onReviseApproved && req.status === 'yuklendi' && flow.quote?.status === 'onaylandi' && (
+        <ReviseDone busy={busy} approved={flow.quote} onSend={note => run(() => onReviseApproved(flow.quote!, note), 'Gönderiliyor…')} />
       )}
       {canApprove && req.status === 'yuklendi' && req.quoteId && flow.quote && flow.quote.status !== 'onaylandi' && (
         <ReviseDone busy={busy} onSend={note => run(async () => onSaved(await patchRequest(req.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note })), 'Gönderiliyor…')} />
@@ -659,11 +664,12 @@ const CancelForm: React.FC<{ busy: string; onCancel: () => void; onSend: (reason
 };
 
 /** Yüklenmiş teklif için revize: talep yeniden hazırlanıyor + "Revize istendi" olur, teklif düzeltilip kontrol edilene dek Teklifler'de görünmez */
-const ReviseDone: React.FC<{ busy: string; onSend: (note: string) => void }> = ({ busy, onSend }) => {
+const ReviseDone: React.FC<{ busy: string; approved?: Quote; onSend: (note: string) => void }> = ({ busy, approved, onSend }) => {
   const [open, setOpen] = useState(false);
   return open ? (
     <div className="space-y-1.5">
       <ReviseForm busy={busy} onCancel={() => setOpen(false)} onSend={onSend} />
+      {approved && <p className="text-[11px] font-semibold text-rose-700">{reviseApprovedHint(approved)}</p>}
       <p className="text-[11px] text-slate-500">Hazırlayana bildirim gider; teklif düzeltilip kontrol edilene dek Teklifler'de görünmez.</p>
     </div>
   ) : (
