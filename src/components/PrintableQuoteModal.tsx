@@ -32,20 +32,23 @@ interface Line {
 }
 
 /*
- * Ölçüler (mm) Enyap'ın resmi "FİYAT TEKLİFİ" PDF'inden alınmıştır:
- * kalem satırları 71,2 mm'den başlar, 5,04 mm aralıkla 28 satır sığar, alt bölüm 213,9 mm'dedir.
+ * Ölçüler (mm) Mikro'nun orijinal "FİYAT TEKLİFİ" PDF'inden (70423) yazı yazı okunmuştur: `y` hep yazının
+ * taban çizgisidir (Mikro'da aynı satırdaki sütunlar birbirinden 0,3-0,5 mm kayıktır, bilerek aynen durur).
+ * Kalem satırları 72,92 mm'den başlar, 5,03 mm aralıkla 28 satır sığar, alt bölüm 213,7 mm'dedir.
  */
-const ROW_TOP = 71.2;
-const ROW_PITCH = 5.04;
+const FONT_PT = 8.04;
+const ROW_BASE = 72.92;
+const ROW_PITCH = 5.03;
 const ROWS_PER_PAGE = 28;
 /** Ürün tanımı sütununun genişliği (mm) */
-const NAME_WIDTH_MM = 86;
+const NAME_WIDTH_MM = 86.23;
 /** Ölçüm yapılamazsa (eski tarayıcı) bir satıra sığan yaklaşık karakter sayısı */
 const NAME_CHARS_PER_ROW = 52;
 
 /**
  * Ürün adını 86 mm'lik sütuna sığan satırlara böler (gerçek yazı genişliğiyle). Sayfada da bu satırlar
  * aynen yazılır, tarayıcı ayrıca bölmez: sayılan satır ile görünen satır hep aynıdır, kalem altında boşluk kalmaz.
+ * Alt satıra yalnız işaret kalıyorsa (")") Mikro'daki gibi yazılmaz.
  */
 let measureCtx: CanvasRenderingContext2D | null | undefined;
 function splitName(name: string): string[] {
@@ -54,15 +57,17 @@ function splitName(name: string): string[] {
   }
   const ctx = measureCtx;
   // Yazı tipi sonradan inebilir: her ölçümde yeniden verilir
-  if (ctx) ctx.font = "8pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
+  if (ctx) ctx.font = "8.04pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
   const maxPx = (NAME_WIDTH_MM / 25.4) * 96;
   const fits = (t: string) => (ctx ? ctx.measureText(t).width <= maxPx : t.length <= NAME_CHARS_PER_ROW);
   const rows: string[] = [];
-  for (const word of name.split(/\s+/).filter(Boolean)) {
-    const next = rows.length ? `${rows[rows.length - 1]} ${word}` : word;
+  // Addaki çift boşluklar korunur (Mikro'daki gibi)
+  for (const word of name.trim().match(/\s*\S+/g) || []) {
+    const next = rows.length ? rows[rows.length - 1] + word : word;
     if (rows.length && fits(next)) rows[rows.length - 1] = next;
-    else rows.push(word);
+    else rows.push(word.trim());
   }
+  if (rows.length > 1 && !/[\p{L}\p{N}]/u.test(rows[rows.length - 1])) rows.pop();
   return rows.length ? rows : [''];
 }
 
@@ -100,46 +105,49 @@ const fileNameFor = (q: Quote) => {
   return [firm, no, date].filter(Boolean).join(' ');
 };
 
-/** Şablondaki gibi mm cinsinden mutlak konumlanmış metin */
+/** Punto → yazı kutusunun (satır yüksekliği 1) üstünden taban çizgisine uzaklık, mm (Arimo/Arial) */
+const baseOffset = (pt: number) => pt * (25.4 / 72) * 0.8465;
+
+/** Mikro'daki gibi mm cinsinden konumlanmış tek satır yazı: sol (x) ya da sağ (r) kenar, taban çizgisi (y).
+ *  PDF'e çizerken (`pdfPageText.ts`) data-* içindeki ölçüler aynen kullanılır. `w`: taşan kısım kesilir */
 const T: React.FC<{
   x?: number; r?: number; y: number; w?: number;
-  b?: boolean; i?: boolean; red?: boolean; size?: number; u?: boolean; lh?: number;
+  b?: boolean; i?: boolean; red?: boolean; size?: number;
   children?: React.ReactNode;
-}> = ({ x, r, y, w, b, i, red, size, u, lh, children }) => (
+}> = ({ x, r, y, w, b, i, red, size = FONT_PT, children }) => (
   <div
     className="rq-t"
+    data-x={x} data-r={r} data-y={y} data-pt={size}
     style={{
       left: x !== undefined ? `${x}mm` : undefined,
       right: r !== undefined ? `${210 - r}mm` : undefined,
-      top: `${y}mm`,
+      top: `${y - baseOffset(size)}mm`,
       width: w !== undefined ? `${w}mm` : undefined,
-      whiteSpace: w !== undefined ? 'pre-wrap' : 'pre',
+      overflow: w !== undefined ? 'hidden' : undefined,
+      whiteSpace: 'pre',
       fontWeight: b ? 700 : 400,
       fontStyle: i ? 'italic' : 'normal',
-      color: red ? '#e00000' : undefined,
-      fontSize: size ? `${size}pt` : undefined,
-      textDecoration: u ? 'underline' : undefined,
-      textUnderlineOffset: u ? '0.6mm' : undefined,
-      lineHeight: lh ? `${lh}mm` : undefined,
+      color: red ? '#ff0000' : undefined,
+      fontSize: `${size}pt`,
     }}
   >
     {children}
   </div>
 );
 
-/** Yatay çizgi (şablondaki kalın tablo çizgileri) */
-const HLine: React.FC<{ y: number; x1?: number; x2?: number }> = ({ y, x1 = 8.2, x2 = 203.2 }) => (
-  <div className="rq-hl" style={{ top: `${y}mm`, left: `${x1}mm`, width: `${x2 - x1}mm` }} />
+/** Yatay çizgi (y: üst kenar) */
+const HLine: React.FC<{ y: number; x1?: number; x2?: number; h?: number }> = ({ y, x1 = 8.21, x2 = 203.2, h = 0.35 }) => (
+  <div className="rq-hl" style={{ top: `${y}mm`, left: `${x1}mm`, width: `${x2 - x1}mm`, height: `${h}mm` }} />
 );
 
 const PAGE_CSS = `
 .rq-page{position:relative;width:210mm;height:297mm;overflow:hidden;background:#fff;color:#000;
-  font-family:Arimo,Arial,'Liberation Sans',Helvetica,sans-serif;font-size:8pt;line-height:1;
+  font-family:Arimo,Arial,'Liberation Sans',Helvetica,sans-serif;font-size:8.04pt;line-height:1;
   -webkit-print-color-adjust:exact;print-color-adjust:exact}
 .rq-t{position:absolute}
-.rq-hl{position:absolute;height:0.35mm;background:#000}
+.rq-hl{position:absolute;background:#000}
 .rq-img{position:absolute;display:block;max-width:none}
-.rq-box{position:absolute;border:0.3mm solid #000;border-radius:3mm}
+.rq-box{position:absolute;box-sizing:border-box;border:0.254mm solid #000;border-radius:2.78mm}
 #rq-print{display:none}
 @media print{
   @page{size:A4;margin:0}
@@ -294,11 +302,11 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   if (pages.length === 0) pages.push([]);
 
   const useImported = lines.length === 0 && !!quote.imported;
-  const giver = (quote.preparedBy || 'Emre Karakaya').toLocaleUpperCase('tr-TR');
+  const giver = (quote.preparedBy || 'Emre Karakaya').trim().toLocaleUpperCase('tr-TR').replace(/\s+(\S+)$/, '  $1'); // Mikro ad ile soyadı iki boşlukla ayırır
   const quoteDate = trDate(new Date(quote.createdAt));
   const stamp = `${trDate(printedAt)} ${printedAt.toLocaleTimeString('tr-TR')}`;
   const [area, phoneNo] = splitPhone((quote.customerPhone || '').trim() || customer?.phone || '');
-  const paymentTerm = quote.paymentTerm ? quote.paymentTerm.toLocaleUpperCase('tr-TR') : '';
+  const paymentTerm = quote.paymentTerm ? quote.paymentTerm.toLocaleUpperCase('tr-TR').replace(/G[ÜU]N$/, 'Gün') : '';
 
   const renderPage = (pi: number) => {
     const pageLines = pages[pi];
@@ -307,107 +315,109 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
 
     let rowIndex = 0;
     const rows = pageLines.map(l => {
-      const y = ROW_TOP + rowIndex * ROW_PITCH;
+      const y = ROW_BASE + rowIndex * ROW_PITCH;
       rowIndex += l.nameRows.length;
       return (
         <React.Fragment key={l.no}>
-          <T r={14.7} y={y}>{l.no})</T>
-          {l.nameRows.map((t, k) => <T key={k} x={16.9} y={y + k * ROW_PITCH - (ROW_PITCH - 2.82) / 2} lh={ROW_PITCH}>{t}</T>)}
-          <T r={111.7} y={y}>{num(l.qty)}</T>
-          <T x={115} y={y}>{l.unit}</T>
-          <T r={138.1} y={y}>{num(l.price)}</T>
-          <T r={146.1} y={y}>{Math.round(l.disc)}</T>
-          <T x={148.5} y={y}>0,00</T>
-          <T r={168.9} y={y}>{num(l.netUnit)}</T>
-          <T x={169.6} y={y}>{l.cur}</T>
-          <T r={194.2} y={y}>{num(l.net)}</T>
-          <T x={195.5} y={y}>{l.cur}</T>
+          <T r={13.52} y={y + 0.26}>{l.no}</T><T r={14.69} y={y - 0.29}>)</T>
+          {l.nameRows.map((t, k) => <T key={k} x={16.93} y={y + k * ROW_PITCH + 0.52}>{t}</T>)}
+          <T r={111.69} y={y}>{num(l.qty)}</T>
+          <T x={114.98} y={y}>{l.unit}</T>
+          <T r={138.14} y={y - 0.29}>{num(l.price)}</T>
+          <T r={146.05} y={y}>{Math.round(l.disc)}</T>
+          <T x={148.51} y={y}>0,00</T>
+          <T r={168.54} y={y}>{num(l.netUnit)}</T>
+          <T x={169.34} y={y}>{l.cur}</T>
+          <T r={194.2} y={y - 0.29}>{num(l.net)}</T>
+          <T x={195.54} y={y}>{l.cur}</T>
         </React.Fragment>
       );
     });
     if (useImported) {
-      rowIndex = 1;
+      const text = splitName(quote.notes || 'Teklif toplamı (kalem detayı sistemde yok)');
+      rowIndex = text.length;
       rows.push(
         <React.Fragment key="imp">
-          <T r={14.7} y={ROW_TOP}>1)</T>
-          <T x={16.9} y={ROW_TOP} w={86}>{quote.notes || 'Teklif toplamı (kalem detayı sistemde yok)'}</T>
+          <T r={13.52} y={ROW_BASE + 0.26}>1</T><T r={14.69} y={ROW_BASE - 0.29}>)</T>
+          {text.map((t, k) => <T key={k} x={16.93} y={ROW_BASE + k * ROW_PITCH + 0.52}>{t}</T>)}
         </React.Fragment>
       );
     }
     // Sayfa dolmadıysa son kalemin altına çizgi (şablonun 2. sayfasındaki gibi)
-    const endLineY = ROW_TOP + (rowIndex - 1) * ROW_PITCH + 6.4;
+    const endLineY = ROW_BASE + (rowIndex - 1) * ROW_PITCH + 4.51;
 
     const sumRows: [string, keyof Totals, number][] = [
-      ['Ara Toplam', 'gross', 221.1],
-      ['Toplam İskonto', 'discount', 226.9],
-      ['Ara Toplam', 'net', 232.7],
-      ['KDV', 'vat', 239.1],
-      ['G.TOPLAM', 'grand', 244.4],
+      ['Ara Toplam', 'gross', 223.31],
+      ['Toplam İskonto', 'discount', 229.11],
+      ['Ara Toplam', 'net', 234.95],
+      ['KDV', 'vat', 241.3],
+      ['G.TOPLAM', 'grand', 246.59],
     ];
 
     return (
       <div className="rq-page">
         {/* Başlık */}
         <img src="/teklif-logo.jpg" alt="Enyap Isı Sistemleri Pazarlama Ltd. Şti." className="rq-img"
-          style={{ left: '10.3mm', top: '10mm', width: '52.1mm', height: '21.7mm' }} />
-        <T x={182.2} y={8.3}>Sayfa</T>
-        <T r={195} y={8.3}>{pi + 1}</T>
-        <T r={194} y={13.5}>{stamp}</T>
-        <T x={101.3} y={16.4} b size={10} u>FİYAT TEKLİFİ</T>
+          style={{ left: '10.33mm', top: '10.03mm', width: '52.11mm', height: '21.72mm' }} />
+        <T x={182.2} y={10.5}>Sayfa</T>
+        <T r={194.96} y={10.5}>{pi + 1}</T>
+        <T r={193.97} y={15.75}>{stamp}</T>
+        <T x={101.26} y={19.13} b size={9.96}>FİYAT TEKLİFİ</T>
+        <HLine y={19.52} x1={101.26} x2={125.69} h={0.38} />
 
         {/* Firma ve teklif bilgileri */}
-        <T x={9} y={35.1} b>Firma</T><T x={26.6} y={35.1} b>:</T>
+        <T x={9.02} y={37.3} b>Firma</T><T x={26.59} y={37.3} b>:</T>
         {/* Uzun ünvan Mikro'daki gibi tek satırda kalır, Teklif No'dan önce kesilir */}
-        <div className="rq-t" style={{ left: '36.2mm', top: '35.1mm', width: '86.4mm', overflow: 'hidden', whiteSpace: 'pre', fontWeight: 700 }}>{quote.customerName.toLocaleUpperCase('tr-TR')}</div>
-        <T x={9} y={43.8} b>Tel</T><T x={26.6} y={43.8} b>:</T><T x={36.2} y={43.5} b>{area}</T><T x={48} y={43.5} b>{phoneNo}</T>
-        <T x={9} y={50.4} b>Faks</T><T x={26.6} y={50.4} b>:</T><T x={36.2} y={50.4} b>{area}</T>
-        <T x={136.5} y={35.1} b>Teklif No</T><T x={166.3} y={35.1} b>:</T><T x={175.2} y={35.1} b>{revBase(quote.quoteNumber)}</T>
-        <T x={136.5} y={43.5} b>Teklif Tarihi</T><T x={166.3} y={43.5} b>:</T><T x={175.2} y={43.5} b>{quoteDate}</T>
-        <T x={136.5} y={50.4} b>Vade Tarihi</T><T x={174.4} y={50.4} b>{paymentTerm}</T>
+        <T x={36.24} y={37.3} w={85.73} b>{quote.customerName.toLocaleUpperCase('tr-TR')}</T>
+        <T x={9.02} y={46.57} b>Tel</T><T x={26.59} y={46.27} b>:</T><T x={36.24} y={45.76} b>{area}</T><T x={47.62} y={46.02} b>{phoneNo}</T>
+        <T x={9.02} y={53.17} b>Faks</T><T x={26.59} y={53.17} b>:</T><T x={36.24} y={52.62} b>{area}</T>
+        <T x={136.54} y={37.3} b>Teklif No</T><T x={166.29} y={37.3} b>:</T><T x={175.18} y={37.3} b>{revBase(quote.quoteNumber)}</T>
+        <T x={136.78} y={45.76} b>Teklif Tarihi</T><T x={166.29} y={45.76} b>:</T><T x={175.18} y={45.76} b>{quoteDate}</T>
+        <T x={136.52} y={52.62} b>Vade Tarihi</T><T x={174.33} y={52.62} b>{paymentTerm}</T>
 
         {/* Tablo başlığı */}
-        <HLine y={61.1} />
-        <T x={7.7} y={62.3} b i>S. No</T>
-        <T x={16.9} y={62.3} b i>Ürün Tanımı</T>
-        <T x={105.3} y={62} b i>Miktar</T>
-        <T x={116.2} y={62} b i>Br.</T>
-        <T x={127.8} y={62.3} b i>B.Fiyatı</T>
-        <T x={146} y={62.3} b i>İsk.%</T>
-        <T x={159.2} y={62.3} b i>Net Bir. Fy.</T>
-        <T x={176.2} y={62} b>Net Tutarı</T>
-        <T x={195.5} y={62.3} b>Dvz</T>
-        <HLine y={67.4} x1={7.7} x2={204} />
+        <HLine y={61.02} />
+        <T x={7.66} y={64.52} b i>S. No</T>
+        <T x={16.93} y={64.52} b i>Ürün Tanımı</T>
+        <T x={105.28} y={64.22} b i>Miktar</T>
+        <T x={116.16} y={64.22} b i>Br.</T>
+        <T x={127.8} y={64.52} b i>B.Fiyatı</T>
+        <T x={146.05} y={64.52} b i>İsk.%</T>
+        <T x={159.19} y={64.52} b i>Net Bir. Fy.</T>
+        <T x={176.23} y={64.26} b>Net Tutarı</T>
+        <T x={195.54} y={64.52} b>Dvz</T>
+        <HLine y={67.37} x1={7.66} x2={204} />
 
         {rows}
         {rowIndex > 0 && rowIndex < ROWS_PER_PAGE && <HLine y={endLineY} />}
 
         {/* Alt bölüm: teklif veren, onay-kaşe, toplamlar */}
-        <HLine y={213.8} />
-        <T x={61.6} y={215.8} b>FİRMA</T>
-        <T x={58.5} y={219.2} b>ONAY-KAŞE</T>
-        <div className="rq-box" style={{ left: '48.7mm', top: '224.6mm', width: '36.7mm', height: '21.1mm' }} />
-        <T x={8.5} y={221.1} b>Teklif Veren</T>
-        <T x={8} y={225} b>{giver}</T>
+        <HLine y={213.71} />
+        <T x={61.64} y={218.02} b>FİRMA</T>
+        <T x={58.46} y={221.45} b>ONAY-KAŞE</T>
+        <div className="rq-box" style={{ left: '48.55mm', top: '224.49mm', width: '37mm', height: '21.38mm' }} />
+        <T x={8.47} y={223.31} b>Teklif Veren</T>
+        <T x={7.96} y={227.25} b>{giver}</T>
 
-        <T x={121.3} y={215.8} b>USD TOPLAM</T>
-        <T x={147} y={215.8} b>EUR TOPLAM</T>
-        <T x={174.2} y={215.8} b>TL TOPLAM</T>
+        <T x={121.33} y={218.02} b>USD TOPLAM</T>
+        <T x={146.99} y={218.02} b>EUR TOPLAM</T>
+        <T x={174.17} y={218.02} b>TL TOPLAM</T>
         {sumRows.map(([label, key, y]) => (
           <React.Fragment key={label + key}>
-            <T x={91.5} y={y} b>{label}</T>
+            <T x={91.52} y={y} b>{label}</T>
             <T x={127} y={y} b red>{num(totals.USD[key])}</T>
-            <T x={152.2} y={y} b red>{num(totals.EUR[key])}</T>
-            <T x={177.8} y={y}>{num(totals.TL[key])}</T>
+            <T x={152.16} y={y} b red>{num(totals.EUR[key])}</T>
+            <T x={177.8} y={y - 0.08}>{num(totals.TL[key])}</T>
           </React.Fragment>
         ))}
-        <HLine y={252.4} x1={8} x2={202.9} />
+        <HLine y={252.36} x1={7.96} x2={202.95} />
 
         {/* Koşullar ve markalar */}
-        <T x={10.3} y={257.1} b>BU TEKLİF 1 İŞ GÜNÜ GEÇERLİDİR.</T>
-        <T x={10.3} y={261.7}>DÖVİZLİ İŞLEMLERDE FATURA TARİHİNDEKİ T.C.M.B SATIŞ DÖVİZ KURU GEÇERLİDİR.</T>
-        <T x={10.3} y={266.6} b>ÖDEMESİ SİPARİŞLE BİRLİKTE KAPATILMAYAN ÜRÜNLER İÇİN SEVK TARİHİNDEKİ FİYATLAR GEÇERLİDİR....</T>
+        <T x={10.33} y={259.29} b>BU TEKLİF 1 İŞ GÜNÜ GEÇERLİDİR.</T>
+        <T x={10.33} y={263.95}>DÖVİZLİ İŞLEMLERDE FATURA TARİHİNDEKİ T.C.M.B SATIŞ DÖVİZ KURU GEÇERLİDİR.</T>
+        <T x={10.33} y={268.82} b>ÖDEMESİ SİPARİŞLE BİRLİKTE KAPATILMAYAN ÜRÜNLER İÇİN SEVK TARİHİNDEKİ FİYATLAR GEÇERLİDİR....</T>
         <img src="/teklif-markalar.jpg" alt="FAF, Norm Teknopomp, TDS, Armas, Moneks, Smart, Klepsan, Trakya Döküm" className="rq-img"
-          style={{ left: '18.1mm', top: '274mm', width: '173.6mm', height: '12.4mm' }} />
+          style={{ left: '18.12mm', top: '273.98mm', width: '173.57mm', height: '12.45mm' }} />
       </div>
     );
   };
