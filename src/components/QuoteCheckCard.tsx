@@ -151,39 +151,55 @@ export function DiscountConfirm({ rows, onFix, onSave, onClose }: { rows: CheckR
   );
 }
 
-/** Teklif penceresinde iskonto uyarıları + fazla iskonto sebebi: tek satır, dokununca kalemler. Uyarı ve sebep yoksa hiç görünmez */
+/** Teklif penceresinde iskonto kontrolü + fazla iskonto sebebi: tek satır özet, dokununca bütün kalemler işaretiyle (uyumlular dahil) */
 export function SavedDiscountAlert({ quote: q, quotes }: { quote: Quote; quotes: Quote[] }) {
-  const [rows, setRows] = useState<CheckRow[]>([]);
+  // undefined: bakılıyor, null: bakılamadı
+  const [rows, setRows] = useState<CheckRow[] | null | undefined>(undefined);
   const [open, setOpen] = useState(false);
-  useEffect(() => { setRows([]); setOpen(false); }, [q.id, q.updatedAt, q.status]);
+  const wanted = q.status !== 'iptal' && !!q.items?.length;
+  useEffect(() => { setRows(undefined); setOpen(false); }, [q.id, q.updatedAt, q.status]);
   useEffect(() => {
     let alive = true;
     // Pencere açılış animasyonu bitsin; iptal teklifte bakılmaz
-    const t = q.status === 'iptal' ? undefined : setTimeout(() => { checkSavedQuote(q, quotes).then(r => { if (alive) setRows(r || []); }); }, 350);
+    const t = wanted ? setTimeout(() => { checkSavedQuote(q, quotes).then(r => { if (alive) setRows(r); }); }, 350) : undefined;
     return () => { alive = false; clearTimeout(t); };
-  }, [q.id, q.updatedAt, q.status, quotes.length]); // eslint-disable-line react-hooks/exhaustive-deps
-  if (!rows.length && !q.discountNote) return null;
-  const red = rows.filter(r => r.level === 'red').length, warn = rows.length - red;
+  }, [q.id, q.updatedAt, wanted, quotes.length]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!wanted && !q.discountNote) return null;
+  const list = (wanted && rows) || [];
+  const n = (l: CheckLevel) => list.filter(r => r.level === l).length;
+  const red = n('red'), warn = n('warn'), info = n('info'), ok = n('ok');
   const hot = red > 0 || !!q.discountNote;
+  const tone = hot ? ['border-2 border-rose-300', 'bg-rose-50 text-rose-700'] : warn ? ['border-2 border-amber-300', 'bg-amber-100 text-amber-950']
+    : ok ? ['border border-emerald-200', 'bg-emerald-50 text-emerald-800'] : ['border border-slate-200', 'bg-slate-50 text-slate-600'];
+  const title = red || warn ? `İskonto: ${[red ? `${red} kritik` : '', warn ? `${warn} bakılmalı` : ''].filter(Boolean).join(', ')}`
+    : q.discountNote ? 'Fazla iskonto' : ok ? 'İskontolar uygun' : rows === undefined ? 'İskontolar kontrol ediliyor…' : rows === null ? 'İskontolar kontrol edilemedi' : 'İskonto karşılaştırılamadı';
+  const rest = [ok ? `${ok} ${hot || warn ? 'uygun' : 'kalem'}` : '', info && (ok || red || warn) ? `${info} bilgi` : ''].filter(Boolean).join(', ');
+  const Icon = hot || warn ? AlertTriangle : ok ? ShieldCheck : Info;
   const by = [q.discountNoteBy, q.discountNoteAt && new Date(q.discountNoteAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })].filter(Boolean).join(' · ');
+  const can = list.length > 0 || !!q.discountNote;
   return (
-    <div className={`overflow-hidden rounded-xl border-2 text-[13px] ${hot ? 'border-rose-300' : 'border-amber-300'}`}>
-      <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open}
-        className={`flex w-full items-center gap-2.5 px-3 py-3 text-left ${hot ? 'bg-rose-50 text-rose-700' : 'bg-amber-100 text-amber-950'}`}>
-        <AlertTriangle size={20} className="shrink-0" />
+    <div className={`overflow-hidden rounded-xl text-[13px] ${tone[0]}`}>
+      <button type="button" onClick={() => setOpen(v => !v)} aria-expanded={open} disabled={!can}
+        className={`flex w-full items-center gap-2.5 px-3 text-left ${hot || warn ? 'py-3' : 'py-2.5'} ${tone[1]}`}>
+        <Icon size={hot || warn ? 20 : 18} className="shrink-0" />
         <span className="min-w-0 flex-1 truncate">
-          <b className="text-[15px]">{rows.length ? `İskonto: ${[red ? `${red} kritik` : '', warn ? `${warn} bakılmalı` : ''].filter(Boolean).join(', ')}` : 'Fazla iskonto'}</b>
+          <b className={hot || warn ? 'text-[15px]' : ''}>{title}</b>
+          {rest && <span className="font-semibold"> · {rest}</span>}
           {q.discountNote && ` · ${q.discountNote}`}
         </span>
-        <ChevronDown size={16} className={`shrink-0 ${open ? 'rotate-180' : ''}`} />
+        {can && <ChevronDown size={16} className={`shrink-0 ${open ? 'rotate-180' : ''}`} />}
       </button>
-      {open && (
+      {open && can && (
         <div className="divide-y divide-slate-100 bg-white">
           {q.discountNote && <div className="px-3 py-2 break-words text-slate-700"><b>Sebep:</b> {q.discountNote}{by && <div className="text-[11px] text-slate-500">{by}</div>}</div>}
-          {[...rows].sort((a, b) => LOOK[a.level].rank - LOOK[b.level].rank).map(r => (
+          {[...list].sort((a, b) => LOOK[a.level].rank - LOOK[b.level].rank).map(r => (
             <div key={r.item.id} className={`border-l-4 px-3 py-2 ${LOOK[r.level].edge}`}>
-              <div className="flex items-start gap-3"><span className="min-w-0 flex-1 break-words font-semibold text-slate-900">{r.item.productName}</span><Rates r={r} /></div>
-              {r.issues.map(x => <div key={x.text} className="mt-0.5 text-[12px] text-slate-600">{x.text}</div>)}
+              <div className="flex items-start gap-2">
+                <span className={`mt-0.5 ${r.level === 'red' ? 'text-rose-600' : r.level === 'warn' ? 'text-amber-600' : r.level === 'ok' ? 'text-emerald-600' : 'text-slate-400'}`} role="img" aria-label={LOOK[r.level].label}><LevelIcon level={r.level} /></span>
+                <span className={`min-w-0 flex-1 break-words text-slate-900 ${r.level === 'red' || r.level === 'warn' ? 'font-semibold' : ''}`}>{r.item.productName}</span>
+                <Rates r={r} />
+              </div>
+              {r.issues.map(x => <div key={x.text} className="mt-0.5 pl-[21px] text-[12px] text-slate-600">{x.text}</div>)}
             </div>
           ))}
         </div>
