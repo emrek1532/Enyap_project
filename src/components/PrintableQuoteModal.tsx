@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { fileFirm } from '../lib/fileFirm';
@@ -19,7 +19,6 @@ interface PrintableQuoteModalProps {
 
 interface Line {
   no: number;
-  name: string;
   qty: number;
   unit: string;
   price: number;
@@ -29,7 +28,7 @@ interface Line {
   discAmount: number;
   net: number;
   cur: Cur;
-  rows: number; // ürün adı kaç satıra yayılıyor
+  nameRows: string[]; // ürün adının sayfadaki satırları
 }
 
 /*
@@ -45,26 +44,26 @@ const NAME_WIDTH_MM = 86;
 const NAME_CHARS_PER_ROW = 52;
 
 /**
- * Ürün adının 86 mm'lik sütunda kaç satır tutacağını gerçek yazı genişliğiyle hesaplar
- * (karakter sayısıyla tahmin, sığan uzun adlarda boş satır bırakıyordu).
+ * Ürün adını 86 mm'lik sütuna sığan satırlara böler (gerçek yazı genişliğiyle). Sayfada da bu satırlar
+ * aynen yazılır, tarayıcı ayrıca bölmez: sayılan satır ile görünen satır hep aynıdır, kalem altında boşluk kalmaz.
  */
 let measureCtx: CanvasRenderingContext2D | null | undefined;
-function nameRows(name: string): number {
+function splitName(name: string): string[] {
   if (measureCtx === undefined) {
     measureCtx = typeof document !== 'undefined' ? document.createElement('canvas').getContext('2d') : null;
-    if (measureCtx) measureCtx.font = "8pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
   }
-  if (!measureCtx) return Math.max(1, Math.ceil(name.length / NAME_CHARS_PER_ROW));
-  // Yazı tipi farklarına karşı küçük pay bırak
-  const maxPx = (NAME_WIDTH_MM / 25.4) * 96 * 0.98;
-  let rows = 1;
-  let line = '';
+  const ctx = measureCtx;
+  // Yazı tipi sonradan inebilir: her ölçümde yeniden verilir
+  if (ctx) ctx.font = "8pt Arimo, Arial, 'Liberation Sans', Helvetica, sans-serif";
+  const maxPx = (NAME_WIDTH_MM / 25.4) * 96;
+  const fits = (t: string) => (ctx ? ctx.measureText(t).width <= maxPx : t.length <= NAME_CHARS_PER_ROW);
+  const rows: string[] = [];
   for (const word of name.split(/\s+/).filter(Boolean)) {
-    const next = line ? `${line} ${word}` : word;
-    if (line && measureCtx.measureText(next).width > maxPx) { rows++; line = word; }
-    else line = next;
+    const next = rows.length ? `${rows[rows.length - 1]} ${word}` : word;
+    if (rows.length && fits(next)) rows[rows.length - 1] = next;
+    else rows.push(word);
   }
-  return rows;
+  return rows.length ? rows : [''];
 }
 
 const num = (v: number) =>
@@ -163,19 +162,20 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
+  // Arimo inince satırlar gerçek yazı tipiyle yeniden bölünür
+  const [fontReady, setFontReady] = useState(false);
   const lines = useMemo<Line[]>(() => {
     if (!quote) return [];
     return (quote.items || []).map((it, i) => {
       const name = (it.productName + (it.notes ? ` ${it.notes}` : '')).trim();
       return {
         no: i + 1,
-        name,
         unit: (it.unit || 'Adet').toLocaleUpperCase('tr-TR'),
         ...lineAmounts(it, quote),
-        rows: nameRows(name),
+        nameRows: splitName(name),
       };
     });
-  }, [quote]);
+  }, [quote, fontReady]);
 
   // PDF kaydederken dosya adı tarayıcı başlığından gelir
   useEffect(() => {
@@ -204,6 +204,8 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
           Promise.all(faces.map(f => document.fonts?.load(f).catch(() => undefined))).then(() => document.fonts?.ready),
           new Promise(r => setTimeout(r, 3000)),
         ]);
+        if (cancelled) return;
+        flushSync(() => setFontReady(true));
         const root = capRef.current;
         if (!root) throw new Error('sayfa yok');
         await Promise.all(Array.from(root.querySelectorAll('img')).map(img => (img.complete ? Promise.resolve() : img.decode().catch(() => undefined))));
@@ -285,9 +287,9 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
   const pages: Line[][] = [];
   let used = ROWS_PER_PAGE;
   lines.forEach(l => {
-    if (used + l.rows > ROWS_PER_PAGE) { pages.push([]); used = 0; }
+    if (used + l.nameRows.length > ROWS_PER_PAGE) { pages.push([]); used = 0; }
     pages[pages.length - 1].push(l);
-    used += l.rows;
+    used += l.nameRows.length;
   });
   if (pages.length === 0) pages.push([]);
 
@@ -306,11 +308,11 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     let rowIndex = 0;
     const rows = pageLines.map(l => {
       const y = ROW_TOP + rowIndex * ROW_PITCH;
-      rowIndex += l.rows;
+      rowIndex += l.nameRows.length;
       return (
         <React.Fragment key={l.no}>
           <T r={14.7} y={y}>{l.no})</T>
-          <T x={16.9} y={y - (ROW_PITCH - 2.82) / 2} w={NAME_WIDTH_MM} lh={ROW_PITCH}>{l.name}</T>
+          {l.nameRows.map((t, k) => <T key={k} x={16.9} y={y + k * ROW_PITCH - (ROW_PITCH - 2.82) / 2} lh={ROW_PITCH}>{t}</T>)}
           <T r={111.7} y={y}>{num(l.qty)}</T>
           <T x={115} y={y}>{l.unit}</T>
           <T r={138.1} y={y}>{num(l.price)}</T>
