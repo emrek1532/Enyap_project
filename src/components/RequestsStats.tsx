@@ -29,19 +29,20 @@ export const METRIC_LABEL: Record<Metric, string> = {
 };
 
 /** Talebin aşama zamanları (ms; olmamışsa undefined) */
-export interface ReqFlow { created: number; done?: number; approved?: number; ordered?: number; cancelled?: number; quote?: Quote; poCount: number }
+export interface ReqFlow { created: number; done?: number; /** Hazırlama süresi (ms): talepten teklifin hazırlanmasına; kontrol beklemesi sayılmaz */ prep?: number; approved?: number; ordered?: number; cancelled?: number; quote?: Quote; poCount: number }
 
 export const buildFlow = (r: QuoteRequest, quotes: Map<string, Quote>, po: Map<string, number[]>): ReqFlow => {
   const created = Date.parse(r.createdAt);
   const quote = r.quoteId ? quotes.get(r.quoteId) : undefined;
   const t = (s?: string | null) => (s ? Math.max(created, Date.parse(s)) : undefined);
   // Teklifi yüklendikten sonra iptal olan talep de "yüklendi" sayılır (teklif iptali talebi de iptal eder)
-  const done = r.status === 'yuklendi' || (r.status === 'iptal' && quote && r.checkState !== 'bekliyor' && r.checkState !== 'revize') ? t(quote?.createdAt) ?? t(r.updatedAt) : undefined;
+  const done = r.status === 'yuklendi' || (r.status === 'iptal' && quote && r.checkState !== 'bekliyor' && r.checkState !== 'revize') ? t(r.loadedAt) ?? t(quote?.createdAt) ?? t(r.updatedAt) : undefined;
+  const prep = done === undefined ? undefined : Math.min(done, t(quote?.createdAt) ?? done) - created;
   const approved = quote?.status === 'onaylandi' || quote?.approvedAt ? t(quote?.approvedAt) ?? t(quote?.updatedAt) : undefined;
   const poTimes = (r.quoteId && po.get(r.quoteId)) || [];
   const ordered = t(quote?.processedAt) ?? (poTimes.length ? Math.max(created, Math.min(...poTimes)) : undefined);
   const cancelled = r.status === 'iptal' ? t(r.cancelledAt || r.updatedAt) : undefined;
-  return { created, done, approved, ordered, cancelled, quote, poCount: poTimes.length };
+  return { created, done, prep, approved, ordered, cancelled, quote, poCount: poTimes.length };
 };
 
 export const isOpenReq = (r: QuoteRequest) => r.status === 'yeni' || r.status === 'hazirlaniyor';
@@ -88,7 +89,7 @@ export const RequestsStats: React.FC<{
   const scoped = person ? rows.filter(x => (x.r.assignedTo || '') === person) : rows;
   const count = (m: Metric, list = scoped) => list.filter(x => hitMetric(m, x.r, x.f, range)).length;
   const doneRows = scoped.filter(x => hitMetric('done', x.r, x.f, range));
-  const prep = avg(doneRows.map(x => x.f.done! - x.f.created));
+  const prep = avg(doneRows.map(x => x.f.prep!));
   const came = count('in');
   const cameDone = scoped.filter(x => inR(x.f.created, range) && x.f.done).length;
   const oldOpen = scoped.filter(x => isOpenReq(x.r) && Date.now() - x.f.created > 86400000).length;
@@ -100,7 +101,7 @@ export const RequestsStats: React.FC<{
     return {
       id, name: id ? names.get(id) || '—' : 'Atanmadı',
       in: count('in', list), done: d.length, approved: count('approved', list), ordered: count('ordered', list), open: count('open', list),
-      prep: avg(d.map(x => x.f.done! - x.f.created)),
+      prep: avg(d.map(x => x.f.prep!)),
     };
   }).filter(p => p.in + p.done + p.approved + p.ordered + p.open > 0).sort((a, b) => b.in + b.open - (a.in + a.open) || a.name.localeCompare(b.name, 'tr'));
 
@@ -168,7 +169,7 @@ export const RequestsStats: React.FC<{
 export const FlowBar: React.FC<{ r: QuoteRequest; f: ReqFlow }> = ({ r, f }) => {
   const steps: { label: string; on: boolean; cls: string }[] = [
     { label: 'Talep', on: true, cls: 'bg-sky-500' },
-    { label: f.done ? `Teklif · ${dur(f.done - f.created)}` : r.checkState === 'bekliyor' ? 'Kontrolde' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
+    { label: f.done ? `Teklif · ${dur(f.prep!)}` : r.checkState === 'bekliyor' ? 'Kontrolde' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
     { label: 'Onay', on: !!f.approved, cls: 'bg-indigo-500' },
     { label: 'Sipariş', on: !!f.ordered, cls: 'bg-violet-500' },
   ];
@@ -193,7 +194,7 @@ export const FlowTimeline: React.FC<{ r: QuoteRequest; f: ReqFlow; names: Map<st
   const who = (id?: string | null) => (id ? names.get(id) : undefined);
   const items: { label: string; t?: number; sub?: string; dot: string }[] = [
     { label: 'Talep girildi', t: f.created, sub: who(r.createdBy), dot: 'bg-sky-500' },
-    { label: 'Teklif yüklendi', t: f.done, sub: [q?.quoteNumber && q.quoteNumber !== '-' ? `No ${quoteNo(q)}` : '', f.done ? `${dur(f.done - f.created)} içinde` : '', who(r.assignedTo)].filter(Boolean).join(' · '), dot: 'bg-emerald-500' },
+    { label: 'Teklif yüklendi', t: f.done, sub: [q?.quoteNumber && q.quoteNumber !== '-' ? `No ${quoteNo(q)}` : '', f.done ? `${dur(f.prep!)} içinde hazırlandı` : '', who(r.assignedTo)].filter(Boolean).join(' · '), dot: 'bg-emerald-500' },
     { label: 'Müşteri onayladı', t: f.approved, sub: f.approved && f.done ? `tekliften ${dur(f.approved - f.done)} sonra${who(q?.approvedBy) ? ` · ${who(q?.approvedBy)}` : ''}` : undefined, dot: 'bg-indigo-500' },
     { label: 'Siparişe alındı', t: f.ordered, sub: [who(q?.processedBy), f.poCount ? `${f.poCount} satın alma siparişi` : ''].filter(Boolean).join(' · ') || undefined, dot: 'bg-violet-500' },
   ];
