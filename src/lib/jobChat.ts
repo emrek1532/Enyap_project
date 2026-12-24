@@ -61,9 +61,9 @@ const fetchJob = async (j: JobRef) => {
 /** Önceki konuşmalar: verilen tarihten eskiler (100'er) */
 const fetchOlder = async (before: string) => (must(await table().select('*').lt('created_at', before).order('created_at', { ascending: false }).limit(100)) || []).map(fromRow);
 /** Canlı gelen satır doğrudan kullanılır (ayrıca sorgu yok); büyük metin eksik geldiyse tek kayıt çekilir */
-const subscribe = (onChange: (id: string) => void, onRow: (m: JobMessage) => void) => {
+const subscribe = (onChange: (id: string) => void, onRow: (m: JobMessage) => void, onGone: (id: string) => void) => {
   const ch = supabase.channel('enyap-job-messages')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id))).subscribe();
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.eventType === 'DELETE' ? onGone(p.old?.id) : p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id))).subscribe();
   return () => { supabase.removeChannel(ch); };
 };
 
@@ -149,7 +149,16 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   }), []);
   // "Daha eskileri getir" buradan sürer: ilk liste sınıra takıldıysa son gelen mesajdan, takılmadıysa 14 gün öncesinden
   const oldest = useRef<string | null>(null);
-  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => { if (m.deletedAt) closeChatNotification(m.thread).catch(() => undefined); if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }), setAll: rows => { if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt; put(rows); }, upsert: r => put([r]) });
+  // Silinen mesajın boş kaydı da kaldırıldı (gece temizliği): sorgu yapmadan bellekten çıkar
+  const gone = (id?: string) => { if (id) setMap(m => { if (!m.has(id)) return m; const n = new Map(m); n.delete(id); return n; }); };
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => { if (m.deletedAt) closeChatNotification(m.thread).catch(() => undefined); if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }, gone),
+    reloadAfterGap: true,
+    setAll: (rows, again) => {
+      // Uzun aradan sonra bellektekiler atılır (arada silinip kaydı kalkan mesaj ekranda kalmasın); gönderilmeyi bekleyenler durur
+      if (again) { loaded.current.clear(); oldest.current = null; setMap(m => new Map([...m].filter(([, x]) => x.local))); }
+      if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt;
+      put(rows);
+    }, upsert: r => put([r]) });
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {

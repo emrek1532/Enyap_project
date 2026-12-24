@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef } from 'react';
 
 const OVERLAP = 60_000; // aynı anda yazılan kayıt atlanmasın diye son 1 dakika yeniden okunur
 const MIN_GAP = 10_000;
+const LONG_GAP = 20 * 3600_000; // bu kadar uzak kalan cihaz listeyi baştan alır
 
 /**
  * Canlı liste (Talepler, Satın Alma): açılışta tam liste, sonra canlı bağlantı.
@@ -11,7 +12,9 @@ const MIN_GAP = 10_000;
  */
 export function useLiveList<T extends { updatedAt: string }>(enabled: boolean, src: {
   all: () => Promise<T[]>; since: (iso: string) => Promise<T[]>; subscribe: (onChange: (id: string) => void) => () => void;
-  one: (id: string) => Promise<T | null>; setAll: (rows: T[]) => void; upsert: (row: T) => void;
+  one: (id: string) => Promise<T | null>; setAll: (rows: T[], again?: boolean) => void; upsert: (row: T) => void;
+  /** Silinen satırları bir gün sonra tümüyle kaldırılan liste (sohbet): uzun aradan sonra değişenler yetmez, tam liste alınır */
+  reloadAfterGap?: boolean;
 }): () => void {
   const ref = useRef(src);
   ref.current = src;
@@ -25,9 +28,10 @@ export function useLiveList<T extends { updatedAt: string }>(enabled: boolean, s
     let failed = false;
     try {
       const s = ref.current;
-      const from = cursor.current;
+      const again = !!s.reloadAfterGap && last.current > 0 && Date.now() - last.current > LONG_GAP;
+      const from = again ? null : cursor.current;
       const rows = from === null ? await s.all() : await s.since(new Date(from - OVERLAP).toISOString());
-      if (from === null) s.setAll(rows); else rows.forEach(s.upsert);
+      if (from === null) s.setAll(rows, again); else rows.forEach(s.upsert);
       if (rows.length) cursor.current = Math.max(from ?? 0, ...rows.map(r => Date.parse(r.updatedAt)));
       last.current = Date.now();
     } catch { failed = true; }
