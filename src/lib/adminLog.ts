@@ -65,7 +65,7 @@ export const FIELD: Record<string, string> = {
   approved_at: 'Onay zamanı', approved_by: 'Onaylayan', processed_at: 'Siparişe alınma', processed_by: 'Siparişe alan',
   discount_note: 'Fazla iskonto sebebi', discount_note_by: 'Fazla iskontoyu kaydeden', discount_note_at: 'Fazla iskonto zamanı',
   created_by: 'Ekleyen', assigned_to: 'Atanan', project_location: 'Proje yeri', request_channel: 'Kanal', tags: 'Etiket',
-  name: 'Ad', contact_person: 'Yetkili', phone: 'Telefon', email: 'E-posta', status_note: 'Durum notu', mikro_code: 'Mikro kodu',
+  name: 'Ad', contact_person: 'Yetkili', phone: 'Telefon', fax: 'Faks', email: 'E-posta', status_note: 'Durum notu', mikro_code: 'Mikro kodu',
   mikro_title: 'Mikro ünvanı', street: 'Cadde', lane: 'Sokak', postal_code: 'Posta kodu', district: 'İlçe', province: 'İl',
   tax_office: 'Vergi dairesi', tax_no: 'Vergi no', date: 'Tarih', amount: 'Tutar', method: 'Ödeme şekli', description: 'Açıklama',
   bank_name: 'Banka', bank_branch: 'Şube', check_no: 'Çek no', due_date: 'Vade / termin', receipt_no: 'Makbuz no', category: 'Kategori',

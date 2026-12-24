@@ -17,6 +17,8 @@ export interface PdfQuote {
   totals: { USD: number; EUR: number; TRY: number } | null;
   /** Telefon (Tel: satırı) */
   phone?: string | null;
+  /** Faks (Faks: satırı) */
+  fax?: string | null;
   /** İskonto sonrası KDV hariç ara toplam ve KDV (para birimine göre) */
   netTotals?: { USD: number; EUR: number; TRY: number } | null;
   vat?: { USD: number; EUR: number; TRY: number } | null;
@@ -113,8 +115,9 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
   };
   const netTotals = triple(String.raw`Ara\s*Toplam`);
   const vat = triple('KDV');
-  const telRaw = pick(/Tel[ \t]*:?[ \t]*([\d()+][\d \t()+-]{6,}\d)/);
-  const phone = telRaw && telRaw.replace(/\D/g, '').length >= 7 ? telRaw.replace(/\s+/g, ' ').trim() : null;
+  const telNo = (re: RegExp) => { const v = pick(re); return v && v.replace(/\D/g, '').length >= 7 ? v.replace(/\s+/g, ' ').trim() : null; };
+  const phone = telNo(/Tel[ \t]*:?[ \t]*([\d()+][\d \t()+-]{6,}\d)/);
+  const fax = telNo(/Faks[ \t]*:?[ \t]*([\d()+][\d \t()+-]{6,}\d)/);
 
   const items: QuoteItem[] = [];
   const seen = new Set<number>();
@@ -212,6 +215,7 @@ export function parseQuoteLines(rawLines: string[], fileName = ''): PdfQuote {
     items,
     totals,
     phone,
+    fax,
     netTotals,
     vat,
     lineTotals: items.map(it => totalOf.get(it.id) ?? null),
@@ -328,7 +332,7 @@ const EMBED_PREFIX = 'enyap1:';
 
 export interface OwnPdfData {
   no: string; rev: number; customer: string; phone?: string; date?: string; term?: string; by?: string;
-  items: Pick<QuoteItem, 'productName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
+  items: Pick<QuoteItem, 'productName' | 'printName' | 'notes' | 'quantity' | 'unit' | 'unitPrice' | 'discount' | 'currency'>[];
 }
 
 export function embedQuoteData(d: OwnPdfData): string {
@@ -349,7 +353,7 @@ export function readOwnPdf(info: any, fileName = ''): PdfQuote | null {
     try {
       const d: OwnPdfData = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(kw.slice(EMBED_PREFIX.length)), c => c.charCodeAt(0))));
       const items: QuoteItem[] = d.items.map((it, i) => ({
-        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.notes ? { notes: String(it.notes) } : {}),
+        id: `it-pdf-${Date.now()}-${i + 1}`, productName: String(it.productName || ''), ...(it.printName ? { printName: String(it.printName) } : {}), ...(it.notes ? { notes: String(it.notes) } : {}),
         quantity: Number(it.quantity) || 0, unit: it.unit || 'Adet', unitPrice: Number(it.unitPrice) || 0, discount: Number(it.discount) || 0,
         vatRate: 20, currency: it.currency || 'TRY', totalPrice: 0,
       }));

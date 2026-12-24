@@ -24,7 +24,7 @@ import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
 interface NewQuoteModalProps {
   currentRole: UserRole;
   /** fromPdf: form PDF'ten dolduruldu (kayıttan sonra teklif ve PDF'i gösterilir) */
-  onSaveQuote: (quote: Quote, opts?: { fromPdf: boolean }) => void;
+  onSaveQuote: (quote: Quote, opts?: { fromPdf: boolean; fax?: string }) => void;
   onClose: () => void;
   customers?: Customer[];
   initialCustomer?: Customer | null;
@@ -389,7 +389,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pdfMeta, setPdfMeta] = useState<{ preparedBy?: string; date?: string } | null>(null);
+  const [pdfMeta, setPdfMeta] = useState<{ preparedBy?: string; date?: string; fax?: string } | null>(null);
   // Teklif kontrolü (PDF'ten doldurulunca): okunan liste/geçmiş bilgisi. İskonto değişince sorgusuz yeniden hesaplanır
   const [checkBase, setCheckBase] = useState<CheckBase | null>(null);
   const [linked, setLinked] = useState<Map<string, string>>(new Map());
@@ -522,7 +522,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         setCheckBase(base);
         if (!base) pdf.warnings.push('iskonto kontrolü okunamadı, kaydederken yeniden denenecek');
       }
-      setPdfMeta({ preparedBy: pdf.preparedBy || undefined, date: pdf.date || undefined });
+      setPdfMeta({ preparedBy: pdf.preparedBy || undefined, date: pdf.date || undefined, fax: pdf.fax || undefined });
       // Kalem okunamadıysa (sıra boşluğu ya da genel toplam tutmuyor) uyarı sarı gösterilir
       const missing = [...pdf.warnings.filter(w => /okunamad/.test(w)), ...totalsMismatch(pdf)];
       const other = pdf.warnings.filter(w => !/okunamad/.test(w));
@@ -617,7 +617,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         // Tarih değiştiyse saat korunarak yeni güne taşınır
         createdAt: quoteDate && quoteDate !== dayOf(editQuote.createdAt) ? withDay(editQuote.createdAt, quoteDate) : editQuote.createdAt,
         updatedAt: new Date().toISOString(),
-      }, { fromPdf: !!pdfMeta });
+      }, { fromPdf: !!pdfMeta, fax: pdfMeta?.fax });
       onClose();
       return;
     }
@@ -641,7 +641,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         paymentTerm: paymentTerm || localMatch.paymentTerm,
         preparedBy: localMatch.preparedBy || pdfMeta?.preparedBy,
         updatedAt: new Date().toISOString(),
-      }, { fromPdf: !!pdfMeta });
+      }, { fromPdf: !!pdfMeta, fax: pdfMeta?.fax });
       onClose();
       return;
     }
@@ -669,7 +669,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
           paymentTerm: paymentTerm || base.paymentTerm,
           preparedBy: base.preparedBy || pdfMeta?.preparedBy,
           updatedAt: new Date().toISOString(),
-        }, { fromPdf: !!pdfMeta });
+        }, { fromPdf: !!pdfMeta, fax: pdfMeta?.fax });
         onClose();
       }).catch(err => setSaveErr(`Kaydedilemedi: ${err?.message || 'bağlantı yok'}. İnternet bağlıyken tekrar deneyin.`))
         .finally(() => setSaving(false));
@@ -707,7 +707,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       preparedBy: pdfMeta?.preparedBy,
     };
 
-    onSaveQuote(newQuote, { fromPdf: !!pdfMeta });
+    onSaveQuote(newQuote, { fromPdf: !!pdfMeta, fax: pdfMeta?.fax });
     onClose();
   };
   // Bekleyen denetimden sonra formun son hâli kaydedilsin

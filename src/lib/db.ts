@@ -33,6 +33,8 @@ const customerToRow = (c: Customer): Row => ({
   province: orNull(c.province),
   tax_office: orNull(c.taxOffice),
   tax_no: orNull(c.taxNo),
+  // Eski önbellekteki müşteride alan yoktur: sütun gönderilmez, sunucudaki faks silinmez
+  ...(c.fax !== undefined ? { fax: orNull(c.fax) } : {}),
   created_at: c.createdAt,
   updated_at: c.updatedAt,
 });
@@ -59,6 +61,7 @@ const rowToCustomer = (r: Row): Customer => ({
   province: r.province ?? undefined,
   taxOffice: r.tax_office ?? undefined,
   taxNo: r.tax_no ?? undefined,
+  fax: r.fax ?? '',
   createdAt: r.created_at,
   updatedAt: r.updated_at,
   updatedBy: r.updated_by ?? undefined,
