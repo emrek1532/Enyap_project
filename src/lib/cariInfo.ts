@@ -5,7 +5,7 @@
 import { Customer } from '../types';
 import { readXlsxRows } from './xlsxRead';
 import { foldName } from './customerInsights';
-import { mikroPhone } from './mikroPhone';
+import { mikroPhone, sameNumber } from './mikroPhone';
 
 export interface CariInfo { street?: string; lane?: string; postalCode?: string; district?: string; province?: string; taxOffice?: string; taxNo?: string }
 /** code: Mikro cari kodu (KODU) · muhCode: muhasebe kodu (MUH.KODU, ör. 320.01.0897; tedarikçilerde kayıtlı olan) */
@@ -51,6 +51,9 @@ export function mergeInfo<T extends CariInfo & { phone?: string; fax?: string }>
   // Telefon yalnız boşsa (ya da yalnız alan kodu varsa) doldurulur; elle girilen tam numara korunur
   const curDigits = (cur.phone || '').replace(/\D/g, '').length;
   if (r.phone && r.phone !== cur.phone && (curDigits === 0 || (curDigits < 7 && fullPhone(r.phone)))) { next.phone = r.phone; changed = true; }
+  // Aynı numara Mikro'da farklı boşlukla yazılmışsa Mikro'daki yazılış alınır (resmi teklif birebir çıksın)
+  if (withFax && r.phone && r.phone !== next.phone && sameNumber(r.phone, next.phone)) { next.phone = r.phone; changed = true; }
+  if (withFax && r.fax && r.fax !== cur.fax && sameNumber(r.fax, cur.fax)) { next.fax = r.fax; changed = true; }
   if (withFax && r.fax && fullPhone(r.fax) && (cur.fax || '').replace(/\D/g, '').length < 7) { next.fax = r.fax; changed = true; }
   return changed ? next : null;
 }

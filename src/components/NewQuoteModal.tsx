@@ -18,6 +18,7 @@ import { supabase } from '../lib/supabase';
 import { shareQuoteWithMe } from '../lib/db';
 import { catalogCode, findPdfQuote, logOcrRead, logPdfItemLoss, matchCustomer, readQuotePdf, titleTr } from '../lib/pdfQuote';
 import { CheckBase, CheckRow, Suggestion, baseCovers, evaluateCheck, isFixable, loadCheck, totalsMismatch } from '../lib/quoteCheck';
+import { mikroPhone } from '../lib/mikroPhone';
 import { DiscountConfirm, QuoteCheckCard } from './QuoteCheckCard';
 import { learnFromLinked, setSupplierOurCode } from '../lib/suppliers';
 
@@ -389,7 +390,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
   const pdfInputRef = useRef<HTMLInputElement>(null);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfMsg, setPdfMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [pdfMeta, setPdfMeta] = useState<{ preparedBy?: string; date?: string; fax?: string } | null>(null);
+  const [pdfMeta, setPdfMeta] = useState<{ preparedBy?: string; date?: string; fax?: string; phone?: string } | null>(null);
   // Teklif kontrolü (PDF'ten doldurulunca): okunan liste/geçmiş bilgisi. İskonto değişince sorgusuz yeniden hesaplanır
   const [checkBase, setCheckBase] = useState<CheckBase | null>(null);
   const [linked, setLinked] = useState<Map<string, string>>(new Map());
@@ -522,7 +523,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         setCheckBase(base);
         if (!base) pdf.warnings.push('iskonto kontrolü okunamadı, kaydederken yeniden denenecek');
       }
-      setPdfMeta({ preparedBy: pdf.preparedBy || undefined, date: pdf.date || undefined, fax: pdf.fax || undefined });
+      setPdfMeta({ preparedBy: pdf.preparedBy || undefined, date: pdf.date || undefined, fax: pdf.fax || undefined, phone: (pdf.phone && mikroPhone(pdf.phone)) || undefined });
       // Kalem okunamadıysa (sıra boşluğu ya da genel toplam tutmuyor) uyarı sarı gösterilir
       const missing = [...pdf.warnings.filter(w => /okunamad/.test(w)), ...totalsMismatch(pdf)];
       const other = pdf.warnings.filter(w => !/okunamad/.test(w));
@@ -589,6 +590,8 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     const note: Partial<Quote> = reason ? { discountNote: reason, discountNoteBy: me?.fullName || null, discountNoteAt: new Date().toISOString() }
       : checkBase ? { discountNote: null, discountNoteBy: null, discountNoteAt: null } : {};
     const filledItems = savedItems;
+    // PDF'teki telefon (resmi teklifte Mikro'daki yazılışıyla basılır); firma değiştiyse eskisi kalmaz
+    const phoneOf = (q: Quote) => pdfMeta?.phone || (q.customerName === customerName.trim() ? q.customerPhone : '');
     if (pdfRead.current && filledItems.length < pdfRead.current.length) {
       logPdfItemLoss(typedNo || editQuote?.quoteNumber || '', pdfRead.current, filledItems.map(it => it.productName.trim()));
     }
@@ -599,6 +602,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       const keepAmounts = filledItems.length === 0 && (editQuote.items?.length || 0) === 0;
       onSaveQuote({
         ...editQuote,
+        customerPhone: phoneOf(editQuote),
         quoteNumber: typedNo || editQuote.quoteNumber, // düzenlemede boş bırakılırsa eski numara kalır
         customerName: customerName.trim(),
         city: city.trim(),
@@ -626,6 +630,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
     if (localMatch) {
       onSaveQuote({
         ...localMatch,
+        customerPhone: phoneOf(localMatch),
         quoteNumber: typedNo || localMatch.quoteNumber,
         customerName: customerName.trim(),
         city: city.trim(),
@@ -654,6 +659,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
         if (!base) throw new Error('Teklif bulunamadı.');
         onSaveQuote({
           ...base,
+          customerPhone: phoneOf(base),
           quoteNumber: typedNo || base.quoteNumber,
           customerName: customerName.trim(),
           city: city.trim(),
@@ -686,7 +692,7 @@ export const NewQuoteModal: React.FC<NewQuoteModalProps> = ({
       // Girilen numara; boşsa kaydetme anında otomatik (bu arada başka teklif eklendiyse çakışmasın)
       quoteNumber: typedNo || nextQuoteNumber(quotes, new Date(), seqFloor),
       customerName: customerName.trim(),
-      customerPhone: '',
+      customerPhone: pdfMeta?.phone || '',
       city: city.trim(),
       requestChannel: 'telefon',
       status: 'gonderildi',

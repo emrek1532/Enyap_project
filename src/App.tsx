@@ -44,7 +44,7 @@ import {
   resubmitQuote,
 } from './lib/db';
 import { findCustomer } from './lib/customers';
-import { mikroPhone } from './lib/mikroPhone';
+import { mikroPhone, sameNumber } from './lib/mikroPhone';
 import { keepItems } from './lib/mikroNames';
 import { AuthScreen } from './components/AuthScreen';
 import { Header, BandTools } from './components/Header';
@@ -576,7 +576,13 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     const fax = faxRaw ? mikroPhone(faxRaw) : '';
     const known = name.trim() ? findCustomer(data.customers, name) : null;
     // Kayıtlı müşteride faks boşsa Mikro PDF'indeki yazılır (dolu olana dokunulmaz)
-    if (known) return fax && !known.fax ? { ...known, fax, updatedAt: new Date().toISOString() } : null;
+    // Aynı numaranın yazılışı (boşlukları) Mikro PDF'indekine uyar
+    if (known) {
+      const next = { ...known };
+      if (fax && fax !== known.fax && (!known.fax || sameNumber(fax, known.fax))) next.fax = fax;
+      if (phone && phone !== known.phone && sameNumber(phone, known.phone)) next.phone = phone;
+      return next.fax !== known.fax || next.phone !== known.phone ? { ...next, updatedAt: new Date().toISOString() } : null;
+    }
     if (!name.trim()) return null;
     const now = new Date().toISOString();
     return {

@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { printDiscs, printName } from '../lib/mikroNames';
+import { splitWritten } from '../lib/mikroPhone';
 import { spacing } from '../lib/mikroType';
 import { fileFirm } from '../lib/fileFirm';
 import { revBase, revOf } from '../lib/quoteRules';
@@ -53,14 +54,13 @@ const num = (v: number) =>
 
 const trDate = (d: Date) => d.toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
-/** Mikro'daki gibi telefon: alan kodu ve numara ayrı ("246", "210 21 00") */
+/** Mikro'daki gibi telefon: alan kodu ve numara ayrı; boşluklar kayıttaki gibi ("246" + "210 21 00", "272" + "5129806") */
 const splitPhone = (v: string): [string, string] => {
   let d = (v || '').replace(/\D/g, '');
   if (d.startsWith('90') && d.length === 12) d = d.slice(2);
   if (d.startsWith('0')) d = d.slice(1);
   if (d.length === 3) return [d, '']; // yalnız alan kodu (Mikro'daki gibi)
-  if (d.length !== 10) return ['', (v || '').trim()];
-  return [d.slice(0, 3), `${d.slice(3, 6)} ${d.slice(6, 8)} ${d.slice(8)}`];
+  return splitWritten(v) || ['', (v || '').trim()];
 };
 
 /** Excel'den aktarılan tekliflerin kalemi yok; tutarlar KDV dahil döviz kırılımından gelir */
