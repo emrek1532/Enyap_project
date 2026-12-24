@@ -33,6 +33,13 @@ const ago = (iso: string) => {
   return d === 1 ? 'dün' : `${d} gün önce`;
 };
 
+/** "Teklifi yüklenen" sekmesindeki gün başlığı (yüklenme gününe göre) */
+const dayTitle = (t: number) => {
+  const d0 = (x: number) => new Date(x).setHours(0, 0, 0, 0);
+  const n = Math.round((d0(Date.now()) - d0(t)) / 86400000);
+  return n <= 0 ? 'Bugün yüklenenler' : n === 1 ? 'Dün yüklenenler' : new Date(t).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', weekday: 'long' });
+};
+
 /** Teklif sisteme girilmeden müşteriye WhatsApp'tan yazıyla gönderilip kapatılan talep (notun sonuna eklenir) */
 export const WA_SENT = "WhatsApp'tan gönderildi";
 export const isWaSent = (r: Pick<QuoteRequest, 'status' | 'note' | 'quoteId'>) => r.status === 'yuklendi' && !r.quoteId && (r.note || '').includes(WA_SENT);
@@ -138,6 +145,14 @@ export const RequestsPanel: React.FC<{
     ? rows.filter(x => hitMetric(metric, x.r, x.f, range) && byPerson(x.r) && matchQ(x.r)).sort((a, b) => metricTime(metric, b.f) - metricTime(metric, a.f)).map(x => x.r)
     : requests.filter(r => (tab === 'open' ? isOpen(r) : tab === 'mine' ? isOpen(r) && r.assignedTo === meId : tab === 'check' ? isHeld(r) : tab === 'done' ? r.status === 'yuklendi' : r.status === 'iptal'))
       .filter(r => byPerson(r) && matchQ(r));
+  // Teklifi yüklenenler talebin değil yüklenmenin gününe göre sıralanır ve günlere ayrılır
+  const byLoadDay = !metric && tab === 'done';
+  const loadTime = (r: QuoteRequest) => metricTime('done', flows.get(r.id)!);
+  const dayCount = new Map<string, number>();
+  if (byLoadDay) {
+    list.sort((a, b) => loadTime(b) - loadTime(a));
+    for (const r of list) { const k = dayTitle(loadTime(r)); dayCount.set(k, (dayCount.get(k) || 0) + 1); }
+  }
   const detail = detailId ? requests.find(r => r.id === detailId) || null : null;
   const hhmm = (t: number) => new Date(t).toLocaleString('tr-TR', period === 'today' || period === 'yesterday' ? { hour: '2-digit', minute: '2-digit' } : { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
   const STEP: Partial<Record<Metric, string>> = { done: 'Yüklendi', approved: 'Onay', ordered: 'Sipariş', cancel: 'İptal' };
@@ -181,10 +196,14 @@ export const RequestsPanel: React.FC<{
         </div>
       )}
       <div className="divide-y divide-slate-100">
-        {list.map(r => {
+        {list.map((r, i) => {
           const f = flows.get(r.id)!;
+          const day = byLoadDay ? dayTitle(loadTime(r)) : '';
+          const head = day && (i === 0 || dayTitle(loadTime(list[i - 1])) !== day);
           return (
-            <button key={r.id} onClick={() => setDetailId(r.id)} className="w-full text-left py-2.5 px-1 sm:px-2 flex items-start gap-2.5 hover:bg-brand-50/40 rounded-xl">
+            <React.Fragment key={r.id}>
+            {head && <div className="px-1 sm:px-2 pt-3 pb-1.5 text-xs font-bold text-[#173F73]">{day} ({dayCount.get(day)})</div>}
+            <button onClick={() => setDetailId(r.id)} className="w-full text-left py-2.5 px-1 sm:px-2 flex items-start gap-2.5 hover:bg-brand-50/40 rounded-xl">
               <span className="relative w-8 h-8 rounded-xl bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center shrink-0">
                 {news.has(r.id) && <span className="absolute -top-1 -right-1 w-3 h-3 rounded-full bg-rose-500 ring-2 ring-white" />}
                 {r.files.some(f => f.type.startsWith('image/')) ? <ImageIcon className="w-4 h-4" /> : r.files.length ? <FileSpreadsheet className="w-4 h-4" /> : <FileText className="w-4 h-4" />}
@@ -202,6 +221,7 @@ export const RequestsPanel: React.FC<{
                   {ago(r.createdAt)} · {names.get(r.createdBy || '') || 'Ekip'}{r.assignedTo ? ` → ${names.get(r.assignedTo) || '—'}` : ''}
                   {r.files.length ? ` · ${r.files.length} dosya` : ''}
                   {metric && STEP[metric] ? ` · ${STEP[metric]} ${hhmm(metricTime(metric, f))}` : ''}
+                  {byLoadDay ? ` · Yüklendi ${new Date(loadTime(r)).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}` : ''}
                 </span>
                 <FlowBar r={r} f={f} />
               </span>
@@ -212,6 +232,7 @@ export const RequestsPanel: React.FC<{
                 </span>
               )}
             </button>
+            </React.Fragment>
           );
         })}
       </div>

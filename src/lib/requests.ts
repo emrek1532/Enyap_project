@@ -43,6 +43,8 @@ export interface QuoteRequest {
   cancelReason?: string | null;
   cancelledBy?: string | null;
   cancelledAt?: string | null;
+  /** Teklifin yüklendiği an: talep ilk kez "yuklendi" olunca sunucu yazar (eski kayıtlarda boş olabilir) */
+  loadedAt?: string | null;
 }
 
 
@@ -56,16 +58,16 @@ export const fromRow = (r: Row): QuoteRequest => ({
   files: r.files || [], lines: r.lines ?? null, status: r.status, assignedTo: r.assigned_to, createdBy: r.created_by,
   quoteId: r.quote_id, createdAt: r.created_at, updatedAt: r.updated_at, deletedAt: r.deleted_at ?? null,
   checkState: r.check_state ?? null, checkNote: r.check_note ?? null, checkedBy: r.checked_by ?? null, checkedAt: r.checked_at ?? null,
-  cancelReason: r.cancel_reason ?? null, cancelledBy: r.cancelled_by ?? null, cancelledAt: r.cancelled_at ?? null,
+  cancelReason: r.cancel_reason ?? null, cancelledBy: r.cancelled_by ?? null, cancelledAt: r.cancelled_at ?? null, loadedAt: r.loaded_at ?? null,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
 
-/** Açık talepler + son 60 günün kapananları */
+/** Açık talepler + son 60 günde girilen ya da teklifi yüklenenler */
 export async function fetchRequests(): Promise<QuoteRequest[]> {
   const since = new Date(Date.now() - 60 * 86400000).toISOString();
   const data = must(await supabase.from('quote_requests').select('*').is('deleted_at', null)
-    .or(`status.in.(yeni,hazirlaniyor),created_at.gte.${since}`)
+    .or(`status.in.(yeni,hazirlaniyor),created_at.gte.${since},loaded_at.gte.${since}`)
     .order('created_at', { ascending: false }).limit(200));
   return (data || []).map(fromRow);
 }
