@@ -976,15 +976,26 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   };
 
   const patchReview = (id: string, p: Partial<Quote>) => mutate(d => ({ ...d, quotes: d.quotes.map(x => (x.id === id ? { ...x, ...p } : x)) }));
-  // Yönetici "Revize iste": talebe bağlı teklif talepten, doğrudan yüklenen teklif kaydedene geri döner
+  // Yönetici "Revize iste": talebe bağlı teklif talepten, doğrudan yüklenen teklif kaydedene geri döner.
+  // Müşteri onaylı teklifte sunucu aynı işlemde onayı da geri alır (quote_revise)
   const reviseQuote = async (q: Quote, note: string) => {
     const req = requests.find(r => r.quoteId === q.id && r.status !== 'iptal' && !r.deletedAt) ?? await fetchRequestByQuote(q.id);
+    const approved = q.status === 'onaylandi';
+    const back: Partial<Quote> = approved ? { status: 'gonderildi', lostReason: undefined, approvedAt: null, approvedBy: null, processedAt: null, processedBy: null } : {};
     if (req && req.status !== 'iptal' && !req.deletedAt) {
+      if (approved) {
+        await requestQuoteRevise(q.id, note);
+        // Önce talep (teklif Teklifler'den çekilir), sonra teklifin durumu
+        const fresh = await fetchRequest(req.id).catch(() => null);
+        upsertReq(fresh || { ...req, status: 'hazirlaniyor', checkState: 'revize', checkNote: note });
+        patchReview(q.id, back);
+        return;
+      }
       upsertReq(await patchRequest(req.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note }));
       return;
     }
     await requestQuoteRevise(q.id, note);
-    patchReview(q.id, { reviewPending: false, reviewBy: q.reviewBy || q.ownerId || null, reviseNote: note, reviseBy: profile.fullName || session.user.email || null, reviseAt: new Date().toISOString() });
+    patchReview(q.id, { ...back, reviewPending: false, reviewBy: q.reviewBy || q.ownerId || null, reviseNote: note, reviseBy: profile.fullName || session.user.email || null, reviseAt: new Date().toISOString() });
   };
   // Yanlışlıkla "Kontrol ettim": yeniden "Kontrol bekliyor" olur
   const undoReview = async (q: Quote) => {
@@ -1322,6 +1333,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             isAdmin={profile.isAdmin}
             onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
             onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
+            onReviseApproved={profile.isAdmin ? reviseQuote : undefined}
             requests={requests}
             customers={data.customers || []}
             quotes={data.quotes}
@@ -1435,7 +1447,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             meId={profile.id} isAdmin={profile.isAdmin} canEdit={can(profile, 'quotes', 'edit')}
             onOpenRequest={r => setOverReq(r)} onOpenQuote={showQuote} onOpenPurchase={setNotifPo}
             onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
-            onRevise={async (r, note) => upsertReq(await patchRequest(r.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note }))}
+            onRevise={async (r, note) => {
+              const q = data.quotes.find(x => x.id === r.quoteId);
+              if (q?.status === 'onaylandi') return reviseQuote(q, note);
+              upsertReq(await patchRequest(r.id, { status: 'hazirlaniyor', checkState: 'revize', checkNote: note }));
+            }}
             onApprove={async r => { upsertReq(await patchRequest(r.id, { status: 'yuklendi', checkState: 'onaylandi' })); const q = data.quotes.find(x => x.id === r.quoteId); if (q) markReviewed(q); }}
             onFixQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }} />
         )}
@@ -1636,6 +1652,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           isAdmin={profile.isAdmin}
           onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
           onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
+          onReviseApproved={profile.isAdmin ? reviseQuote : undefined}
           onSaved={r => { upsertReq(r); if (r.deletedAt) setOverReq(null); }}
           onDraft={openDraftFromRequest}
           onExcelQuote={handleExcelQuote}
