@@ -5,14 +5,15 @@
  * Teklifler bellekte; iskonto uyarısı için açılınca kalemlerin fiyat listesi okunur (`checkSavedQuote`, oturumda bir kez). Fiyat değişimi verilmezse yalnız bu teklif için bakılır (bekleyen tekliflerde, tek sorgu).
  */
 import React, { useEffect, useMemo, useState } from 'react';
-import { Printer, Trash2, Pencil, Check, PackageCheck, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react';
+import { Printer, Trash2, Pencil, Check, Loader2, RotateCcw, Send, Undo2 } from 'lucide-react';
 import { Quote, QuoteStatus } from '../types';
 import { trMoney } from '../lib/num';
-import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isOrderWaiting, isReviseAsked } from '../lib/quoteRules';
+import { quoteNo, isPassive, ACTIVE_REASONS, PENDING_REASONS, splitReason, isReviseAsked } from '../lib/quoteRules';
 import { RevisionsBox } from './QuoteExtras';
 import { QuoteFiles } from './QuoteFiles';
 import { SavedDiscountAlert } from './QuoteCheckCard';
 import { ReviseForm } from './ReviseForm';
+import { ApprovedBox } from './ApprovedBox';
 import { useAccess } from '../lib/access';
 import { Cur, Totals, lineAmounts, sumLines } from '../lib/quoteTotals';
 import { ChatSplit } from './JobChat';
@@ -70,8 +71,6 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   // İptal: önce neden yazılır, yazılmadan durum değişmez
   const [cancelOpen, setCancelOpen] = useState(false);
   useEffect(() => setCancelOpen(false), [q.id, q.status]);
-  const [processing, setProcessing] = useState<string | null>(null);
-  const [processErr, setProcessErr] = useState('');
   const edit = () => { onEditQuote(q); onClose(); };
   const chatItems = useMemo(() => (q.items || []).map(it => `${it.productName} · ${it.quantity} ${it.unit}`), [q.items]);
 
@@ -169,34 +168,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
                 onCancel={() => setCancelOpen(false)}
                 onSave={reason => { onUpdateQuoteStatus(q.id, 'iptal', reason); setCancelOpen(false); }} />
             )}
-            {q.status === 'onaylandi' && (() => {
-              const live = q; // q zaten güncel hâl (quotes içinden)
-              return (
-                <div className="mt-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-2 text-xs text-emerald-800 flex items-center gap-2">
-                  <span className="w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center font-black shrink-0">✓</span>
-                  <span>
-                    {live.approvedBy
-                      ? <>Onaylayan: <b>{live.approvedBy}</b>{live.approvedAt && <> · {new Date(live.approvedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</>}</>
-                      : <b>Onaylandı</b>}
-                    {live.processedAt && <><br />📦 Siparişe alan: <b>{live.processedBy || '—'}</b> · {new Date(live.processedAt).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}</>}
-                    {live.approvedAt && !live.processedAt && <><br /><span className="text-amber-700 font-bold">Siparişe alınmayı bekliyor</span></>}
-                  </span>
-                  {isOrderWaiting(live) && !readOnly && onMarkProcessed && (
-                    <button type="button" disabled={processing === live.id}
-                      onClick={async () => {
-                        setProcessing(live.id); setProcessErr('');
-                        const ok = await onMarkProcessed(live);
-                        setProcessing(null);
-                        if (!ok) setProcessErr('Kaydedilemedi, tekrar deneyin.');
-                      }}
-                      className="ml-auto shrink-0 inline-flex items-center gap-1.5 px-3 h-9 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-black disabled:opacity-60">
-                      {processing === live.id ? <Loader2 className="w-4 h-4 animate-spin" /> : <PackageCheck className="w-4 h-4" />} Siparişe aldım
-                    </button>
-                  )}
-                </div>
-              );
-            })()}
-            {processErr && q.status === 'onaylandi' && <div className="mt-1 text-xs text-rose-700">{processErr}</div>}
+            {q.status === 'onaylandi' && <div className="mt-2"><ApprovedBox key={q.id} q={q} readOnly={readOnly} onMarkProcessed={onMarkProcessed} /></div>}
             {q.status === 'gonderildi' && !cancelOpen && (() => {
               const cur = splitReason(q.lostReason);
               const save = (reason: string, note: string) => {

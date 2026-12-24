@@ -1322,6 +1322,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             isAdmin={profile.isAdmin}
             onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
             onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
+            onMarkProcessed={markProcessed}
             requests={requests}
             customers={data.customers || []}
             quotes={data.quotes}
@@ -1636,6 +1637,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           isAdmin={profile.isAdmin}
           onEditQuote={id => { const q = data.quotes.find(x => x.id === id); if (q) { setQuoteRaised(true); setEditingQuote(q); } }}
           onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
+          onMarkProcessed={markProcessed}
           onSaved={r => { upsertReq(r); if (r.deletedAt) setOverReq(null); }}
           onDraft={openDraftFromRequest}
           onExcelQuote={handleExcelQuote}
