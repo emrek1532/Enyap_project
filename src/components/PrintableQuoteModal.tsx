@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
-import { foldName } from '../lib/customerInsights';
+import { fileFirm } from '../lib/fileFirm';
 import { revBase, revOf } from '../lib/quoteRules';
 import { OWN_CREATOR, embedQuoteData } from '../lib/pdfParse';
 import { dayOf } from '../lib/dates';
@@ -93,21 +93,6 @@ const importedTotals = (q: Quote): Record<Cur, Totals> => {
 };
 
 /** Dosya adı: "Enorpa Enerji EK20260004 16-10-2026" (firma adı aynen, teklif no işaretsiz, tarih) */
-/** PDF adında firmanın ilk iki kelimesi: "Esen Yapı Malz. San.ve Tic.Ltd.Şti." → "Esen Yapı", "Özçelik Mühendislik …" → "Özçelik Mühendislik".
- *  İkinci kelime şirket türü eki ise (San., Ltd.Şti., A.Ş.…) yalnız ilk kelime kalır. */
-const FILE_FIRM_STOP = new Set(['ve', 'san', 'sanayi', 'tic', 'ticaret', 'ltd', 'limited', 'sti', 'sirketi', 'as']);
-const fileFirm = (name: string) => {
-  const words = name.split(/\s+-\s*|-(?=\s*\p{Lu})/u)[0].trim().split(/\s+/);
-  const out: string[] = [];
-  for (const w of words) {
-    const f = foldName(w).replace(/[.,]/g, '');
-    if (out.length && (FILE_FIRM_STOP.has(f) || /\./.test(w.slice(0, -1)))) break;
-    out.push(w.replace(/[.,]+$/, ''));
-    if (out.length === 2) break;
-  }
-  return out.join(' ') || name;
-};
-
 const fileNameFor = (q: Quote) => {
   const firm = fileFirm(q.customerName).replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
   const no = (q.quoteNumber || '').replace(/[^\p{L}\p{N}]/gu, '').replace(/(\d)R(\d+)$/i, '$1-R$2'); // revize eki tireli: 70368-R1
