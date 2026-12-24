@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
-import { printName } from '../lib/mikroNames';
+import { printDiscs, printName } from '../lib/mikroNames';
 import { spacing } from '../lib/mikroType';
 import { fileFirm } from '../lib/fileFirm';
 import { revBase, revOf } from '../lib/quoteRules';
@@ -31,6 +31,7 @@ interface Line {
   net: number;
   cur: Cur;
   name: string;
+  discs: [number, number];
 }
 
 /*
@@ -191,6 +192,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
         unit: (it.unit || 'Adet').toLocaleUpperCase('tr-TR'),
         ...lineAmounts(it, quote),
         name: printName(it),
+        discs: printDiscs(it),
       };
     });
   }, [quote]);
@@ -234,7 +236,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
             ...(quote.items?.length ? { keywords: embedQuoteData({
               no: revBase(quote.quoteNumber), rev: revOf(quote.quoteNumber), customer: quote.customerName, phone: quote.customerPhone || undefined,
               date: dayOf(quote.createdAt), term: quote.paymentTerm, by: quote.preparedBy,
-              items: quote.items.map(it => ({ productName: it.productName, printName: it.printName, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
+              items: quote.items.map(it => ({ productName: it.productName, printName: it.printName, printDisc: it.printDisc, notes: it.notes, quantity: it.quantity, unit: it.unit, unitPrice: it.unitPrice, discount: it.discount, currency: it.currency || quote.currency })),
             }) } : {}),
           });
           return pdf;
@@ -327,8 +329,8 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
           <T r={111.69} y={y}>{num(l.qty)}</T>
           <T x={114.98} y={y}>{l.unit}</T>
           <T r={138.14} y={y - 0.29}>{num(l.price)}</T>
-          <T r={146.05} y={y}>{Math.round(l.disc)}</T>
-          <T x={148.51} y={y}>0,00</T>
+          <T r={146.05} y={y}>{Math.round(l.discs[0])}</T>
+          <T x={148.51} y={y}>{num(l.discs[1])}</T>
           <T r={168.54} y={y}>{num(l.netUnit)}</T>
           <T x={169.34} y={y}>{l.cur}</T>
           <T r={194.2} y={y - 0.29}>{num(l.net)}</T>
