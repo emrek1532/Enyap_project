@@ -22,7 +22,7 @@ import {
   DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoSupplier, PurchaseOrder,
   ReceiptIssue, STAGES, Stage, costTl, costTotals, createPurchase, daysLeft, ensurePoSupplier, fetchPoSuppliers, fetchPurchaseAssignees, isOpenPo, laneOf,
   patchPurchase, poFileUrl, progressOf, removePurchase, saleOf, savePoSupplier, stageOf, supplierKey, todayIso, uploadPoFile,
-  convertCur, fetchMaterialPrices,
+  convertCur, fetchMaterialPrices, needsLateReason,
 } from '../lib/purchases';
 type Rates = { USD: number; EUR: number };
 
@@ -261,6 +261,7 @@ const stageLabel = (o: PurchaseOrder) => {
 const StageTag: React.FC<{ o: PurchaseOrder }> = ({ o }) => (<>
   <span className={`inline-flex items-center text-[11.5px] px-2 py-0.5 rounded-md font-semibold whitespace-nowrap ${STAGE_TONE[stageOf(o)]}`}>{stageLabel(o)}</span>
   {o.removeRequest && <span title={`Silme isteği: ${o.removeRequest.reason}`} className="ml-1 inline-flex items-center text-[11.5px] px-2 py-0.5 rounded-md font-semibold whitespace-nowrap bg-rose-50 text-rose-600">Silme isteği</span>}
+  {needsLateReason(o) && <span className="ml-1 inline-flex items-center text-[11.5px] px-2 py-0.5 rounded-md font-semibold whitespace-nowrap bg-rose-50 text-rose-600">Sebep girilmedi</span>}
 </>);
 
 const ArrivedBtn: React.FC<{ onClick: () => void; direct?: boolean }> = ({ onClick, direct }) => (
@@ -1171,6 +1172,32 @@ const VatLine: React.FC<{ t: Partial<Record<PoCurrency, number>> }> = ({ t }) =>
   <span className="block text-[11.5px] font-medium text-slate-500">KDV %20 {curText(mapCur(t, v => v * 0.2))} · <span className="text-slate-700">KDV dahil {curText(mapCur(t, v => v * 1.2))}</span></span>
 );
 
+/** Geciken siparişte sebep penceresi: sebep zorunlu, yeni termin isteğe bağlı */
+const LateReasonForm: React.FC<{ o: PurchaseOrder; days: number; phone?: string; busy: boolean; err: string; onSave: (text: string, due: string) => void; onArrived: () => void; onClose: () => void }> = ({ o, days, phone, busy, err, onSave, onArrived, onClose }) => {
+  const [text, setText] = useState('');
+  const [due, setDue] = useState('');
+  return (
+    <Shell title="Neden gecikti?" sub={`${o.supplierName}${o.customerName ? ` → ${o.customerName}` : ''}`} onClose={onClose}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="flex-1 min-w-[180px] text-[13px] text-slate-600">Termin <b>{fmt(o.dueDate)}</b> · <b className="text-rose-600">{days} gün gecikti</b></span>
+        {phone && <a href={`tel:+${phone}`} className="h-9 px-3.5 rounded-xl border border-sky-100 text-[13px] font-semibold text-sky-700 inline-flex items-center gap-1.5"><Phone className="w-4 h-4" /> Tedarikçiyi ara</a>}
+      </div>
+      <div>
+        <label className={lbl} htmlFor="late-reason">Gecikme sebebi</label>
+        <textarea id="late-reason" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Ör. fabrikada stok yok, nakliye bekliyor" className={`${inp} h-auto py-2`} />
+      </div>
+      <div><label className={lbl}>Yeni termin (bugünden, isteğe bağlı)</label><DueSpanDate base={todayIso()} onChange={setDue} /></div>
+      {err && <p role="alert" className="text-[13px] font-semibold text-rose-600">{err}</p>}
+      <button type="button" disabled={!text.trim() || busy} onClick={() => onSave(text.trim(), due)} className={`h-11 w-full rounded-xl text-sm font-semibold disabled:opacity-40 ${primary}`}>{busy ? 'Kaydediliyor…' : 'Sebebi kaydet'}</button>
+      <div className="flex justify-between">
+        <button type="button" onClick={onArrived} className="h-10 text-[13px] font-semibold text-emerald-700">{o.shipDirect ? 'Teslim edildi' : 'Malzeme geldi'}</button>
+        <button type="button" onClick={onClose} className="h-10 text-[13px] font-semibold text-slate-500">Sonra yazarım</button>
+      </div>
+      <p className="text-[12px] text-slate-500">Sebep yazılana kadar gün içinde hatırlatma gelir.</p>
+    </Shell>
+  );
+};
+
 const OrderDetail: React.FC<{
   o: PurchaseOrder; orders: PurchaseOrder[]; onOpenOrder: (id: string) => void; quotes: Quote[]; people: PoPerson[]; names: Map<string, string>; meId: string; canEdit: boolean; canDelete: boolean;
   suppliers: PoSupplier[]; rates: { USD: number; EUR: number };
@@ -1198,6 +1225,10 @@ const OrderDetail: React.FC<{
   // Başka siparişe geçince açık paneller kapanır (yan panelde bileşen aynı kalır)
   useEffect(() => { setPanel(null); setFollow(''); setErr(''); setRecBy(meId); setWaybill(o.receipt?.waybillNo || ''); setIssue(o.receipt?.issue || 'yok'); setIssueNote(o.receipt?.issueNote || ''); }, [o.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const today = todayIso();
+  // Gecikme sebebi: takip eden siparişi açınca sorulur, yazılana kadar her açılışta yeniden
+  const lateMissing = needsLateReason(o, today);
+  const [lateAsk, setLateAsk] = useState(false);
+  useEffect(() => { setLateAsk(canEdit && needsLateReason(o) && (o.assignedTo || o.createdBy) === meId); }, [o.id, meId, canEdit]); // eslint-disable-line react-hooks/exhaustive-deps
   const d = daysLeft(o.dueDate, today);
   const open = isOpenPo(o);
   const st = stageOf(o);
@@ -1233,6 +1264,14 @@ const OrderDetail: React.FC<{
     if (!newDue || newDue === o.dueDate) { setPanel(null); return; }
     const h: DueChange = { from: o.dueDate || null, to: newDue, reason: reason.trim() || undefined, at: new Date().toISOString(), by: me };
     run('Termin değişiyor…', { dueDate: newDue, dueHistory: [...o.dueHistory, h] }).then(ok => { if (ok) { setPanel(null); setReason(''); } });
+  };
+  const saveLate = (text: string, due: string) => {
+    const at = new Date().toISOString();
+    const p: Parameters<typeof patchPurchase>[1] = { lateReason: { due: o.dueDate!, text, at, by: me } };
+    // Geçmişte bir kez görünsün: yeni termin varsa termin değişikliğinde, yoksa takip notunda
+    if (due) { p.dueDate = due; p.dueHistory = [...o.dueHistory, { from: o.dueDate || null, to: due, reason: text, at, by: me }]; }
+    else p.followLog = [...o.followLog, { at, by: me, text: `Gecikme sebebi: ${text}` }];
+    run('Kaydediliyor…', p).then(ok => ok && setLateAsk(false));
   };
   const addFollow = () => {
     const t = follow.trim();
@@ -1291,6 +1330,13 @@ const OrderDetail: React.FC<{
           </div>
           {canEdit && open && st !== 'onay' && <button type="button" onClick={() => { setNewDue(o.dueDate || ''); setPanel(panel === 'due' ? null : 'due'); }} className="h-8 px-2.5 rounded-lg bg-white border border-slate-200 text-[12px] font-semibold text-slate-600 shrink-0">Termin değişti</button>}
         </div>
+        {lateMissing && (
+          <div className="flex items-center gap-2 rounded-xl bg-white border border-rose-200 px-3 py-2 text-[12.5px] font-semibold text-rose-600">
+            <span className="flex-1">Gecikme sebebi girilmedi</span>
+            {canEdit && <button type="button" onClick={() => setLateAsk(true)} className="h-8 px-3 rounded-lg bg-rose-50 text-rose-700">Sebep yaz</button>}
+          </div>
+        )}
+        {open && !lateMissing && d != null && d < 0 && o.lateReason && <div className="text-[12.5px] text-slate-700 break-words"><span className="text-slate-500">Gecikme sebebi · </span>{o.lateReason.text}</div>}
         <StageSteps o={o} />
         {canEdit && st !== 'iptal' && open && (
           <div className="flex flex-wrap gap-2">
@@ -1478,6 +1524,8 @@ const OrderDetail: React.FC<{
             className="ml-auto h-10 px-3 text-xs font-semibold text-rose-700 inline-flex items-center gap-1"><Trash2 className="w-3.5 h-3.5" /> Silme isteği</button>}
         </div>
       )}
+      {lateAsk && lateMissing && <LateReasonForm key={o.id} o={o} days={-(d || 0)} phone={supPhone || undefined} busy={!!busy} err={err} onSave={saveLate}
+        onArrived={() => { setLateAsk(false); setPanel('receive'); }} onClose={() => setLateAsk(false)} />}
       {editing && <OrderEdit o={o} quote={quote} suppliers={suppliers} orders={orders} rates={rates} onClose={() => setEditing(false)} onSaved={r => { onSaved(r); setEditing(false); }} />}
     </Shell>
   );

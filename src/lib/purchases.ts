@@ -32,6 +32,9 @@ export interface PoFile { path: string; name: string; type: string; size: number
 export interface RemoveRequest { by: string; byName?: string; at: string; reason: string }
 export interface DueChange { from: string | null; to: string | null; reason?: string; at: string; by?: string }
 
+/** Gecikme sebebi: yalnız `due` şimdiki termine eşitse geçerli (termin değişip yine gecikirse yeniden sorulur) */
+export interface LateReason { due: string; text: string; at: string; by?: string }
+
 export interface PurchaseOrder {
   id: string;
   supplierName: string;
@@ -66,6 +69,7 @@ export interface PurchaseOrder {
   files: PoFile[];
   deletedAt?: string | null;
   removeRequest?: RemoveRequest | null;
+  lateReason?: LateReason | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -78,7 +82,7 @@ export const fromRow = (r: Row): PurchaseOrder => ({
   status: r.status, note: r.note ?? undefined, assignedTo: r.assigned_to, orderedBy: r.ordered_by, createdBy: r.created_by,
   deliveredAt: r.delivered_at, confirmedAt: r.confirmed_at ?? null, shippedAt: r.shipped_at ?? null, receipt: r.receipt ?? null,
   invoiceNo: r.invoice_no ?? undefined, invoiceDate: r.invoice_date ?? null, mikroDone: !!r.mikro_done, followLog: r.follow_log || [], files: r.files || [],
-  deletedAt: r.deleted_at ?? null, removeRequest: r.remove_request ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
+  deletedAt: r.deleted_at ?? null, removeRequest: r.remove_request ?? null, lateReason: r.late_reason ?? null, createdAt: r.created_at, updatedAt: r.updated_at,
 });
 
 const must = <T,>(res: { data: T; error: any }): T => { if (res.error) throw res.error; return res.data; };
@@ -110,7 +114,7 @@ export async function fetchPurchaseAssignees(): Promise<PoPerson[]> {
 
 export type PoInput = Pick<PurchaseOrder, 'supplierName' | 'customerName' | 'quoteId' | 'orderNo' | 'items' | 'amount' | 'currency' | 'shipDirect' | 'costs' | 'orderDate' | 'dueDate' | 'note' | 'assignedTo' | 'orderedBy'>;
 
-type PoPatch = Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory' | 'confirmedAt' | 'shippedAt' | 'receipt' | 'invoiceNo' | 'invoiceDate' | 'mikroDone' | 'followLog' | 'files' | 'removeRequest'>>;
+type PoPatch = Partial<PoInput & Pick<PurchaseOrder, 'status' | 'dueHistory' | 'confirmedAt' | 'shippedAt' | 'receipt' | 'invoiceNo' | 'invoiceDate' | 'mikroDone' | 'followLog' | 'files' | 'removeRequest' | 'lateReason'>>;
 const toRow = (p: PoPatch): Row => {
   const r: Row = {};
   if (p.supplierName !== undefined) r.supplier_name = p.supplierName.trim();
@@ -138,6 +142,7 @@ const toRow = (p: PoPatch): Row => {
   if (p.followLog !== undefined) r.follow_log = p.followLog;
   if (p.files !== undefined) r.files = p.files;
   if (p.removeRequest !== undefined) r.remove_request = p.removeRequest;
+  if (p.lateReason !== undefined) r.late_reason = p.lateReason;
   return r;
 };
 
@@ -217,6 +222,10 @@ export const isUrgentFor = (p: PurchaseOrder, meId: string, today = todayIso()) 
   const d = daysLeft(p.dueDate, today);
   return d != null && d <= 0;
 };
+
+/** Termini geçmiş, neden geciktiği yazılmamış açık sipariş (sunucudaki `send_purchase_late_reason_reminders` ile aynı kural) */
+export const needsLateReason = (p: PurchaseOrder, today = todayIso()) =>
+  isOpenPo(p) && !!p.dueDate && p.dueDate < today && p.lateReason?.due !== p.dueDate;
 
 /** Maliyet toplamı para birimine göre (eski kayıtta yalnız "amount" varsa o) */
 export const costTotals = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency'>): Partial<Record<PoCurrency, number>> => {

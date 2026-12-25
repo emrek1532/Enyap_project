@@ -5,7 +5,7 @@
 import type { Quote, QuickNote } from '../types';
 import type { HomeNotif } from '../components/HomeLauncher';
 import { isHeld, type QuoteRequest } from './requests';
-import { isOpenPo, isUrgentFor, type PurchaseOrder } from './purchases';
+import { isOpenPo, isUrgentFor, needsLateReason, type PurchaseOrder } from './purchases';
 import { isOrderWaiting, isPendingQuote, isReviseAsked } from './quoteRules';
 import { openAsk, type Thread } from './jobChat';
 
@@ -42,6 +42,7 @@ function waits(n: HomeNotif, c: PendingCtx): boolean {
     const x = c.purchases.find(y => y.id === po);
     if (!x || x.deletedAt) return false;
     if (/silme isteği/i.test(t)) return c.isAdmin && !!x.removeRequest;
+    if (/Gecikme sebebi/i.test(t)) return needsLateReason(x) && (x.assignedTo || x.createdBy) === c.meId;
     return /takibi sende|termin/i.test(t) && isOpenPo(x) && (!n.read || isUrgentFor(x, c.meId));
   }
   if (ch) {
