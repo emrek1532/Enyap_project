@@ -73,7 +73,7 @@ export const FIELD: Record<string, string> = {
   done_at: 'Bitiş', done_by: 'Bitiren', note: 'Not', files: 'Dosyalar', lines: 'Satırlar', quote_id: 'Bağlı teklif', deleted_at: 'Silinme',
   supplier_name: 'Tedarikçi', order_no: 'Sipariş no', order_date: 'Sipariş tarihi', due_history: 'Termin geçmişi', delivered_at: 'Teslim',
   ship_direct: 'Fabrikadan direkt', costs: 'Masraflar', ordered_by: 'Siparişi veren', confirmed_at: 'Onaylandı', shipped_at: 'Yola çıktı',
-  receipt: 'Teslim alma', invoice_no: 'Fatura no', invoice_date: 'Fatura tarihi', mikro_done: "Mikro'ya işlendi", follow_log: 'Takip notları',
+  receipt: 'Teslim alma', invoice_no: 'Fatura no', invoice_date: 'Fatura tarihi', mikro_done: "Mikro'ya işlendi", follow_log: 'Takip notları', late_reason: 'Gecikme sebebi',
   contact: 'Yetkili', no: 'No', delivered_by: 'Teslim eden', reason: 'Neden', vat_rate: 'KDV', total: 'Toplam', sale_invoice_no: 'Satış faturası',
   return_invoice_no: 'İade faturası', invoice_path: 'Fatura dosyası', invoice_name: 'Fatura adı', collection_id: 'Tahsilat',
   signed_by: 'İmzalayan', signed_at: 'İmza zamanı', collection_ids: 'Tahsilatlar', issued_by: 'Veren', issued_at: 'Veriliş',
