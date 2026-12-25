@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import { onRejoin } from './wake';
 import { AppData, Customer, Quote, QuickNote, ActivityLog, Collection, Expense } from '../types';
 
 /**
@@ -506,13 +507,13 @@ export function isPermanentError(err: any): boolean {
 }
 
 /** Diğer cihazlardan gelen değişiklikleri canlı dinler (silinenlerde tablo ve id bildirilir). */
-export function subscribeToChanges(onChange: (e: { table: string; type: string; id?: string }) => void): () => void {
+export function subscribeToChanges(onChange: (e: { table: string; type: string; id?: string }) => void, rejoined?: () => void): () => void {
   const channel = supabase.channel('enyap-db-changes');
   for (const table of ['customers', 'quotes', 'notes', 'activities', 'collections', 'expenses']) {
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, (p: any) =>
       onChange({ table, type: p.eventType, id: p.old?.id }));
   }
-  channel.subscribe();
+  channel.subscribe(onRejoin(rejoined));
   return () => {
     supabase.removeChannel(channel);
   };

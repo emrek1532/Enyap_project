@@ -20,7 +20,7 @@ export const ChatProvider: React.FC<{
     chat.setFocus(openId);
     chat.load({ quoteId: openId, requestId: openId, purchaseId: openId, src: 'talep' }).catch(() => undefined);
   }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const waiting = chat.waiting, badge = chat.threads.filter(t => t.ask.length || t.unread).length;
+  const { waiting, badge } = chat;
   useEffect(() => { onCounts({ waiting, badge }); }, [waiting, badge, onCounts]);
   return <JobChatContext.Provider value={chat}>{children}</JobChatContext.Provider>;
 };

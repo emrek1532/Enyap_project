@@ -9,6 +9,7 @@ import { supabase } from './supabase';
 import { closeChatNotification } from './push';
 import { typingDone } from './typing';
 import { useLiveList } from './liveList';
+import { onRejoin, onWake, shownNotifications } from './wake';
 import { uploadFile, type ReqFile } from './requests';
 
 export type JobSrc = 'talep' | 'teklif' | 'siparis';
@@ -61,9 +62,9 @@ const fetchJob = async (j: JobRef) => {
 /** Önceki konuşmalar: verilen tarihten eskiler (100'er) */
 const fetchOlder = async (before: string) => (must(await table().select('*').lt('created_at', before).order('created_at', { ascending: false }).limit(100)) || []).map(fromRow);
 /** Canlı gelen satır doğrudan kullanılır (ayrıca sorgu yok); büyük metin eksik geldiyse tek kayıt çekilir */
-const subscribe = (onChange: (id: string) => void, onRow: (m: JobMessage) => void, onGone: (id: string) => void) => {
+const subscribe = (onChange: (id: string) => void, onRow: (m: JobMessage) => void, onGone: (id: string) => void, rejoined: () => void) => {
   const ch = supabase.channel('enyap-job-messages')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.eventType === 'DELETE' ? onGone(p.old?.id) : p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id))).subscribe();
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.eventType === 'DELETE' ? onGone(p.old?.id) : p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id))).subscribe(onRejoin(rejoined));
   return () => { supabase.removeChannel(ch); };
 };
 
@@ -74,6 +75,8 @@ export interface JobChatValue {
   /** İşin mesajları, eskiden yeniye */
   of: (j: JobRef) => JobMessage[];
   threads: Thread[];
+  /** Cevap ya da okunma bekleyen konuşma sayısı (menüdeki kırmızı sayı) */
+  badge: number;
   /** Cevabını benim vermem gereken soru sayısı */
   waiting: number;
   load: (j: JobRef) => Promise<void>;
@@ -138,6 +141,8 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const [map, setMap] = useState<Map<string, JobMessage>>(() => new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const loaded = useRef(new Set<string>());
+  const reads = useRef(0);
+  const [shown, setShown] = useState<{ thread: string; id: string }[]>([]);
   const readHere = useRef(new Set<string>());
   const put = useCallback((rows: JobMessage[]) => setMap(m => {
     // Geç gelen eski hâl yeniyi ezmesin; burada okunan mesaj "ulaştı" kaydıyla yeniden okunmamış olmasın; aynısı gelirse çizim olmasın
@@ -151,14 +156,27 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const oldest = useRef<string | null>(null);
   // Silinen mesajın boş kaydı da kaldırıldı (gece temizliği): sorgu yapmadan bellekten çıkar
   const gone = (id?: string) => { if (id) setMap(m => { if (!m.has(id)) return m; const n = new Map(m); n.delete(id); return n; }); };
-  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: f => subscribe(f, m => { if (m.deletedAt) closeChatNotification(m.thread).catch(() => undefined); if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }, gone),
+  const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: (f, rejoined) => subscribe(f, m => { if (m.deletedAt) closeChatNotification(m.thread).catch(() => undefined); if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }, gone, rejoined),
     reloadAfterGap: true,
     setAll: (rows, again) => {
       // Uzun aradan sonra bellektekiler atılır (arada silinip kaydı kalkan mesaj ekranda kalmasın); gönderilmeyi bekleyenler durur
       if (again) { loaded.current.clear(); oldest.current = null; setMap(m => new Map([...m].filter(([, x]) => x.local))); }
       if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt;
       put(rows);
-    }, upsert: r => put([r]) });
+    }, upsert: r => put([r]), done: () => { reads.current++; setShown(s => (s.length ? [] : s)); } });
+  // Ekranda bildirimi duran ama mesajı henüz inmemiş konuşmalar: kırmızı sayı ağı beklemez
+  useEffect(() => {
+    if (!enabled) return;
+    const look = () => {
+      const n = reads.current;
+      shownNotifications().then(l => {
+        const ids = l.flatMap(x => { const p = new URLSearchParams(x.url.split('?')[1] || ''), t = p.get('open-chat'), id = p.get('m'); return t && id ? [{ thread: t, id }] : []; });
+        if (ids.length && n === reads.current) setShown(ids);
+      });
+    };
+    look();
+    return onWake(look);
+  }, [enabled]);
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
@@ -282,5 +300,8 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const remove = isAdmin ? removeRow : undefined, removeTalk = isAdmin ? removeTalkRows : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  return useMemo(() => ({ meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus]);
+  const red = new Set(threads.filter(t => t.ask.length || t.unread).map(t => t.key));
+  shown.forEach(x => { if (!map.has(x.id)) red.add(x.thread); });
+  const badge = red.size;
+  return useMemo(() => ({ meId, of, threads, badge, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, badge, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus]);
 }

@@ -4,6 +4,7 @@
  * Veri kullanımı: liste uygulama açılışında tek sorguyla (son 60 gün + açıklar, en fazla 200), sonra canlı güncelleme.
  */
 import { supabase } from './supabase';
+import { onRejoin } from './wake';
 import type { Material } from './materials';
 import { Match, ReqLine, imageToDataUrl } from './requestRead';
 
@@ -213,9 +214,9 @@ const slimRows = (rows: ReqRow[]): ReqRow[] => rows.map(r => ({
 }));
 
 /** Canlı: başka cihazda talep açılınca / değişince */
-export function subscribeRequests(onChange: (id: string) => void): () => void {
+export function subscribeRequests(onChange: (id: string) => void, rejoined?: () => void): () => void {
   const ch = supabase.channel('enyap-requests')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'quote_requests' }, (p: any) => onChange(p.new?.id || p.old?.id))
-    .subscribe();
+    .subscribe(onRejoin(rejoined));
   return () => { supabase.removeChannel(ch); };
 }
