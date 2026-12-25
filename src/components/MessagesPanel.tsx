@@ -83,16 +83,11 @@ export const MessagesPanel: React.FC<{
   const toCheck = (s: Subject) => !!s.req && !!s.req.quoteId && s.req.checkState === 'bekliyor' && isHeld(s.req) && canApprove(s.req);
   const canRevise = (s: Subject) => !!s.req?.quoteId && canApprove(s.req) && s.req.checkState !== 'revize' && (isHeld(s.req) || (s.req.status === 'yuklendi' && !!s.quote && (isAdmin || s.quote.status !== 'onaylandi') && s.quote.status !== 'iptal'));
 
-  // Açık konu: kapatılmamış her konuşma (soru olsun olmasın, hangi pencereden yazılırsa yazılsın). Sayfadayken biten konu gözün önünden kaçmaz,
-  // "Kapat"la ya da sayfaya bir sonraki girişte Önceki konuşmalar'a geçer.
-  const [kept, setKept] = useState<ReadonlySet<string>>(() => new Set());
-  const [closed, setClosed] = useState<ReadonlyMap<string, string>>(() => new Map());
+  // Açık konu: kapatılmamış her konuşma (soru olsun olmasın, hangi pencereden yazılırsa yazılsın). Biten konu, kim kapatırsa kapatsın
+  // hemen Önceki konuşmalar'a geçer (içindeyken konuşma ekranda kalır).
   const pending = (t: Thread) => t.ask.length > 0 || t.wait.length > 0 || t.unread > 0 || t.msgs.some(m => m.isQuestion && !m.doneAt) || !isSettled(t.msgs);
-  const keep = (key: string) => { setKept(s => (s.has(key) ? s : new Set(s).add(key))); setClosed(m => { if (!m.has(key)) return m; const n = new Map(m); n.delete(key); return n; }); };
   const rows = threads.map(t => ({ t, s: subjOfThread(t) }));
-  const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || (closed.get(t.key) !== t.last.id && (kept.has(t.key) || toCheck(s)));
-  const pendingKeys = threads.filter(pending).map(t => t.key).join('|');
-  useEffect(() => { if (pendingKeys) setKept(s => { const add = pendingKeys.split('|').filter(k => !s.has(k)); return add.length ? new Set([...s, ...add]) : s; }); }, [pendingKeys]);
+  const isOpen = ({ t, s }: { t: Thread; s: Subject }) => pending(t) || toCheck(s);
   const open = rows.filter(isOpen), old = rows.filter(x => !isOpen(x)), answer = open.filter(x => x.t.ask.length);
   const ff = foldTr(find.trim());
   const shown = tab === 'acik' ? open : tab === 'cevap' ? answer : old.filter(({ t, s }) => !ff || foldTr(`${s.title} ${s.sub} ${t.msgs.map(m => m.body).join(' ')}`).includes(ff));
@@ -132,7 +127,7 @@ export const MessagesPanel: React.FC<{
   }, []);
 
   const closeTopic = async (t: Thread) => {
-    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); await chat.closeThread(t.key, t.last.createdAt); setClosed(m => new Map(m).set(t.key, t.last.id)); leave(); }
+    try { for (const m of [...t.wait, ...t.got]) await chat.close(m.id); await chat.closeThread(t.key, t.last.createdAt); leave(); }
     catch { setErr('Kapatılamadı, tekrar deneyin.'); }
   };
   const openRecord = (s: Subject) => {
@@ -181,7 +176,7 @@ export const MessagesPanel: React.FC<{
       )}
       {live.items.length > 0 && !item && <div className="px-3 pt-2"><button type="button" onClick={() => setItemPick(true)} className="h-9 px-3 rounded-lg border border-[#cfe3f3] text-[12.5px] font-bold text-[#025295]">Kalem seç</button></div>}
       <Composer job={live.job} list={list} item={item} setItem={setItem} reply={reply} setReply={setReply} err={err} setErr={setErr} revise={revise} quote={quote} onQuoteClear={() => setQuote(null)}
-        onSent={m => { if (tab === 'eski') setTab('acik'); if (m) keep(m.thread); }} />
+        onSent={() => { if (tab === 'eski') setTab('acik'); }} />
     </Room>
   ) : talkKey ? (
     <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain typing={oldTalk ? NONE : TALK_KEYS} onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}

@@ -4,6 +4,7 @@
  * (değişen tek kayıt getirilir). Günlük eşitlemeye (db.ts) girmez.
  */
 import { supabase } from './supabase';
+import { onRejoin } from './wake';
 import { foldTr } from './materials';
 import type { Quote } from '../types';
 import { CariInfo, CariInfoRow, mergeInfo, nameKey } from './cariInfo';
@@ -159,10 +160,10 @@ export async function removePurchase(id: string): Promise<PurchaseOrder> {
   return fromRow(must(await supabase.from('purchase_orders').update({ deleted_at: new Date().toISOString() }).eq('id', id).select('*').single()));
 }
 
-export function subscribePurchases(onChange: (id: string) => void): () => void {
+export function subscribePurchases(onChange: (id: string) => void, rejoined?: () => void): () => void {
   const ch = supabase.channel('enyap-purchases')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_orders' }, (p: any) => onChange(p.new?.id || p.old?.id))
-    .subscribe();
+    .subscribe(onRejoin(rejoined));
   return () => { supabase.removeChannel(ch); };
 }
 

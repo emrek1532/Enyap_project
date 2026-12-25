@@ -205,6 +205,8 @@ self.addEventListener('push', (event) => {
   const setBadge = typeof d.badge === 'number' && self.navigator && 'setAppBadge' in self.navigator
     ? (d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge()).catch(() => undefined)
     : Promise.resolve();
+  // Arka plandaki uygulama veriyi şimdiden yenilesin: açılınca kırmızı işaretler hazır olur (lib/wake.ts)
+  const tell = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => l.forEach((w) => w.postMessage({ type: 'push' }))).catch(() => undefined);
   // Sohbette çift tik: mesaj bu telefona ulaştı
   const msg = /[?&]m=([0-9a-f-]{36})/.exec(d.url || '');
   const ack = msg ? fetch('/api/chat/delivered', { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: msg[1] }) }).catch(() => undefined) : undefined;
@@ -219,7 +221,7 @@ self.addEventListener('push', (event) => {
       ...(quiet ? { silent: true } : { renotify: !!d.tag, vibrate: [120, 60, 120] }),
     });
   })();
-  event.waitUntil(Promise.all([setBadge, ack, show]));
+  event.waitUntil(Promise.all([setBadge, tell, ack, show]));
 });
 
 // Süre sınırı: arka planda dondurulmuş sayfa hiç cevap vermeyebilir

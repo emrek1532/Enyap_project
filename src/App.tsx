@@ -532,7 +532,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       }
       clearTimeout(timer);
       timer = setTimeout(() => performSync(), 1500);
-    });
+    }, () => performSync());
     return () => {
       clearTimeout(timer);
       unsubscribe();
