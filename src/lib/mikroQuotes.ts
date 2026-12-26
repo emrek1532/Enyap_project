@@ -18,6 +18,10 @@ export interface MikroQuoteRow {
   date?: string;
   amount?: number;
   currency?: string;
+  /** Mikro "Brüt Fiyat": kalemlerin iskontosuz toplamı, dövizler çevrilmeden toplanır */
+  gross?: number;
+  /** Mikro "Satır sayısı" (kalem) */
+  lines?: number;
   /** Teklifi veren / plasiyer (listede varsa) */
   by?: string;
   /** Mikro "Durum": Kapalı = siparişe alınmış, Açık = beklemede */
@@ -80,6 +84,8 @@ export interface MikroCompare {
   notApproved: { row: MikroQuoteRow; quote: Quote }[];
   /** Mikro'da Kapalı, sistemde onaylı ama "Siparişe aldım" denmemiş */
   notProcessed: { row: MikroQuoteRow; quote: Quote }[];
+  /** İskontosuz toplam Mikro'dakinden belirgin farklı (`sys` = sistemdeki); diğer listelerle birlikte olabilir */
+  amountOff: { row: MikroQuoteRow; quote: Quote; sys: number }[];
   /** Sistemde onaylı, Mikro'da hâlâ açık (sipariş Mikro'ya işlenmemiş olabilir) */
   stillOpen: { row: MikroQuoteRow; quote: Quote }[];
   /** Sistemde kayıtlı olanların sayısı */
@@ -100,6 +106,8 @@ const amountOf = (s = '') => {
   const n = Number(v.includes(',') ? v.replace(/\./g, '').replace(',', '.') : v);
   return Number.isFinite(n) ? n : undefined;
 };
+/** Excel hücresi: uzun küsurat ve 1.7E7 biçimi de okunur */
+const numOf = (s = '') => amountOf(s) ?? (s.trim() && Number.isFinite(Number(s)) ? Math.round(Number(s) * 100) / 100 : undefined);
 const dateOf = (s = '', serial = false) => {
   const m = /^(\d{1,2})[./-](\d{1,2})[./-](\d{4})\b/.exec(s) || null;
   if (m) return `${m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`;
@@ -164,6 +172,8 @@ export function rowsFromGrid(grid: Grid, quotes: Pick<Quote, 'quoteNumber'>[], c
   const byCol = head1(/teklifi veren|hazirlayan|plasiyer|temsilci|satici|personel|kullanici|sorumlu/);
   const stateCol = head1(/^durum/);
   const doneCol = head1(/tamamlanan/);
+  const grossCol = head1(/^brut/);
+  const linesCol = head1(/satir say/);
 
   const out = new Map<string, MikroQuoteRow>();
   body.forEach(({ r, i }, k) => {
@@ -179,13 +189,14 @@ export function rowsFromGrid(grid: Grid, quotes: Pick<Quote, 'quoteNumber'>[], c
       // PDF'te sağa yaslı tutarlar sütunlara dağılır: satırdaki son kuruşlu rakam
       amount: amountOf(g(amountCol)) ?? (r.near !== undefined ? amountOf([...r.cells].reverse().find(c => /,\d{2}$/.test(c || ''))) : undefined),
       currency: currencyOf(g(curCol)) || currencyOf(g(amountCol)), by: g(byCol) || undefined,
+      gross: numOf(g(grossCol)), lines: numOf(g(linesCol)),
       closed: /^kapali/.test(foldName(g(stateCol))) ? true : /^acik/.test(foldName(g(stateCol))) ? false : undefined,
     };
     if (row.closed === false && (amountOf(g(doneCol)) || 0) > 0) row.partial = true;
     const prev = out.get(no);
     if (!prev) out.set(no, row);
     // Liste kalem kalemse aynı numara tekrar eder: tutar satır tutarı olabilir, gösterilmez
-    else if (prev.amount !== row.amount) prev.amount = undefined;
+    else { if (prev.amount !== row.amount) prev.amount = undefined; if (prev.gross !== row.gross) prev.gross = undefined; }
   });
   return [...out.values()].filter(r => r.title || r.code);
 }
@@ -275,6 +286,11 @@ const sameWords = (title: string, name: string) => {
   return key.length ? key.every(w => t.has(w)) : nameKey(title).startsWith(nameKey(name));
 };
 
+/** Bundan büyük fark uyarılır (sunucuda private.mikro_amount_off ile aynı) */
+const AMOUNT_GAP = 0.05;
+/** Mikro "Brüt Fiyat" ile aynı hesap: miktar × liste fiyatı, dövizler çevrilmeden */
+const grossOf = (q: Quote) => (q.items || []).reduce((t, i) => t + (Number(i.quantity) || 0) * (Number(i.unitPrice) || 0), 0);
+
 const DAY = 864e5;
 
 export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], customers: Customer[], marks: BossMark[] = []): MikroCompare {
@@ -298,14 +314,16 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
   const bossQuote = new Map(marks.filter(m => m.kind === 'quote').map(m => [m.key, m]));
   const bossFirm = new Map(marks.filter(m => m.kind === 'firm').map(m => [m.key, m]));
   const tracked = new Set(quotes.map(q => nameKey(q.customerName)));
-  const out: MikroCompare = { missing: [], boss: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], notProcessed: [], stillOpen: [], found: 0, foreign: [] };
+  const out: MikroCompare = { missing: [], boss: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], notProcessed: [], amountOff: [], stillOpen: [], found: 0, foreign: [] };
   for (const row of rows) {
     const c = sure(row);
     const q = pick(row.no);
     if (q) {
       out.found++;
-      if (c && nameKey(q.customerName) !== nameKey(c.name) && !similar(row.title, q.customerName)) out.otherFirm.push({ row, quote: q });
-      else if (row.closed && q.status !== 'onaylandi') out.notApproved.push({ row, quote: q });
+      if (c && nameKey(q.customerName) !== nameKey(c.name) && !similar(row.title, q.customerName)) { out.otherFirm.push({ row, quote: q }); continue; }
+      const sys = grossOf(q);
+      if (row.gross && sys && Math.abs(row.gross - sys) > AMOUNT_GAP * row.gross) out.amountOff.push({ row, quote: q, sys });
+      if (row.closed && q.status !== 'onaylandi') out.notApproved.push({ row, quote: q });
       else if (row.closed && isOrderWaiting(q)) out.notProcessed.push({ row, quote: q });
       else if (row.closed === false && q.status === 'onaylandi') out.stillOpen.push({ row, quote: q });
       continue;
@@ -326,6 +344,6 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
     else if (guess) out.unsure.push({ row, customer: guess }); else out.foreign.push(row);
   }
   const desc = (a: { row: MikroQuoteRow }, b: { row: MikroQuoteRow }) => Number(b.row.no) - Number(a.row.no);
-  out.missing.sort(desc); out.boss.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.notProcessed.sort(desc); out.stillOpen.sort(desc);
+  out.missing.sort(desc); out.boss.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.notProcessed.sort(desc); out.amountOff.sort(desc); out.stillOpen.sort(desc);
   return out;
 }
