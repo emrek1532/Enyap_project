@@ -94,11 +94,14 @@ export const MikroQuoteCheck: React.FC<{
   const loading = short && (wait || !quotes.length);
   const summary = (r: MikroCompare, total: number) => {
     const orders = [...r.notApproved, ...r.notProcessed];
-    const clean = !r.missing.length && !orders.length;
-    const cards: [string, number, string][] = [
+    const clean = !r.missing.length && !orders.length && !r.amountOff.length;
+    // Listede "Brüt fiyat" yoksa (ya da liste v1.68'den önce yüklendiyse) tutar karşılaştırılmamıştır
+    const priced = !!rows?.some(x => x.gross);
+    const cards: [string, number | string, string][] = [
       ['Listede', total, 'bg-slate-50 text-slate-700'],
       ['Sistemde var', r.found, 'bg-emerald-50 text-emerald-700'],
       ['Eksik', r.missing.length, r.missing.length ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'],
+      ['Tutar farklı', priced ? r.amountOff.length : '–', !priced ? 'bg-slate-50 text-slate-500' : r.amountOff.length ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'],
       ['Siparişe alınmamış', orders.length, orders.length ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'],
     ];
     const more = (n: number) => n > BRIEF && <button onClick={() => setShort(false)} className="w-full p-3 text-xs font-bold text-brand-700 text-center">+{n - BRIEF} teklif daha</button>;
@@ -107,10 +110,10 @@ export const MikroQuoteCheck: React.FC<{
         <p className={`text-sm font-bold rounded-xl border p-3 flex items-center gap-2 ${clean ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-rose-800 bg-rose-50 border-rose-200'}`}>
           {clean ? <CheckCircle2 className="w-5 h-5 shrink-0" /> : <AlertCircle className="w-5 h-5 shrink-0" />}
           {clean ? 'Eksik teklif yok, Mikro\'da kapalı olanların hepsi siparişe alınmış.'
-            : [r.missing.length ? `${r.missing.length} teklif sisteme girilmemiş` : '', orders.length ? `${orders.length} teklif siparişe alınmamış` : ''].filter(Boolean).join(', ') + '.'}
+            : [r.missing.length ? `${r.missing.length} teklif sisteme girilmemiş` : '', orders.length ? `${orders.length} teklif siparişe alınmamış` : '', r.amountOff.length ? `${r.amountOff.length} teklifte tutar farklı` : ''].filter(Boolean).join(', ') + '.'}
         </p>
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-          {cards.map(([t, n, c]) => <div key={t} className={`rounded-xl p-3 ${c}`}><div className="text-2xl font-black tabular-nums leading-tight">{n}</div><div className="text-xs font-bold">{t}</div></div>)}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+          {cards.map(([t, n, c]) => <div key={t} className={`rounded-xl p-3 max-sm:first:col-span-2 ${c}`}><div className="text-2xl font-black tabular-nums leading-tight">{n}</div><div className="text-xs font-bold">{t}</div></div>)}
         </div>
         {last && <p className="text-xs text-slate-500">Listeyi yükleyen: <b>{last.by === meId ? 'siz' : 'ekip'}</b> · {new Date(last.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{span ? ` · ${span} teklifleri` : ''} · sonuç şu anki duruma göre</p>}
         {r.missing.length > 0 && (
@@ -119,6 +122,7 @@ export const MikroQuoteCheck: React.FC<{
             <div className={`${box} border-rose-200`}>{r.missing.slice(0, BRIEF).map(m => line(m.row, m.customer.name, ask(m.row, m.customer), acts(m.row, m.customer)))}{more(r.missing.length)}</div>
           </section>
         )}
+        {amountList(r.amountOff, BRIEF)}
         {orders.length > 0 && (
           <section>
             <h4 className="text-sm font-black text-amber-800 mb-1.5">Mikro'da kapalı, siparişe alınmamış · {orders.length}</h4>
@@ -152,6 +156,21 @@ export const MikroQuoteCheck: React.FC<{
       <button onClick={() => mark({ kind: 'quote', key: r.no, name: c.name, title: r.title }, true)} className="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-800">Yalnız bu teklif</button>
       {firm && <button onClick={() => mark({ kind: 'firm', key: c.id, name: c.name, title: r.title }, true)} className="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-800">Bu firma hep patronun</button>}
     </div>
+  );
+  /** Var olan teklifte iskontosuz toplam Mikro'yu tutmuyor */
+  const amountList = (list: MikroCompare['amountOff'], max = Infinity) => list.length > 0 && (
+    <section>
+      <h4 className="text-sm font-black text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />Tutar farklı · {list.length} teklif</h4>
+      <p className="text-xs text-slate-500 mb-1.5">İskontosuz toplamlar karşılaştırılır; kur farkı karışmaz. %5'ten büyük farklar gösterilir.</p>
+      <div className={`${box} border-rose-200`}>
+        {list.slice(0, max).map(m => line(m.row, m.quote.customerName,
+          <div className="mt-1 text-xs font-bold text-rose-700 tabular-nums">
+            Mikro {trMoney(m.row.gross!)} · Sistem {trMoney(m.sys)} · {m.sys > m.row.gross! ? 'sistemde fazla' : 'sistemde eksik'}: {trMoney(Math.abs(m.sys - m.row.gross!))}
+            {!!m.row.lines && m.row.lines !== m.quote.items.length && <div>Kalem sayısı: Mikro {m.row.lines}, sistem {m.quote.items.length}</div>}
+          </div>, open(m.quote)))}
+        {list.length > max && <button onClick={() => setShort(false)} className="w-full p-3 text-xs font-bold text-brand-700 text-center">+{list.length - max} teklif daha</button>}
+      </div>
+    </section>
   );
   /** İşaretlenenler katlanmaz: yanlış basılan görülüp geri alınabilsin */
   const bossList = (list: MikroCompare['boss'], max = Infinity) => list.length > 0 && (
@@ -209,6 +228,7 @@ export const MikroQuoteCheck: React.FC<{
                 <span className="px-2.5 py-1 rounded-full bg-emerald-50 font-bold text-emerald-700">{res.found} sistemde var</span>
                 <span className={`px-2.5 py-1 rounded-full font-bold ${res.missing.length ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{res.missing.length} eksik</span>
                 {res.notApproved.length + res.notProcessed.length > 0 && <span className="px-2.5 py-1 rounded-full bg-amber-50 font-bold text-amber-800">{res.notApproved.length + res.notProcessed.length} siparişe alınmamış</span>}
+                {res.amountOff.length > 0 && <span className="px-2.5 py-1 rounded-full bg-rose-50 font-bold text-rose-700">{res.amountOff.length} tutar farklı</span>}
                 {res.unsure.length > 0 && <span className="px-2.5 py-1 rounded-full bg-amber-50 font-bold text-amber-800">{res.unsure.length} emin değil</span>}
               </div>
 
@@ -227,6 +247,8 @@ export const MikroQuoteCheck: React.FC<{
               ) : (
                 <p className="text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center gap-2"><CheckCircle2 className="w-5 h-5 shrink-0" />{res.unsure.length ? 'Kesin eşleşen müşterilerde eksik teklif yok; aşağıdakilere bakın.' : 'Eksik teklif yok, takip edilen müşterilerin teklifleri girilmiş.'}</p>
               )}
+
+              {amountList(res.amountOff)}
 
               {bossList(res.boss)}
 
