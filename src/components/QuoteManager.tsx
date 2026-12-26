@@ -409,7 +409,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
           search={<><SearchBox value={searchTerm} onChange={v => { setSearchTerm(v); setPage(0); }} placeholder="Müşteri adı veya teklif no..." className="flex-1" /></>}
           action={(canNew || onMikroCheck) && <div className="flex gap-2">
             {onMikroCheck && <button type="button" onClick={onMikroCheck} title="Mikro ile eksik teklif kontrolü" aria-label="Mikro ile eksik teklif kontrolü"
-              className="shrink-0 h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#006DBB]/30 bg-[#EAF5FC] text-[#006DBB] text-sm font-bold"><FileSearch className="w-5 h-5" /><span className="hidden md:inline whitespace-nowrap">Eksik kontrolü</span></button>}
+              className="shrink-0 h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#006DBB]/30 bg-[#EAF5FC] text-[#006DBB] text-sm font-bold"><FileSearch className="w-5 h-5" /><span className="hidden md:inline xl:hidden whitespace-nowrap">Eksik kontrolü</span></button>}
             {canNew && <NewButton label="Yeni Teklif" onClick={onOpenNewQuote} />}
           </div>}>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap xl:flex-nowrap gap-2">
