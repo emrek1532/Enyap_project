@@ -1246,6 +1246,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         active={activeTab}
         onOpen={id => setActiveTab(id as ActiveTab)}
         onHome={goHome}
+        onNotifs={openNotifs}
+        unread={inbox.unread}
         tools={<BandTools syncStatus={syncStatus} onSync={() => performSync(true)} onSignOut={handleSignOut} userEmail={userEmail} />}
         userName={userName}
         userEmail={userEmail}

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Home, ChevronRight } from 'lucide-react';
+import { Home, Bell, ChevronRight } from 'lucide-react';
 
 export type SideSection = { id: string; title: string; icon: React.ElementType; badge?: number };
 
@@ -17,11 +17,14 @@ export const Sidebar: React.FC<{
   active: string;
   onOpen: (id: string) => void;
   onHome: () => void;
+  /** Ana Sayfa'nın altında Bildirimler: sayfa değil, bildirim kutusunu açar */
+  onNotifs?: () => void;
+  unread?: number;
   tools?: React.ReactNode;
   userName: string;
   userEmail: string;
   roleLabel: string;
-}> = ({ sections, active, onOpen, onHome, tools, userName, userEmail, roleLabel }) => {
+}> = ({ sections, active, onOpen, onHome, onNotifs, unread = 0, tools, userName, userEmail, roleLabel }) => {
   const item = (id: string, title: string, Icon: React.ElementType, onClick: () => void, badge = 0) => {
     const on = active === id;
     return (
@@ -72,6 +75,7 @@ export const Sidebar: React.FC<{
       </button>
       <nav className="relative flex-1 overflow-y-auto overscroll-contain no-scrollbar px-3 pb-2 space-y-1">
         {item('home', 'Ana Sayfa', Home, onHome)}
+        {onNotifs && item('notifs', 'Bildirimler', Bell, onNotifs, unread)}
         {([
           { label: 'SATIN ALMA', ids: ['purchases', 'posuppliers'] },
           { label: 'SATIŞ İŞLEMLERİ', ids: ['quotes', 'requests', 'messages', 'materials', 'customers'] },
