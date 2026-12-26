@@ -407,7 +407,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         {/* Filtreler */}
         <FilterBar className="p-3 sm:p-4 flex flex-col xl:flex-row gap-2" active={(payFilter.length ? 1 : 0) + (srcFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (cityFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
           search={<><SearchBox value={searchTerm} onChange={v => { setSearchTerm(v); setPage(0); }} placeholder="Müşteri adı veya teklif no..." className="flex-1" /></>}
-          action={(canNew || onMikroCheck) && <div className="flex gap-2">
+          action={(canNew || onMikroCheck) && <div className="flex gap-2 xl:max-[1439px]:[&_button>span]:hidden">
             {onMikroCheck && <button type="button" onClick={onMikroCheck} title="Mikro ile eksik teklif kontrolü" aria-label="Mikro ile eksik teklif kontrolü"
               className="shrink-0 h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#006DBB]/30 bg-[#EAF5FC] text-[#006DBB] text-sm font-bold"><FileSearch className="w-5 h-5" /><span className="hidden md:inline xl:hidden whitespace-nowrap">Eksik kontrolü</span></button>}
             {canNew && <NewButton label="Yeni Teklif" onClick={onOpenNewQuote} />}
