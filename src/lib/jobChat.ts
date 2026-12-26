@@ -10,6 +10,7 @@ import { closeChatNotification } from './push';
 import { typingDone } from './typing';
 import { useLiveList } from './liveList';
 import { onRejoin, onWake, shownNotifications } from './wake';
+import { useFirstIds } from './firstCounts';
 import { uploadFile, type ReqFile } from './requests';
 
 export type JobSrc = 'talep' | 'teklif' | 'siparis';
@@ -77,6 +78,8 @@ export interface JobChatValue {
   threads: Thread[];
   /** Cevap ya da okunma bekleyen konuşma sayısı (menüdeki kırmızı sayı) */
   badge: number;
+  /** Mesajlar indi mi (inene kadar badge son bilinenden) */
+  ready: boolean;
   /** Cevabını benim vermem gereken soru sayısı */
   waiting: number;
   load: (j: JobRef) => Promise<void>;
@@ -137,11 +140,14 @@ export const lastTermin = (l: JobMessage[]) => {
   return [...l].reverse().find(m => { const x = m.replyTo && q.get(m.replyTo); return !!x && m.createdBy !== x.createdBy && (!!m.due || (!!x.doneAt && lastReply(l.filter(y => y.createdAt <= x.doneAt!), x) === m)); }) || null;
 };
 
+const chatOfPush = (p: { url: string }) => new URLSearchParams(p.url.split('?')[1] || '').get('open-chat');
+
 export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false): JobChatValue & { setFocus: (t: string | null) => void } {
   const [map, setMap] = useState<Map<string, JobMessage>>(() => new Map());
   const [focus, setFocus] = useState<string | null>(null);
   const loaded = useRef(new Set<string>());
   const reads = useRef(0);
+  const [ready, setReady] = useState(!enabled);
   const [shown, setShown] = useState<{ thread: string; id: string }[]>([]);
   const readHere = useRef(new Set<string>());
   const put = useCallback((rows: JobMessage[]) => setMap(m => {
@@ -163,7 +169,7 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
       if (again) { loaded.current.clear(); oldest.current = null; setMap(m => new Map([...m].filter(([, x]) => x.local))); }
       if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt;
       put(rows);
-    }, upsert: r => put([r]), done: () => { reads.current++; setShown(s => (s.length ? [] : s)); } });
+    }, upsert: r => put([r]), done: () => { reads.current++; setReady(true); setShown(s => (s.length ? [] : s)); } });
   // Ekranda bildirimi duran ama mesajı henüz inmemiş konuşmalar: kırmızı sayı ağı beklemez
   useEffect(() => {
     if (!enabled) return;
@@ -300,8 +306,10 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const remove = isAdmin ? removeRow : undefined, removeTalk = isAdmin ? removeTalkRows : undefined;
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
-  const red = new Set(threads.filter(t => t.ask.length || t.unread).map(t => t.key));
+  // Açılışta mesajlar inene kadar son bilinen + kapalıyken bildirimi düşen konuşmalar
+  const inMemory = useMemo(() => { const s = new Set(threads.map(t => t.key)); return (k: string) => s.has(k); }, [threads]);
+  const red = new Set(useFirstIds(meId, 'messages', ready && enabled, threads.filter(t => t.ask.length || t.unread).map(t => t.key), inMemory, chatOfPush));
   shown.forEach(x => { if (!map.has(x.id)) red.add(x.thread); });
   const badge = red.size;
-  return useMemo(() => ({ meId, of, threads, badge, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, badge, waiting, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus]);
+  return useMemo(() => ({ meId, of, threads, badge, waiting, ready, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, badge, waiting, ready, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus]);
 }

@@ -63,6 +63,14 @@ export async function shownNotifications(): Promise<{ url: string; at: number }[
   } catch { return []; }
 }
 
+export interface PushSeen { url: string; at: number; title?: string }
+/** `since`ten sonra bu cihaza düşen bildirimler: ekranda duranlar + service worker'ın yazdıkları (kaydırılıp kapatılanlar da) */
+export async function recentPushes(since: number): Promise<PushSeen[]> {
+  let log: PushSeen[] = [];
+  try { log = (await (await (await caches.open('enyap-share')).match('/pushes'))?.json()) || []; } catch { /* yoksa ekrandakiler */ }
+  return [...await shownNotifications(), ...log].filter(x => x.at > since);
+}
+
 // Öne gelince canlı bağlantı yoklanır: 4 sn'de cevap yoksa kopuk sayılır ve yeniden kurulur
 let beatOk = 0;
 supabase.realtime.onHeartbeat(s => { if (s === 'ok') beatOk = Date.now(); });

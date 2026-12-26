@@ -6,7 +6,7 @@ import React, { useEffect } from 'react';
 import { JobChatContext, useJobChatStore } from '../lib/jobChat';
 import { useTypingChannel } from '../lib/typing';
 
-export interface ChatCounts { waiting: number; badge: number }
+export interface ChatCounts { waiting: number; badge: number; /** mesajlar indi mi */ ready: boolean }
 
 export const ChatProvider: React.FC<{
   meId: string; name: string; enabled: boolean; isAdmin: boolean;
@@ -20,7 +20,7 @@ export const ChatProvider: React.FC<{
     chat.setFocus(openId);
     chat.load({ quoteId: openId, requestId: openId, purchaseId: openId, src: 'talep' }).catch(() => undefined);
   }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { waiting, badge } = chat;
-  useEffect(() => { onCounts({ waiting, badge }); }, [waiting, badge, onCounts]);
+  const { waiting, badge, ready } = chat;
+  useEffect(() => { onCounts({ waiting, badge, ready }); }, [waiting, badge, ready, onCounts]);
   return <JobChatContext.Provider value={chat}>{children}</JobChatContext.Provider>;
 };
