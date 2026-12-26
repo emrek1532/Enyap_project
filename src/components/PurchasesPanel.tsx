@@ -22,7 +22,7 @@ import {
   DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoSupplier, PurchaseOrder,
   ReceiptIssue, STAGES, Stage, costTl, costTotals, createPurchase, daysLeft, ensurePoSupplier, fetchPoSuppliers, fetchPurchaseAssignees, isOpenPo, laneOf,
   patchPurchase, poFileUrl, progressOf, removePurchase, saleOf, savePoSupplier, stageOf, supplierKey, todayIso, uploadPoFile,
-  convertCur, fetchMaterialPrices, needsLateReason,
+  convertCur, fetchMaterialPrices, needsLateReason, lateReasonPatch, lateReasonsOf, fetchSupplierPhone,
 } from '../lib/purchases';
 type Rates = { USD: number; EUR: number };
 
@@ -382,9 +382,9 @@ const NavArrows: React.FC<{ nav?: DetailNav; className?: string }> = ({ nav, cla
   </div>
 );
 
-const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; xl?: boolean; nav?: DetailNav; job?: JobRef }> = ({ title, sub, onClose, children, footer, wide, xl, nav, job }) => createPortal(( /* body'ye: üstte açılan pencereler kesilmesin */
-  <div className="fixed inset-0 z-50 bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className={`bg-white w-full ${xl ? 'sm:max-w-[1180px]' : wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${job ? 'max-sm:h-[92vh]' : ''} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
+const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; children: React.ReactNode; footer?: React.ReactNode; wide?: boolean; xl?: boolean; nav?: DetailNav; job?: JobRef; /** Kapatılamaz: ✕ yok, her şeyin üstünde, küçük */ locked?: boolean }> = ({ title, sub, onClose, children, footer, wide, xl, nav, job, locked }) => createPortal(( /* body'ye: üstte açılan pencereler kesilmesin */
+  <div className={`fixed inset-0 ${locked ? 'z-[90]' : 'z-50'} bg-slate-900/35 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-4`} onClick={onClose}>
+    <div onClick={e => e.stopPropagation()} role={locked ? 'alertdialog' : undefined} aria-modal={locked || undefined} aria-label={locked ? title : undefined} className={`bg-white w-full ${locked ? 'sm:max-w-md' : xl ? 'sm:max-w-[1180px]' : wide ? 'sm:max-w-4xl' : 'sm:max-w-2xl'} ${job ? 'max-sm:h-[92vh]' : ''} rounded-t-3xl sm:rounded-3xl shadow-xl max-h-[92vh] flex flex-col overflow-hidden`}>
       <div className="px-4 sm:px-6 py-3.5 pt-safe-3 flex items-center gap-3 shrink-0 border-b border-[#EEF2F7]">
         <span className="hidden sm:flex w-9 h-9 rounded-xl bg-sky-50 text-sky-600 items-center justify-center shrink-0"><Truck className="w-[18px] h-[18px]" /></span>
         <div className="min-w-0 flex-1">
@@ -394,7 +394,7 @@ const Shell: React.FC<{ title: string; sub?: string; onClose: () => void; childr
           <NavArrows nav={nav} className="flex sm:hidden -ml-2 mt-0.5" />
         </div>
         <NavArrows nav={nav} className="hidden sm:flex" />
-        <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>
+        {!locked && <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-600 shrink-0"><X className="w-[18px] h-[18px]" /></button>}
       </div>
       {job ? <ChatSplit job={job} className="p-4 sm:p-6 space-y-5 text-sm">{children}</ChatSplit>
         : <div className="p-4 sm:p-6 space-y-5 text-sm overflow-y-auto flex-1">{children}</div>}
@@ -1173,28 +1173,70 @@ const VatLine: React.FC<{ t: Partial<Record<PoCurrency, number>> }> = ({ t }) =>
 );
 
 /** Geciken siparişte sebep penceresi: sebep zorunlu, yeni termin isteğe bağlı */
-const LateReasonForm: React.FC<{ o: PurchaseOrder; days: number; phone?: string; busy: boolean; err: string; onSave: (text: string, due: string) => void; onArrived: () => void; onClose: () => void }> = ({ o, days, phone, busy, err, onSave, onArrived, onClose }) => {
+const LateReasonForm: React.FC<{ o: PurchaseOrder; days: number; phone?: string; busy: boolean; err: string; onSave: (text: string, due: string) => void; onArrived: () => void; /** Yoksa pencere kapatılamaz */ onClose?: () => void; onSkip?: () => void; left?: number }> = ({ o, days, phone, busy, err, onSave, onArrived, onClose, onSkip, left = 1 }) => {
   const [text, setText] = useState('');
   const [due, setDue] = useState('');
   return (
-    <Shell title="Neden gecikti?" sub={`${o.supplierName}${o.customerName ? ` → ${o.customerName}` : ''}`} onClose={onClose}>
+    <Shell title="Neden gecikti?" sub={`${o.supplierName}${o.customerName ? ` → ${o.customerName}` : ''}`} onClose={onClose || (() => undefined)} locked={!onClose}>
       <div className="flex flex-wrap items-center gap-2">
         <span className="flex-1 min-w-[180px] text-[13px] text-slate-600">Termin <b>{fmt(o.dueDate)}</b> · <b className="text-rose-600">{days} gün gecikti</b></span>
         {phone && <a href={`tel:+${phone}`} className="h-9 px-3.5 rounded-xl border border-sky-100 text-[13px] font-semibold text-sky-700 inline-flex items-center gap-1.5"><Phone className="w-4 h-4" /> Tedarikçiyi ara</a>}
       </div>
+      {!onClose && o.items.length > 0 && <p className="text-[12.5px] text-slate-500 break-words">{o.items.slice(0, 3).map(i => `${i.name} · ${i.qty} ${i.unit}`).join(', ')}{o.items.length > 3 ? ` ve ${o.items.length - 3} kalem daha` : ''}</p>}
       <div>
         <label className={lbl} htmlFor="late-reason">Gecikme sebebi</label>
         <textarea id="late-reason" value={text} onChange={e => setText(e.target.value)} rows={3} placeholder="Ör. fabrikada stok yok, nakliye bekliyor" className={`${inp} h-auto py-2`} />
       </div>
       <div><label className={lbl}>Yeni termin (bugünden, isteğe bağlı)</label><DueSpanDate base={todayIso()} onChange={setDue} /></div>
       {err && <p role="alert" className="text-[13px] font-semibold text-rose-600">{err}</p>}
-      <button type="button" disabled={!text.trim() || busy} onClick={() => onSave(text.trim(), due)} className={`h-11 w-full rounded-xl text-sm font-semibold disabled:opacity-40 ${primary}`}>{busy ? 'Kaydediliyor…' : 'Sebebi kaydet'}</button>
+      <button type="button" disabled={text.trim().length < 3 || busy} onClick={() => onSave(text.trim(), due)} className={`h-11 w-full rounded-xl text-sm font-semibold disabled:opacity-40 ${primary}`}>{busy ? 'Kaydediliyor…' : 'Sebebi kaydet'}</button>
       <div className="flex justify-between">
-        <button type="button" onClick={onArrived} className="h-10 text-[13px] font-semibold text-emerald-700">{o.shipDirect ? 'Teslim edildi' : 'Malzeme geldi'}</button>
-        <button type="button" onClick={onClose} className="h-10 text-[13px] font-semibold text-slate-500">Sonra yazarım</button>
+        <button type="button" disabled={busy} onClick={onArrived} className="h-10 text-[13px] font-semibold text-emerald-700">{o.shipDirect ? 'Teslim edildi' : 'Malzeme geldi'}</button>
+        {onClose && <button type="button" onClick={onClose} className="h-10 text-[13px] font-semibold text-slate-500">Sonra yazarım</button>}
+        {onSkip && <button type="button" onClick={onSkip} className="h-10 text-[13px] font-semibold text-slate-500">Kaydedilemedi, şimdilik geç</button>}
       </div>
-      <p className="text-[12px] text-slate-500">Sebep yazılana kadar gün içinde hatırlatma gelir.</p>
+      <p className="text-[12px] text-slate-500">{onClose ? 'Sebep yazılana kadar gün içinde hatırlatma gelir.' : `Devam etmek için sebebi yazın.${left > 1 ? ` Sebep bekleyen ${left} sipariş var.` : ''}`}</p>
     </Shell>
+  );
+};
+
+/**
+ * Geciken siparişin sebebi yazılana kadar uygulamayı kilitler (yönetici olmayan takipçi). Çıkış: sebep ya da "Malzeme geldi".
+ * Kayıt hata verirse (internet yok) 5 dakikalığına geçilebilir; yoksa kişi uygulamaya hiç giremezdi.
+ */
+export const LateReasonGate: React.FC<{ orders: PurchaseOrder[]; meId: string; meName?: string; onSaved: (o: PurchaseOrder) => void }> = ({ orders, meId, meName, onSaved }) => {
+  const list = lateReasonsOf(orders, meId);
+  const o = list[0];
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [skip, setSkip] = useState(false);
+  const [phone, setPhone] = useState('');
+  const show = !!o && !skip;
+  useEffect(() => { if (!skip) return; const t = setTimeout(() => setSkip(false), 5 * 60000); return () => clearTimeout(t); }, [skip]);
+  // Arkadaki sayfa klavyeyle de kullanılamasın
+  useEffect(() => {
+    const root = document.getElementById('root');
+    if (!show || !root) return;
+    root.inert = true;
+    return () => { root.inert = false; };
+  }, [show]);
+  useEffect(() => {
+    setErr(''); setPhone('');
+    if (!o) return;
+    let on = true;
+    fetchSupplierPhone(o.supplierName).then(p => { if (on) setPhone(waPhone(p)); }, () => undefined);
+    return () => { on = false; };
+  }, [o?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  if (!show) return null;
+  const save = async (p: Parameters<typeof patchPurchase>[1]) => {
+    setErr(''); setBusy(true);
+    try { onSaved(await patchPurchase(o.id, p)); } catch (e) { setErr((e as Error)?.message || 'Kaydedilemedi'); } finally { setBusy(false); }
+  };
+  return (
+    <LateReasonForm key={o.id} o={o} days={-(daysLeft(o.dueDate) || 0)} phone={phone || undefined} busy={busy} err={err} left={list.length}
+      onSave={(text, due) => save(lateReasonPatch(o, text, due, meName))}
+      onArrived={() => { if (confirm(`${o.supplierName}: malzemenin hepsi ${o.shipDirect ? 'teslim edildi' : 'geldi'} mi?`)) save({ status: 'geldi', items: o.items.map(i => ({ ...i, received: i.qty })), receipt: { by: meId, at: new Date().toISOString(), issue: 'yok' } }); }}
+      onSkip={err ? () => setSkip(true) : undefined} />
   );
 };
 
@@ -1265,14 +1307,7 @@ const OrderDetail: React.FC<{
     const h: DueChange = { from: o.dueDate || null, to: newDue, reason: reason.trim() || undefined, at: new Date().toISOString(), by: me };
     run('Termin değişiyor…', { dueDate: newDue, dueHistory: [...o.dueHistory, h] }).then(ok => { if (ok) { setPanel(null); setReason(''); } });
   };
-  const saveLate = (text: string, due: string) => {
-    const at = new Date().toISOString();
-    const p: Parameters<typeof patchPurchase>[1] = { lateReason: { due: o.dueDate!, text, at, by: me } };
-    // Geçmişte bir kez görünsün: yeni termin varsa termin değişikliğinde, yoksa takip notunda
-    if (due) { p.dueDate = due; p.dueHistory = [...o.dueHistory, { from: o.dueDate || null, to: due, reason: text, at, by: me }]; }
-    else p.followLog = [...o.followLog, { at, by: me, text: `Gecikme sebebi: ${text}` }];
-    run('Kaydediliyor…', p).then(ok => ok && setLateAsk(false));
-  };
+  const saveLate = (text: string, due: string) => run('Kaydediliyor…', lateReasonPatch(o, text, due, me)).then(ok => ok && setLateAsk(false));
   const addFollow = () => {
     const t = follow.trim();
     if (!t) return;
