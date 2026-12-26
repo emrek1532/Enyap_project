@@ -142,12 +142,26 @@ export const lastTermin = (l: JobMessage[]) => {
 
 const chatOfPush = (p: { url: string }) => new URLSearchParams(p.url.split('?')[1] || '').get('open-chat');
 
+/** Ekranda duran sohbet bildirimleri (mesaj kimliği taşıyanlar) */
+const chatNotifs = async () => (await shownNotifications()).flatMap(n => {
+  const p = new URLSearchParams(n.url.split('?')[1] || ''), thread = p.get('open-chat'), id = p.get('m');
+  return thread && id ? [{ ...n, thread, id }] : [];
+});
+/** Cihazdaki son bilgi: sohbet en son ne zaman indi ve o an hangi mesajlar okunmamıştı */
+const knownKey = (me: string) => `enyap-chat-known-${me}`;
+const known = (me: string): { at: number; unread: string[] } | null => {
+  try { const v = JSON.parse(localStorage.getItem(knownKey(me)) || 'null'); return v?.at && Array.isArray(v.unread) ? v : null; } catch { return null; }
+};
+
 export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false): JobChatValue & { setFocus: (t: string | null) => void } {
   const [map, setMap] = useState<Map<string, JobMessage>>(() => new Map());
+  const mapRef = useRef(map);
+  mapRef.current = map;
   const [focus, setFocus] = useState<string | null>(null);
   const loaded = useRef(new Set<string>());
   const reads = useRef(0);
   const [ready, setReady] = useState(!enabled);
+  const readAt = useRef(0);
   const [shown, setShown] = useState<{ thread: string; id: string }[]>([]);
   const readHere = useRef(new Set<string>());
   const put = useCallback((rows: JobMessage[]) => setMap(m => {
@@ -169,20 +183,46 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
       if (again) { loaded.current.clear(); oldest.current = null; setMap(m => new Map([...m].filter(([, x]) => x.local))); }
       if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt;
       put(rows);
-    }, upsert: r => put([r]), done: () => { reads.current++; setReady(true); setShown(s => (s.length ? [] : s)); } });
-  // Ekranda bildirimi duran ama mesajı henüz inmemiş konuşmalar: kırmızı sayı ağı beklemez
+    }, upsert: r => put([r]), done: () => { reads.current++; setReady(true); readAt.current = Date.now(); sweepSoon(); setShown(s => (s.length ? [] : s)); } });
+  // Ekranda bildirimi duran ama mesajı henüz inmemiş konuşmalar: kırmızı sayı ağı beklemez.
+  // Yalnız son indirmeden sonra gelen ya da o an okunmamış olan sayılır (okunmuş mesajın asılı kalan bildirimi sayılmaz)
   useEffect(() => {
     if (!enabled) return;
     const look = () => {
       const n = reads.current;
-      shownNotifications().then(l => {
-        const ids = l.flatMap(x => { const p = new URLSearchParams(x.url.split('?')[1] || ''), t = p.get('open-chat'), id = p.get('m'); return t && id ? [{ thread: t, id }] : []; });
+      const k = known(meId);
+      if (k) chatNotifs().then(l => {
+        const ids = l.filter(x => x.at > k.at || k.unread.includes(x.id)).map(x => ({ thread: x.thread, id: x.id }));
         if (ids.length && n === reads.current) setShown(ids);
       });
     };
     look();
     return onWake(look);
-  }, [enabled]);
+  }, [enabled, meId]);
+  // Okunmuş ya da silinmiş mesajın bildirimi ekrandan kalkar (başka cihazda okunmuş, ya da konuşma açıkken okunduktan sonra düşmüş olabilir)
+  const sweepTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  function sweepSoon() {
+    clearTimeout(sweepTimer.current);
+    sweepTimer.current = setTimeout(() => {
+      if (!readAt.current) return;
+      const now = mapRef.current;
+      const unread = [...now.values()].filter(m => m.toUser === meId && !m.readAt && !m.deletedAt).map(m => m.id);
+      try { localStorage.setItem(knownKey(meId), JSON.stringify({ at: readAt.current, unread })); } catch { /* yer yoksa sayı ağdan gelir */ }
+      // Listede olmayan mesaj silinmiştir; listenin kapsamadığı eskiler ve son okumadan sonra düşenler ellenmez
+      const from = oldest.current ? Date.parse(oldest.current) : Date.now() - 13 * 86400000;
+      chatNotifs().then(l => l.forEach(n => {
+        const m = now.get(n.id);
+        if (m ? !!m.deletedAt || (m.toUser === meId && !!m.readAt) : n.at > from && n.at < readAt.current - 60_000) n.close();
+      }));
+    }, 1500);
+  }
+  useEffect(() => { if (enabled) sweepSoon(); }, [map, enabled]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!enabled || !('serviceWorker' in navigator)) return;
+    const onPush = (e: MessageEvent) => { if (e.data?.type === 'push') sweepSoon(); };
+    navigator.serviceWorker.addEventListener('message', onPush);
+    return () => { navigator.serviceWorker.removeEventListener('message', onPush); clearTimeout(sweepTimer.current); };
+  }, [enabled, meId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const list = useMemo(() => [...map.values()].filter(m => !m.deletedAt).sort((a, b) => a.createdAt.localeCompare(b.createdAt)), [map]);
   const idx = useMemo(() => {
@@ -233,8 +273,6 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
       } catch { setMap(old => { const x = old.get(m.id); return x?.local ? new Map(old).set(m.id, { ...x, local: 'hata' }) : old; }); } finally { clearTimeout(timer); }
     });
   }, [put]);
-  const mapRef = useRef(map);
-  mapRef.current = map;
   const say = useCallback((j: JobRef, x: Omit<NewMessage, 'file'>) => {
     const quoteId = j.quoteId === 'genel:yeni' ? `genel:${crypto.randomUUID()}` : j.quoteId || null, thread = (quoteId || j.requestId || j.purchaseId)!;
     // Telefon saati geri kalsa da en alta düşsün; updatedAt boş: sunucudan gelen kayıt her zaman yerine geçer

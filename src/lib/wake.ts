@@ -56,10 +56,10 @@ export function onRejoin(cb?: () => void): (status: string) => void {
 }
 
 /** Ekranda duran bildirimler (ağ beklenmez): kırmızı işaret veri inmeden yanabilsin */
-export async function shownNotifications(): Promise<{ url: string; at: number }[]> {
+export async function shownNotifications(): Promise<{ url: string; at: number; close: () => void }[]> {
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
-    return ((await reg?.getNotifications()) || []).map(n => ({ url: String(n.data?.url || ''), at: (n as Notification & { timestamp?: number }).timestamp || 0 }));
+    return ((await reg?.getNotifications()) || []).map(n => ({ url: String(n.data?.url || ''), at: Number(n.data?.at) || (n as Notification & { timestamp?: number }).timestamp || 0, close: () => n.close() }));
   } catch { return []; }
 }
 

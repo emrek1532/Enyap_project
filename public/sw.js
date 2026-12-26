@@ -226,7 +226,7 @@ self.addEventListener('push', (event) => {
     const thread = new URL(d.url || '/', self.location.origin).searchParams.get('open-chat');
     const quiet = !!thread && await chatOnScreen(thread).catch(() => false);
     await self.registration.showNotification(d.title || 'Enyap', {
-      body: d.body || '', tag: d.tag, data: { url: d.url || '/' },
+      body: d.body || '', tag: d.tag, data: { url: d.url || '/', at: Date.now() },
       icon: '/icon-192.png', badge: '/icon-192.png',
       ...(quiet ? { silent: true } : { renotify: !!d.tag, vibrate: [120, 60, 120] }),
     });
