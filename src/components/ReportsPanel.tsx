@@ -387,8 +387,8 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           <Section name="Şehirler" title={r.headline.cities}>
             <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, oran ${pct(ratio(c.okN, c.n))}` }))} />
           </Section>
-          <Section name="Ürünler" title="En çok satan ürünler" right={
-            <div className="flex rounded-xl border border-[#DCE6F0] p-0.5 text-sm font-bold">{[false, true].map(v => <button key={String(v)} type="button" aria-pressed={byQty === v} onClick={() => setByQty(v)} className={`h-9 px-3 rounded-[10px] ${byQty === v ? 'bg-[#0B2343] text-white' : 'text-[#17365D]'}`}>{v ? 'Miktar' : 'Tutar'}</button>)}</div>}>
+          <Section name="Ürünler" title="En çok satan 10 ürün" right={
+            <div className="flex rounded-xl border border-[#DCE6F0] p-0.5 text-sm font-bold">{[false, true].map(v => <button key={String(v)} type="button" aria-pressed={byQty === v} onClick={() => setByQty(v)} className={`h-9 px-3 rounded-[10px] ${byQty === v ? 'bg-[#0B2343] text-white' : 'text-[#17365D]'}`}>{v ? 'Adet' : 'Tutar'}</button>)}</div>}>
             <Bars key={String(byQty)} rows={(byQty ? r.products.byQty : r.products.byValue).map((p, i) => { const qty = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`; return { key: p.label + i, label: p.label, value: byQty ? p.qty : p.value, right: byQty ? qty : tl(p.value), sub: `${byQty ? tl(p.value) : qty}, ${trNum(p.n)} teklif` }; })} />
           </Section>
         </div>

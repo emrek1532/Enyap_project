@@ -295,18 +295,36 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     if (r.fresh.length) k.text(`İlk kez teklif verilen ${trNum(r.fresh.length)} firma, ${trNum(r.fresh.filter(f => f.okN).length)} tanesi satın aldı: ${tl(r.fresh.reduce((a, f) => a + f.okAmt, 0))}`, L, y + 6, { size: 8.5, color: TEXT });
   }
 
-  // ---- Şehirler ve ürünler ----
+  // ---- Şehirler ----
   if (on('places') && r.cities.length) {
-    y = page('Şehirler ve ürünler', r.headline.cities);
-    const list = r.cities.filter(c => c.okAmt > 0).slice(0, 8);
+    y = page('Şehirler', r.headline.cities);
+    const list = r.cities.filter(c => c.okAmt > 0).slice(0, 10);
     y = sub(k, 'Şehirlere göre onaylanan satış', y, 'Çubuğun yanında: verilen teklif ve satışa dönen adet');
     y = bars(k, y - 2, list.map(c => ({ label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış` })), { labelW: 36, rightW: 72 });
-    if (r.products.byValue.length) {
+    if (r.cityRates.length > 1) {
       y += 9;
-      y = sub(k, 'En çok satan 10 ürün', y, 'Onaylanan tekliflerin kalemlerinden, tutara göre');
-      table(k, y, [{ label: '', w: 7, color: MUTE }, { label: 'Ürün', w: 98 }, { label: 'Miktar', w: 24, right: true, color: TEXT }, { label: 'Teklif', w: 13, right: true, color: TEXT }, { label: 'Tutar', w: 32, right: true, bold: true }],
-        r.products.byValue.map((p, i) => [String(i + 1), p.label, `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`, trNum(p.n), tl(p.value)]), { rh: 8, size: 8.6 });
+      y = sub(k, 'Şehirlere göre satış oranı', y, '1 milyon TL altındaki işler, adet olarak; en az 10 teklif verilen şehirler');
+      r.cityRates.slice(0, 10).forEach(c => {
+        const rr = ratio(c.okN, c.n), bx = L + 36, bw = 66, mid = y + 2;
+        k.text(c.label, L, mid + 1.1, { size: 9, max: 34 });
+        k.rect(bx, mid - 2, bw, 4, '#DCE9F5', 1); if (rr > 0) k.bar(bx, mid - 2, bw * rr, 4, BLUE);
+        k.text(pct(rr), bx + bw + 4, mid + 1.3, { size: 10, bold: true });
+        k.text(`${trNum(c.n)} teklif, ${trNum(c.okN)} satış`, R, mid + 1.1, { size: 8.5, color: TEXT, align: 'right' });
+        y += 8;
+      });
     }
+  }
+
+  // ---- Ürünler ----
+  if (on('products') && r.products.byValue.length) {
+    y = page('Ürünler', r.headline.products, 'Onaylanan tekliflerin kalemlerinden; tutarlar KDV dahil.');
+    const list = (title: string, note: string, l: typeof r.products.byValue, qtyFirst: boolean) => {
+      y = sub(k, title, y, note);
+      y = table(k, y, [{ label: '', w: 7, color: MUTE }, { label: 'Ürün', w: 98 }, { label: qtyFirst ? 'Adet' : 'Miktar', w: 24, right: true, bold: qtyFirst, color: qtyFirst ? undefined : TEXT }, { label: 'Teklif', w: 13, right: true, color: TEXT }, { label: 'Tutar', w: 32, right: true, bold: !qtyFirst, color: qtyFirst ? TEXT : undefined }],
+        l.map((p, i) => [String(i + 1), p.label, `${trNum(p.qty, { maximumFractionDigits: 2 })}${qtyFirst ? '' : ` ${p.unit}`}`, trNum(p.n), tl(p.value)]), { rh: 7.8, size: 8.6 }) + 11;
+    };
+    list('Tutara göre en çok satan 10 ürün', 'En çok ciro getiren ürünler', r.products.byValue, false);
+    if (r.products.byQty.length) list('Adede göre en çok satan 10 ürün', 'Yalnız birimi adet olan kalemler', r.products.byQty, true);
   }
 
   // ---- Satışa dönmeyenler ----
@@ -361,7 +379,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Gelecek dönem ----
   if (on('plan') && r.plan.length) {
-    y = page('Gelecek dönem', r.planTitle, 'Aşağıdakiler bu raporun rakamlarından çıkan noktalardır.');
+    y = page('Gelecek dönem', r.planTitle, 'Bu raporun rakamlarından ve sahadaki tespitlerden çıkan noktalar.');
     r.plan.forEach((p, i) => {
       k.text(String(i + 1), L, y + 1, { size: 20, bold: true, color: PALE });
       k.text(p.title, L + 12, y - 0.6, { size: 11.5, bold: true });

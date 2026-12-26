@@ -38,7 +38,7 @@ export const deltaShort = (a: number, b: number) => (b > 0 ? `${a >= b ? '+' : '
 
 /** PDF raporuna girecek sayfalar (kullanıcı kapatabilir) */
 export const PDF_PARTS = [
-  ['months', 'Aylar'], ['compare', 'Geçen yılla karşılaştırma'], ['firms', 'Müşteriler'], ['places', 'Şehirler ve ürünler'],
+  ['months', 'Aylar'], ['compare', 'Geçen yılla karşılaştırma'], ['firms', 'Müşteriler'], ['places', 'Şehirler'], ['products', 'Ürünler'],
   ['lost', 'Satışa dönmeyenler'], ['money', 'Tahsilat ve harcama'], ['plan', 'Gelecek dönem'],
 ] as const;
 export type PdfPart = typeof PDF_PARTS[number][0];
@@ -86,6 +86,9 @@ export interface ProductRow { label: string; value: number; qty: number; unit: s
 export interface PartRow { label: string; n: number; value: number }
 export interface ReasonRow extends PartRow { list: Quote[]; known: boolean }
 export interface PlanItem { title: string; text: string }
+
+/** Uygulamadan önce de çalışılan firmalar: kayıtları yeni başlasa da raporda "Yeni" sayılmaz (kullanıcı bildirdi) */
+const OLD_FIRMS = new Set(['Bağcı Ticaret Mehmet Bağcı'].map(foldName));
 
 const SIZES: [string, number][] = [['50 bin TL altı', 5e4], ['50 – 250 bin TL', 25e4], ['250 bin – 1 milyon TL', 1e6], ['1 milyon TL üstü', Infinity]];
 const isTry = (x: { currency?: string }) => (x.currency || 'TRY') === 'TRY';
@@ -167,7 +170,7 @@ export function buildSalesReport(input: {
   const canNew = from > first;
   const allFirms: FirmRow[] = group(q => q.customerName).map(({ label, city, ...g }) => {
     const k = foldName(label);
-    return { ...g, name: label, short: fileFirm(label), city, col: colBy.get(k) || 0, isNew: canNew && firstOf.get(k)! >= from };
+    return { ...g, name: label, short: fileFirm(label), city, col: colBy.get(k) || 0, isNew: canNew && !OLD_FIRMS.has(k) && firstOf.get(k)! >= from };
   });
   const firms = allFirms.filter(f => !blocked.has(foldName(f.name)));
   const buyers = firms.filter(f => f.okAmt > 0);
@@ -182,6 +185,15 @@ export function buildSalesReport(input: {
   const cities: GroupRow[] = group(q => q.city || '');
   const sizes: GroupRow[] = SIZES.map(([label]) => ({ label, n: 0, amt: 0, okN: 0, okAmt: 0 }));
   qs.forEach(x => { if (!(x.v > 0)) return; const g = sizes[SIZES.findIndex(([, lim]) => x.v < lim)]; g.n++; g.amt += x.v; if (x.ok) { g.okN++; g.okAmt += x.v; } });
+
+  // 1 milyon TL altındaki işlerde şehirlerin satış oranı (tek büyük proje oranı bozmasın); en az 10 teklifi olanlar
+  const smallBy = new Map<string, GroupRow>();
+  qs.forEach(x => {
+    const label = (x.q.city || '').trim(); if (!label || !(x.v > 0 && x.v < 1e6)) return;
+    const g = smallBy.get(foldName(label)) || { label, n: 0, amt: 0, okN: 0, okAmt: 0 };
+    g.n++; g.amt += x.v; if (x.ok) { g.okN++; g.okAmt += x.v; } smallBy.set(foldName(label), g);
+  });
+  const cityRates = [...smallBy.values()].filter(c => c.n >= 10).sort((a, b) => ratio(b.okN, b.n) - ratio(a.okN, a.n));
 
   // Ürünler: onaylanan tekliflerin kalemleri (KDV dahil TL)
   const prod = new Map<string, ProductRow & { ids: Set<string> }>();
@@ -198,7 +210,7 @@ export function buildSalesReport(input: {
     });
   });
   const prods: ProductRow[] = [...prod.values()].map(({ ids: _ids, ...g }) => g);
-  const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 10), byQty: [...prods].sort((a, b) => b.qty - a.qty).slice(0, 10), itemN, count: prods.length };
+  const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 10), byQty: prods.filter(p => p.unit === 'adet').sort((a, b) => b.qty - a.qty).slice(0, 10), itemN, count: prods.length };
 
   // Satışa dönmeyenler
   const pending = qs.filter(x => isPendingQuote(x.q)), passive = qs.filter(x => isPassive(x.q)), cancelled = qs.filter(x => x.q.status === 'iptal');
@@ -262,6 +274,13 @@ export function buildSalesReport(input: {
     const avg = ratio(sum(doneMonths, m => m.okAmt), doneMonths.length), l6 = ratio(sum(doneMonths.slice(-6), m => m.okAmt), 6);
     plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Tamamlanan aylarda ortalama satış ${tl(avg)}, son 6 ayda ${tl(l6)}. Yeni hedef bu iki rakama göre belirlenebilir.` });
   }
+  // Kullanıcının sahadaki tespiti (nakliye, depo); Antalya'nın oranı genelin altındayken rakamıyla yazılır
+  const ant = smallBy.get(foldName('Antalya')), others = { n: small.n - (ant?.n || 0), okN: small.okN - (ant?.okN || 0) };
+  const depot = !!ant && ant.n >= 10 && others.n > 0 && ratio(ant.okN, ant.n) < ratio(others.okN, others.n);
+  if (depot) {
+    plan.push({ title: "Antalya'ya depo", text: `Antalya'da depomuz olmalı. 1 milyon TL altındaki işlerde Antalya'da verilen ${trNum(ant!.n)} teklifin ${pctOf(ratio(ant!.okN, ant!.n))} satışa döndü, diğer şehirlerde bu oran ${pct(ratio(others.okN, others.n))}.` });
+    plan.push({ title: 'Küçük müşteride nakliye farkı', text: 'Küçük çaplı müşteriler genelde nakliye dahil fiyat veren firmaları tercih ediyor; bu firmaların yanında pahalı kalıyoruz.' });
+  }
   if (open.pendingN) plan.push({ title: 'Karar bekleyen teklifler', text: `${trNum(open.pendingN)} teklif (${tl(open.pendingAmt)}) hâlâ müşteride karar bekliyor. İlk iş bunları sonuçlandırmak.` });
   if (big.n >= 5 && big.okN < big.n) {
     const lost = big.amt - big.okAmt;
@@ -269,8 +288,8 @@ export function buildSalesReport(input: {
   }
   if (won.length >= 3) plan.push({ title: 'Yeni müşterileri kalıcı yapmak', text: `İlk kez teklif verilen ${trNum(fresh.length)} firmanın ${trNum(won.length)} tanesi satın aldı (${tl(sum(won, f => f.okAmt))}). En büyükleri: ${won.slice(0, 3).map(f => `${f.short} ${tl(f.okAmt)}`).join(', ')}. Bu firmalarla düzenli çalışmak satışı daha geniş tabana yayar.` });
   const main = new Set(cities.slice(0, 2).map(c => c.label));
-  const chance = cities.filter(c => !main.has(c.label) && c.label !== 'Belirtilmemiş' && c.n >= 10 && ratio(c.okAmt, c.amt) < winAmt).sort((a, b) => (b.amt - b.okAmt) - (a.amt - a.okAmt)).slice(0, 2);
-  if (chance.length) plan.push({ title: 'Büyüme fırsatı olan şehirler', text: `${chance.map(c => `${c.label}: ${trNum(c.n)} teklif, ${tl(c.amt)} talep, satışa dönen ${pct(ratio(c.okAmt, c.amt))}`).join('. ')}. Talep var, satış oranı genel ortalamanın altında.` });
+  const chance = cities.filter(c => !main.has(c.label) && !(depot && foldName(c.label) === foldName('Antalya')) && c.label !== 'Belirtilmemiş' && c.n >= 10 && ratio(c.okAmt, c.amt) < winAmt).sort((a, b) => (b.amt - b.okAmt) - (a.amt - a.okAmt)).slice(0, 2);
+  if (chance.length) plan.push({ title: chance.length > 1 ? 'Büyüme fırsatı olan şehirler' : `Büyüme fırsatı: ${chance[0].label}`, text: `${chance.map(c => `${c.label}: ${trNum(c.n)} teklif, ${tl(c.amt)} talep, satışa dönen ${pct(ratio(c.okAmt, c.amt))}`).join('. ')}. Talep var, satış oranı genel ortalamanın altında.` });
 
   // Sıradaki yıl: yıl raporunda "2027 için"
   const planTitle = period.kind === 'year' ? `${period.year + 1} için öne çıkanlar` : 'Önümüzdeki dönem için öne çıkanlar';
@@ -279,12 +298,12 @@ export function buildSalesReport(input: {
     `Dövizli teklifler güncel kurla TL'ye çevrilir (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}); kur değişince eski ayların TL tutarı da değişir.`,
     'Satış oranı, satışa dönen tekliflerin verilen tekliflere oranıdır.',
     'Tahsilat, dönemde müşterilerden alınan bütün ödemelerdir (iade hariç); önceki dönemin alacağını ve teklifsiz satışları da içerebilir, bu yüzden satışla birebir karşılaştırılmaz.',
-    ...(fresh.length ? [`Yeni müşteri, uygulamadaki ilk teklifi ya da tahsilatı bu dönemde olan firmadır; kayıtlar ${longDate(first)} tarihinde başlıyor.`] : []),
+    ...(fresh.length ? [`Yeni müşteri, uygulamadaki ilk teklifi ya da tahsilatı bu dönemde olan firmadır (eskiden çalışıldığı bilinenler hariç); kayıtlar ${longDate(first)} tarihinde başlıyor.`] : []),
     ...(prev ? [`Geçen yılla karşılaştırma yalnız iki yılda da kayıt olan tarihleri kapsar: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}.`] : []),
     ...(products.itemN < cur.okN ? [`Ürün sıralaması kalemleri kayıtlı ${trNum(products.itemN)} onaylı tekliften hesaplandı (toplam ${trNum(cur.okN)}).`] : []),
   ];
 
-  return { ...pr, period, cur, months, prev, firms, buyers, hidden, fresh, won, cities, sizes, products, open, methods, categories, goal, best, winN, winAmt, headline, summary, plan, planTitle, notes,
+  return { ...pr, period, cur, months, prev, firms, buyers, hidden, fresh, won, cities, cityRates, sizes, products, open, methods, categories, goal, best, winN, winAmt, headline, summary, plan, planTitle, notes,
     lists: { quotes: qs.map(x => x.q), collections: cs, expenses: es }, amountOf: val, first };
 }
 export type SalesReport = ReturnType<typeof buildSalesReport>;
