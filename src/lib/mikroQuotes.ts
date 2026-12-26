@@ -6,7 +6,7 @@ import { Customer, Quote } from '../types';
 import { nameKey } from './cariInfo';
 import { foldName } from './customerInsights';
 import { GENERIC, matchCustomer, pdfPagesWithItems } from './pdfQuote';
-import { revBase, revOf } from './quoteRules';
+import { isOrderWaiting, revBase, revOf } from './quoteRules';
 import { supabase } from './supabase';
 import { readXlsxRows } from './xlsxRead';
 
@@ -26,6 +26,27 @@ export interface MikroQuoteRow {
   partial?: boolean;
 }
 
+/** Sunucudaki son kontrol (`mikro_checks`; cumartesi bildirimleri bundan hesaplanır) */
+export interface MikroCheck { by: string; at: string; fileName: string; rows: MikroQuoteRow[] }
+
+export async function fetchLastMikroCheck(): Promise<MikroCheck | null> {
+  const { data, error } = await supabase.from('mikro_checks').select('by, at, file_name, rows').order('at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw error;
+  return data ? { by: data.by, at: data.at, fileName: data.file_name || '', rows: data.rows as MikroQuoteRow[] } : null;
+}
+
+/** Kontrolü kaydeder: satırlara müşterinin sistemde olup olmadığı eklenir (k: 's' sistemde, 'u' kesin değil) */
+export async function saveMikroCheck(fileName: string, rows: MikroQuoteRow[], res: MikroCompare): Promise<void> {
+  const skip = new Set([...res.foreign, ...res.untracked.map(x => x.row)]);
+  const unsure = new Set(res.unsure.map(x => x.row));
+  const d = rows.map(r => r.date).filter(Boolean).sort();
+  const { error } = await supabase.rpc('save_mikro_check', {
+    p_file: fileName, p_from: d[0] || null, p_to: d[d.length - 1] || null,
+    p_rows: rows.map(r => ({ ...r, k: unsure.has(r) ? 'u' : skip.has(r) ? undefined : 's' })),
+  });
+  if (error) throw error;
+}
+
 export interface MikroCompare {
   /** Sistemdeki müşterinin teklifi, numarası sistemde yok */
   missing: { row: MikroQuoteRow; customer: Customer; /** Aynı müşteride yakın tarihli, Mikro numarasız kayıt */ maybe?: Quote }[];
@@ -37,6 +58,8 @@ export interface MikroCompare {
   otherFirm: { row: MikroQuoteRow; quote: Quote }[];
   /** Mikro'da siparişe alınmış (Kapalı), sistemde onaylı değil */
   notApproved: { row: MikroQuoteRow; quote: Quote }[];
+  /** Mikro'da Kapalı, sistemde onaylı ama "Siparişe aldım" denmemiş */
+  notProcessed: { row: MikroQuoteRow; quote: Quote }[];
   /** Sistemde onaylı, Mikro'da hâlâ açık (sipariş Mikro'ya işlenmemiş olabilir) */
   stillOpen: { row: MikroQuoteRow; quote: Quote }[];
   /** Sistemde kayıtlı olanların sayısı */
@@ -253,7 +276,7 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
   const sure = (r: MikroQuoteRow) => (r.code && byCode.get(codeKey(r.code))) || exact(r.title) || learned.get(nameKey(r.title));
 
   const tracked = new Set(quotes.map(q => nameKey(q.customerName)));
-  const out: MikroCompare = { missing: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], stillOpen: [], found: 0, foreign: [] };
+  const out: MikroCompare = { missing: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], notProcessed: [], stillOpen: [], found: 0, foreign: [] };
   for (const row of rows) {
     const c = sure(row);
     const q = pick(row.no);
@@ -261,6 +284,7 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
       out.found++;
       if (c && nameKey(q.customerName) !== nameKey(c.name) && !similar(row.title, q.customerName)) out.otherFirm.push({ row, quote: q });
       else if (row.closed && q.status !== 'onaylandi') out.notApproved.push({ row, quote: q });
+      else if (row.closed && isOrderWaiting(q)) out.notProcessed.push({ row, quote: q });
       else if (row.closed === false && q.status === 'onaylandi') out.stillOpen.push({ row, quote: q });
       continue;
     }
@@ -277,6 +301,6 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
     if (guess) out.unsure.push({ row, customer: guess }); else out.foreign.push(row);
   }
   const desc = (a: { row: MikroQuoteRow }, b: { row: MikroQuoteRow }) => Number(b.row.no) - Number(a.row.no);
-  out.missing.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.stillOpen.sort(desc);
+  out.missing.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.notProcessed.sort(desc); out.stillOpen.sort(desc);
   return out;
 }
