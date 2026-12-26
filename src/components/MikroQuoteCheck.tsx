@@ -109,7 +109,7 @@ export const MikroQuoteCheck: React.FC<{
                   </div>
                 </section>
               ) : (
-                <p className="text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center gap-2"><CheckCircle2 className="w-5 h-5 shrink-0" />{res.unsure.length ? 'Kesin eşleşen müşterilerde eksik teklif yok; aşağıdakilere bakın.' : 'Eksik teklif yok, sistemdeki müşterilerin hepsi girilmiş.'}</p>
+                <p className="text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center gap-2"><CheckCircle2 className="w-5 h-5 shrink-0" />{res.unsure.length ? 'Kesin eşleşen müşterilerde eksik teklif yok; aşağıdakilere bakın.' : 'Eksik teklif yok, takip edilen müşterilerin teklifleri girilmiş.'}</p>
               )}
 
               {res.unsure.length > 0 && (
@@ -150,6 +150,14 @@ export const MikroQuoteCheck: React.FC<{
                     {res.otherFirm.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde: {m.quote.customerName}</div>, open(m.quote)))}
                   </div>
                 </section>
+              )}
+
+              {res.untracked.length > 0 && (
+                <details className="rounded-xl border border-slate-200">
+                  <summary className="cursor-pointer p-3 text-xs font-bold text-slate-600">Sistemde hiç teklifi olmayan müşteriler · {res.untracked.length} teklif (eksik sayılmadı)</summary>
+                  <p className="px-3 pb-2 text-xs text-slate-500">Müşteri listesinde var ama teklifleri sistemde tutulmuyor. Bir teklifi girilirse sonraki teklifleri eksik kontrolüne katılır.</p>
+                  <div className="divide-y divide-slate-100 border-t border-slate-100">{res.untracked.map(m => line(m.row, m.customer.name, undefined, enter(m.customer)))}</div>
+                </details>
               )}
 
               {res.foreign.length > 0 && (

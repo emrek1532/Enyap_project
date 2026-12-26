@@ -29,6 +29,8 @@ export interface MikroQuoteRow {
 export interface MikroCompare {
   /** Sistemdeki müşterinin teklifi, numarası sistemde yok */
   missing: { row: MikroQuoteRow; customer: Customer; /** Aynı müşteride yakın tarihli, Mikro numarasız kayıt */ maybe?: Quote }[];
+  /** Müşteri kayıtlı ama sistemde hiç teklifi yok (ör. patronun teklif verdiği firmalar): eksik sayılmaz */
+  untracked: { row: MikroQuoteRow; customer: Customer }[];
   /** Ad benziyor ama kesin değil: numara sistemde yok */
   unsure: { row: MikroQuoteRow; customer: Customer }[];
   /** Numara sistemde var ama başka müşteride (yanlış yazılmış numara olabilir) */
@@ -250,7 +252,8 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
   }
   const sure = (r: MikroQuoteRow) => (r.code && byCode.get(codeKey(r.code))) || exact(r.title) || learned.get(nameKey(r.title));
 
-  const out: MikroCompare = { missing: [], unsure: [], otherFirm: [], notApproved: [], stillOpen: [], found: 0, foreign: [] };
+  const tracked = new Set(quotes.map(q => nameKey(q.customerName)));
+  const out: MikroCompare = { missing: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], stillOpen: [], found: 0, foreign: [] };
   for (const row of rows) {
     const c = sure(row);
     const q = pick(row.no);
@@ -261,6 +264,7 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
       else if (row.closed === false && q.status === 'onaylandi') out.stillOpen.push({ row, quote: q });
       continue;
     }
+    if (c && !tracked.has(nameKey(c.name))) { out.untracked.push({ row, customer: c }); continue; }
     if (c) {
       const t = row.date ? Date.parse(row.date) : NaN;
       const maybe = quotes.find(x => !noOf(revBase(x.quoteNumber.replace(/^EK-.*/i, '-'))) && nameKey(x.customerName) === nameKey(c.name) && Math.abs(Date.parse(x.createdAt) - t) <= 7 * DAY);
@@ -273,6 +277,6 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
     if (guess) out.unsure.push({ row, customer: guess }); else out.foreign.push(row);
   }
   const desc = (a: { row: MikroQuoteRow }, b: { row: MikroQuoteRow }) => Number(b.row.no) - Number(a.row.no);
-  out.missing.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.stillOpen.sort(desc);
+  out.missing.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.stillOpen.sort(desc);
   return out;
 }
