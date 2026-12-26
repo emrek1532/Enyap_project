@@ -1,1140 +1,447 @@
-import { isIade } from '../lib/constants';
-import { trMoney } from '../lib/num';
-import { WideOnly, useWide, Pager, theadCls } from './ListUI';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { BarChart3, FileText, Clock, CheckCircle2, Wallet, Receipt, X, ChevronRight, Loader2, Eye, CalendarDays, Calendar, Download, PieChart, CircleHelp, ShoppingCart, Package, MapPin, Building2, Users, Search, ChevronDown } from 'lucide-react';
+import { ChevronDown, ChevronRight, Download, Eye, Loader2, Search, X } from 'lucide-react';
 import { Collection, Customer, Expense, Quote } from '../types';
 import { foldName } from '../lib/customerInsights';
-import { isPassive, isPendingQuote, splitReason } from '../lib/quoteRules';
-import { quoteTry, useRates } from '../lib/rates';
-import { CURRENCY_LABEL, Currency, formatQuoteAmount } from '../lib/money';
-import { PrintDoc, PrintSection, useReportSender, buildReportPdf, sendReportFile } from './ReportPrint';
+import { dayOf, localDay } from '../lib/dates';
+import { CURRENCY_LABEL, formatQuoteAmount } from '../lib/money';
+import { trMoney, trNum } from '../lib/num';
+import { quoteNo, splitReason, viewStatus } from '../lib/quoteRules';
+import { STATUS_LABEL } from '../lib/constants';
+import { useRates } from '../lib/rates';
+import { MONTHS, MonthRow, PDF_PARTS, PdfPart, ReportPeriod, SalesReport, buildSalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate } from '../lib/salesReport';
+import { Targets, useSetting } from '../lib/settings';
 import { DateInput } from './DateInput';
-import { ForecastCard } from './ForecastCard';
-import { SortHeader, SortState, nextSort, compareText, SortDir, MobileSortSelect } from './SortHeader';
+import { PREPARER, PrintSection, sendReportFile, useReportSender } from './ReportPrint';
 
 interface ReportsPanelProps {
   quotes: Quote[];
   collections: Collection[];
   expenses: Expense[];
   customers?: Customer[];
-  /** Listedeki teklife dokununca Teklifler'de detayını aç */
+  /** Listedeki teklife dokununca teklif penceresi */
   onOpenQuote?: (q: Quote) => void;
-  /** Müşteri performansında firmaya dokununca Müşteriler'de cari kartı */
+  /** Firmaya dokununca Müşteriler'de cari kartı */
   onOpenCustomer?: (name: string) => void;
 }
 
-type Period = 'month' | '3m' | 'year' | '12m' | 'all' | 'custom';
+const BLUE = '#006DBB', PALE = '#BFD3E6';
+const store = {
+  get: (k: string) => { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
+  set: (k: string, v: string) => { try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* yer yok */ } },
+};
 
-// Grafik renkleri (kurumsal mavi / yeşil, harcama turuncu) — renk körlüğü testinden geçirildi
-const C_QUOTE = '#006DBB';
-const C_APPROVED = '#00B49A';
-
-/** Rapor kartı: beyaz, ince kenar, hafif gölge, 16px köşe */
-const CARD = 'bg-white rounded-2xl border border-[#E2EAF3] shadow-[0_10px_28px_-22px_rgba(15,60,120,0.55)] min-w-0';
-
-/** Kart başlığı: solda açık mavi simge kutusu, başlık + açıklama */
-const CardHead: React.FC<{ icon: React.ElementType; title: string; subtitle?: React.ReactNode; right?: React.ReactNode; teal?: boolean }> = ({ icon: I, title, subtitle, right, teal }) => (
-  <div className="flex items-start justify-between gap-2 mb-3">
-    <div className="flex items-start gap-2.5 min-w-0">
-      <span className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${teal ? 'bg-[#E6F7F4] text-[#008F79]' : 'bg-[#EAF5FC] text-[#006DBB]'}`}><I className="w-[18px] h-[18px]" /></span>
+/** Sayfa bölümü: ad + veriden çıkan sonucu söyleyen başlık (PDF ile aynı cümle) */
+const Section: React.FC<{ name: string; title: string; note?: React.ReactNode; right?: React.ReactNode; className?: string; children: React.ReactNode }> = ({ name, title, note, right, className = '', children }) => (
+  <section className={`bg-white rounded-2xl border border-[#E2EAF3] p-4 sm:p-6 min-w-0 ${className}`}>
+    <div className="flex flex-wrap items-start justify-between gap-3 mb-4">
       <div className="min-w-0">
-        <h3 className="font-extrabold text-[#0B2343] text-[15px] leading-tight">{title}</h3>
-        {subtitle && <p className="text-xs text-[#5E7491] mt-0.5">{subtitle}</p>}
+        <p className="text-xs font-bold text-[#006DBB]">{name}</p>
+        <h3 className="mt-0.5 text-base sm:text-lg font-extrabold text-[#0B2343] leading-snug text-balance">{title}</h3>
+        {note && <p className="mt-1 text-xs text-[#5E7491] leading-relaxed">{note}</p>}
       </div>
+      {right}
     </div>
-    {right}
+    {children}
+  </section>
+);
+
+/** Sütun grafiği: kutunun genişliğine sığar, üstüne gelince / dokununca o ayın rakamları */
+const Columns: React.FC<{ name: string; labels: string[]; series: { label: string; color: string; values: number[] }[]; goal?: number; tip: (i: number) => [string, string][]; tipTitle: (i: number) => string }> = ({ name, labels, series, goal, tip, tipTitle }) => {
+  const box = useRef<HTMLDivElement>(null);
+  const [W, setW] = useState(640);
+  const [hover, setHover] = useState<number | null>(null);
+  useEffect(() => {
+    const el = box.current; if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth || 640));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+  useEffect(() => setHover(null), [labels.length]);
+  const H = 240, T = 20, B = 26, Lx = 42;
+  const max = Math.max(goal || 0, 1, ...series.flatMap(s => s.values));
+  const raw = max / 4, mag = 10 ** Math.floor(Math.log10(raw)), step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw)!;
+  const ticks: number[] = []; for (let v = 0; v < max + step * 0.999; v += step) ticks.push(v);
+  const top = ticks[ticks.length - 1], base = H - B, y = (v: number) => T + (base - T) * (1 - v / top);
+  const gw = (W - Lx) / Math.max(1, labels.length), n = series.length;
+  const bw = Math.max(2, Math.min(24, (gw * 0.7 - 2 * (n - 1)) / n)), every = Math.max(1, Math.ceil((labels.some(l => l.length > 4) ? 54 : 32) / gw));
+  const tipW = 210;
+  return (
+    <div ref={box} className="relative" onMouseLeave={() => setHover(null)}>
+      <svg width={W} height={H} className="block" role="img" aria-label={name}>
+        {ticks.map(t => <g key={t}><line x1={Lx} x2={W} y1={y(t)} y2={y(t)} stroke={t ? '#E8EEF5' : '#B9C7D6'} /><text x={Lx - 6} y={y(t) + 3.5} textAnchor="end" fontSize={10.5} fill="#5E7491">{t ? compact(t) : '0'}</text></g>)}
+        {labels.map((lb, i) => {
+          const x0 = Lx + gw * i + (gw - (bw * n + 2 * (n - 1))) / 2;
+          return (
+            <g key={i} onMouseEnter={() => setHover(i)} onClick={() => setHover(i)}>
+              <rect x={Lx + gw * i} y={T - 14} width={gw} height={base - T + 34} fill={hover === i ? '#F1F6FC' : 'transparent'} />
+              {series.map((s, si) => {
+                const v = s.values[i] || 0; if (!(v > 0)) return null;
+                const h = Math.max(1.5, base - y(v)), x = x0 + si * (bw + 2), r = Math.min(4, h, bw / 2);
+                return <path key={si} fill={s.color} d={`M${x},${base} V${base - h + r} Q${x},${base - h} ${x + r},${base - h} H${x + bw - r} Q${x + bw},${base - h} ${x + bw},${base - h + r} V${base} Z`} />;
+              })}
+              {i % every === 0 && <text x={Lx + gw * i + gw / 2} y={base + 17} textAnchor="middle" fontSize={11} fill="#334E6E">{lb}</text>}
+            </g>
+          );
+        })}
+        {!!goal && <line x1={Lx} x2={W} y1={y(goal)} y2={y(goal)} stroke="#334E6E" strokeWidth={1.5} strokeDasharray="6 4" pointerEvents="none" />}
+      </svg>
+      {hover !== null && hover < labels.length && (
+        <div className="absolute top-0 pointer-events-none bg-[#0B2343] text-white text-xs rounded-xl px-3 py-2 shadow-lg z-10" style={{ width: tipW, left: Math.max(0, Math.min(W - tipW, Lx + gw * (hover + 0.5) + (Lx + gw * (hover + 0.5) > W / 2 ? -tipW - gw / 2 : gw / 2))) }}>
+          <div className="font-bold mb-1">{tipTitle(hover)}</div>
+          {tip(hover).map(([a, b]) => <div key={a} className="flex justify-between gap-2"><span className="text-sky-100/80">{a}</span><b className="tabular-nums whitespace-nowrap">{b}</b></div>)}
+        </div>
+      )}
+    </div>
+  );
+};
+
+const Legend: React.FC<{ items: { label: string; color?: string }[] }> = ({ items }) => (
+  <div className="flex flex-wrap gap-x-4 gap-y-1 mb-2 text-xs text-[#334E6E]">
+    {items.map(i => <span key={i.label} className="flex items-center gap-1.5">{i.color ? <i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: i.color }} /> : <i className="w-4 border-t-2 border-dashed border-[#334E6E]" />}{i.label}</span>)}
   </div>
 );
 
-const MONTHS_TR = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];
-const CURRENCIES: Currency[] = ['TRY', 'USD', 'EUR'];
-
-const pad = (n: number) => String(n).padStart(2, '0');
-const ymd = (d: Date) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const quoteDay = (q: Quote) => ymd(new Date(q.createdAt));
-const monthLabel = (ym: string) => `${MONTHS_TR[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
-
-const tl = (v: number) => `${trMoney(v)} TL`;
-const money = (v: number, c: Currency) =>
-  `${v.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${CURRENCY_LABEL[c]}`;
-const pct = (a: number, b: number) => (b > 0 ? `%${((a / b) * 100).toLocaleString('tr-TR', { maximumFractionDigits: 1 })}` : '-');
-/** Eksen için kısa tutar: 1,2 Mn / 350 B */
-const compact = (v: number) => {
-  if (Math.abs(v) >= 1e6) return `${(v / 1e6).toLocaleString('tr-TR', { maximumFractionDigits: 1 })} Mn`;
-  if (Math.abs(v) >= 1e3) return `${(v / 1e3).toLocaleString('tr-TR', { maximumFractionDigits: 0 })} B`;
-  return v.toLocaleString('tr-TR', { maximumFractionDigits: 0 });
-};
-
-const isApproved = (q: Quote) => q.status === 'onaylandi';
-const isPending = (q: Quote) => isPendingQuote(q);
-/** Rapor yazılarında firma kısa adı: "Esen Yapı Malz.…San.ve Tic.Ltd.Şti." → "Esen Yapı", "Özer Tesisat-Halil Özer" → "Özer Tesisat" */
-const FIRM_STOP = new Set(['ve', 'san', 'sanayi', 'tic', 'ticaret', 'ltd', 'limited', 'sti', 'sirketi', 'insaat', 'ins', 'muhendislik', 'taahhut', 'taah', 'tarim', 'sihhi', 'ith', 'ihr', 'paz', 'pazarlama', 'malz', 'as']);
-const shortFirm = (name: string) => {
-  const words = name.split(/\s+-\s*|-(?=\s*\p{Lu})/u)[0].trim().split(/\s+/);
-  const out: string[] = [];
-  for (const w of words) {
-    const f = foldName(w).replace(/[.,]/g, '');
-    if (out.length && (FIRM_STOP.has(f) || /\./.test(w.slice(0, -1)) || (w.endsWith('.') && w.length <= 6))) break;
-    out.push(w.replace(/[.,]+$/, ''));
-    if (out.length === 3) break;
-  }
-  return out.join(' ') || name;
-};
-
-const sumByCurrency = (list: { amount: number; currency: Currency }[]) =>
-  list.reduce<Record<Currency, number>>((acc, r) => {
-    acc[r.currency || 'TRY'] += r.amount || 0;
-    return acc;
-  }, { TRY: 0, USD: 0, EUR: 0 });
-
-const multiCurrency = (t: Record<Currency, number>) => {
-  const parts = CURRENCIES.filter(c => Math.abs(t[c]) > 0.004).map(c => (c === 'TRY' ? tl(t[c]) : money(t[c], c)));
-  return parts.length ? parts : [tl(0)];
-};
-
-/** Eksen için "yuvarlak" üst sınır ve aralıklar */
-const niceTicks = (max: number, count = 4) => {
-  if (max <= 0) return [0];
-  const raw = max / count;
-  const mag = Math.pow(10, Math.floor(Math.log10(raw)));
-  const step = [1, 2, 2.5, 5, 10].map(m => m * mag).find(s => s >= raw) || raw;
-  const ticks: number[] = [];
-  for (let v = 0; v <= max + step * 0.999; v += step) ticks.push(v);
-  return ticks;
-};
-
-// ---------- Gruplu sütun grafiği (aylık) ----------
-interface Series { key: string; label: string; color: string; values: number[] }
-
-const ColumnChart: React.FC<{ title: string; subtitle: string; months: string[]; series: Series[]; className?: string }> = ({ title, subtitle, months, series, className = '' }) => {
-  const [hover, setHover] = useState<number | null>(null);
-  // Grafik kutunun genişliğine sığar (telefonda yana kaydırma olmasın)
-  const boxRef = useRef<HTMLDivElement>(null);
-  const [boxW, setBoxW] = useState(640);
-  useEffect(() => {
-    const el = boxRef.current;
-    if (!el) return;
-    const ro = new ResizeObserver(() => setBoxW(el.clientWidth || 640));
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [months.length]);
-  const H = 210, top = 12, bottom = 28, left = 44, right = 4;
-  const groupW = Math.max(14, Math.min(90, (boxW - left - right) / Math.max(1, months.length)));
-  const W = left + right + groupW * months.length;
-  // Dar ekranda ay etiketleri seyreltilir
-  const labelEvery = Math.max(1, Math.ceil(40 / groupW));
-  const max = Math.max(0, ...series.flatMap(s => s.values));
-  const ticks = niceTicks(max);
-  const yMax = ticks[ticks.length - 1] || 1;
-  const y = (v: number) => top + (H - top - bottom) * (1 - v / yMax);
-  const barW = Math.max(3, Math.min(24, (groupW - Math.min(12, groupW * 0.3) - 2 * (series.length - 1)) / series.length));
-  const r = 4;
-
+/** Sıralı çubuklar: ad ve tutar üstte, çubuk altta; ilk `first` satır, "Tümü" ile hepsi */
+const Bars: React.FC<{ rows: { key?: string; label: React.ReactNode; value: number; right: string; sub?: string }[]; first?: number; full?: number }> = ({ rows, first = 6, full }) => {
+  const [all, setAll] = useState(false);
+  const max = full || Math.max(1, ...rows.map(r => r.value));
+  if (!rows.length) return <p className="py-6 text-sm text-[#5E7491]">Bu dönemde kayıt yok.</p>;
   return (
-    <div className={`${CARD} p-4 ${className}`}>
-      <CardHead icon={BarChart3} title={title} subtitle={subtitle} right={
-        <div className="hidden sm:flex items-center gap-3 text-xs text-[#5E7491] shrink-0">
-          {series.map(s => (
-            <span key={s.key} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />{s.label}</span>
-          ))}
-        </div>} />
-      <div className="sm:hidden flex items-center gap-3 text-xs text-[#5E7491] -mt-1 mb-2">
-        {series.map(s => (
-          <span key={s.key} className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-full" style={{ background: s.color }} />{s.label}</span>
+    <div>
+      <div className="space-y-3">
+        {(all ? rows : rows.slice(0, first)).map((r, i) => (
+          <div key={r.key || i} className="text-sm">
+            <div className="flex justify-between items-baseline gap-3">
+              <span className="min-w-0 break-words text-[#0B2343] font-semibold leading-snug">{r.label}</span>
+              <span className="tabular-nums font-bold text-[#0B2343] whitespace-nowrap">{r.right}</span>
+            </div>
+            <div className="mt-1 h-2 rounded-full bg-[#EDF3F9] overflow-hidden"><div className="h-full rounded-full bg-[#006DBB]" style={{ width: `${r.value > 0 ? Math.max(1, (r.value / max) * 100) : 0}%` }} /></div>
+            {r.sub && <div className="mt-0.5 text-xs text-[#5E7491]">{r.sub}</div>}
+          </div>
         ))}
       </div>
-      {months.length === 0 ? (
-        <p className="text-xs text-slate-500 py-10 text-center">Bu dönemde veri yok.</p>
-      ) : (
-        <div ref={boxRef} className="relative overflow-x-auto">
-          <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} className="block" role="img" aria-label={title}>
-            {ticks.map(t => (
-              <g key={t}>
-                <line x1={left} x2={W - right} y1={y(t)} y2={y(t)} stroke="#e2e8f0" strokeWidth={1} />
-                <text x={left - 6} y={y(t) + 3} textAnchor="end" fontSize={10} fill="#64748b">{compact(t)}</text>
-              </g>
+      {rows.length > first && <More open={all} n={rows.length} onClick={() => setAll(a => !a)} />}
+    </div>
+  );
+};
+const More: React.FC<{ open: boolean; n: number; onClick: () => void }> = ({ open, n, onClick }) => (
+  <button type="button" onClick={onClick} aria-expanded={open} className="mt-3 h-9 flex items-center gap-1 text-sm font-bold text-[#006DBB] hover:text-[#173F73]">
+    {open ? 'Daha az göster' : `Tümünü gör (${trNum(n)})`}<ChevronDown className={`w-4 h-4 transition-transform ${open ? 'rotate-180' : ''}`} />
+  </button>
+);
+
+/** Kutuya dokununca açılan liste (aynı liste PDF'e de basılır) */
+const DetailModal: React.FC<{ section: PrintSection; period: string; busy?: boolean; onPrint: () => void; onClose: () => void; onRow?: (i: number) => void }> = ({ section, period, busy, onPrint, onClose, onRow }) => {
+  const [n, setN] = useState(150);
+  const rows = section.rows.slice(0, n);
+  return (
+    <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-5xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-4 bg-[#0B2343] text-white">
+          <div className="min-w-0"><h3 className="font-extrabold text-lg leading-tight">{section.heading}</h3><p className="text-xs text-sky-100/80">{period} · {trNum(section.rows.length)} kayıt · {section.foot?.[section.foot.length - 1]}</p></div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button onClick={onPrint} disabled={busy} className="flex items-center gap-1.5 h-10 px-3 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-60 text-sm font-bold">{busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />} PDF</button>
+            <button onClick={onClose} className="w-10 h-10 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/20" aria-label="Kapat"><X className="w-5 h-5" /></button>
+          </div>
+        </div>
+        <div className="overflow-y-auto pb-safe">
+          {!rows.length && <p className="p-8 text-center text-sm text-[#5E7491]">Bu dönemde kayıt yok.</p>}
+          <div className="divide-y divide-slate-100">
+            {rows.map((r, i) => (
+              <button key={i} type="button" disabled={!onRow} onClick={() => onRow?.(i)} className="w-full text-left px-4 sm:px-6 py-2.5 enabled:hover:bg-[#F4F8FC]">
+                <span className="flex items-baseline justify-between gap-3"><span className="min-w-0 break-words text-sm font-semibold text-[#0B2343]">{r[1]}</span><span className="max-w-[55%] shrink-0 text-right text-sm font-bold text-[#0B2343] tabular-nums">{r[r.length - 1]}</span></span>
+                <span className="block text-xs text-[#5E7491]">{[r[0], ...r.slice(2, -1)].filter(x => x && x !== '-').join(' · ')}</span>
+              </button>
             ))}
-            {months.map((m, i) => {
-              const gx = left + i * groupW;
-              const inner = series.length * barW + (series.length - 1) * 2;
-              const x0 = gx + (groupW - inner) / 2;
-              return (
-                <g key={m} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(h => (h === i ? null : i))}>
-                  <rect x={gx} y={top} width={groupW} height={H - top - bottom} fill={hover === i ? '#EAF5FC' : 'transparent'} />
-                  {series.map((s, si) => {
-                    const v = s.values[i] || 0;
-                    const yy = y(v), h = (H - bottom) - yy;
-                    const x = x0 + si * (barW + 2);
-                    if (h <= 0) return null;
-                    const rr = Math.min(r, h, barW / 2);
-                    return (
-                      <path key={s.key} fill={s.color}
-                        d={`M${x},${H - bottom} V${yy + rr} Q${x},${yy} ${x + rr},${yy} H${x + barW - rr} Q${x + barW},${yy} ${x + barW},${yy + rr} V${H - bottom} Z`} />
-                    );
-                  })}
-                  {i % labelEvery === 0 && (
-                    <text x={gx + groupW / 2} y={H - bottom + 16} textAnchor="middle" fontSize={10} fill="#64748b">{monthLabel(m)}</text>
-                  )}
-                </g>
-              );
-            })}
-            <line x1={left} x2={W - right} y1={H - bottom} y2={H - bottom} stroke="#cbd5e1" strokeWidth={1} />
-          </svg>
-          {hover !== null && (
-            <div className="absolute top-1 pointer-events-none bg-[#0B2343] text-white text-xs rounded-lg px-3 py-2 shadow-lg"
-              style={{ left: Math.max(0, Math.min(left + hover * groupW + groupW, W - 180)) }}>
-              <div className="font-bold mb-1">{monthLabel(months[hover])}</div>
-              {series.map(s => (
-                <div key={s.key} className="flex items-center gap-1.5 tabular-nums">
-                  <span className="w-2 h-2 rounded-sm" style={{ background: s.color }} />
-                  {s.label}: <b>{tl(s.values[hover] || 0)}</b>
+          </div>
+          {section.rows.length > n && <button type="button" onClick={() => setN(v => v + 300)} className="w-full py-3 text-sm font-bold text-[#006DBB]">Daha fazla göster ({trNum(section.rows.length - n)})</button>}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+type ListKey = 'quotes' | 'approved' | 'pending' | 'collections' | 'expenses';
+function listOf(r: SalesReport, k: ListKey): { section: PrintSection; quotes?: Quote[] } {
+  const amount = { label: 'Tutar', align: 'right' as const };
+  if (k === 'collections') {
+    const l = [...r.lists.collections].sort((a, b) => b.date.localeCompare(a.date));
+    return { section: { heading: 'Tahsilatlar', compact: true,
+      columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 240, clip: true }, { label: 'Şekil', width: 66, clip: true }, { label: 'Banka / Şube', width: 160, clip: true }, { label: 'Vade', width: 64, nowrap: true }, { ...amount, width: 124 }],
+      rows: l.map(c => [trDate(c.date), c.customerName, c.method, [c.bankName, c.bankBranch].filter(Boolean).join(' / ') || '-', c.dueDate ? trDate(c.dueDate) : '-', `${trMoney(c.amount)} ${CURRENCY_LABEL[c.currency || 'TRY']}`]), foot: ['Toplam', `${l.length} kayıt`, '', '', '', tl(r.cur.col)] } };
+  }
+  if (k === 'expenses') {
+    const l = [...r.lists.expenses].sort((a, b) => b.date.localeCompare(a.date));
+    return { section: { heading: 'Saha Harcamaları', compact: true,
+      columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Kategori', width: 72, clip: true }, { label: 'Bölge', width: 92, clip: true }, { label: 'Ödeme', width: 100, clip: true }, { label: 'Açıklama', width: 290, clip: true }, { ...amount, width: 100 }],
+      rows: l.map(e => [trDate(e.date), e.category, e.region || '-', e.method, e.description || '-', `${trMoney(e.amount)} ${CURRENCY_LABEL[e.currency || 'TRY']}`]), foot: ['Toplam', `${l.length} kayıt`, '', '', '', tl(r.cur.exp)] } };
+  }
+  const quotes = r.lists.quotes.filter(q => k === 'quotes' || viewStatus(q) === (k === 'approved' ? 'onaylandi' : 'gonderildi')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  return { quotes, section: { heading: k === 'quotes' ? 'Verilen Teklifler' : k === 'approved' ? 'Satışa Dönen Teklifler' : 'Karar Bekleyen Teklifler', compact: true, note: 'Tutarlar KDV dahildir.',
+    columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 222, clip: true }, { label: 'Teklif No', width: 92, clip: true }, { label: 'Şehir', width: 84, clip: true }, { label: 'Durum', width: 86, clip: true }, { ...amount, width: 170 }],
+    rows: quotes.map(q => [trDate(dayOf(q.createdAt)), q.customerName, quoteNo(q), q.city || '-', STATUS_LABEL[viewStatus(q)].label, formatQuoteAmount(q)]),
+    foot: ['Toplam', `${quotes.length} teklif`, '', '', '', tl(quotes.reduce((t, q) => t + r.amountOf(q), 0))] } };
+}
+
+const monthShort = (m: MonthRow, many: boolean) => (many ? `${m.ym.slice(5, 7)}.${m.ym.slice(2, 4)}` : MONTHS[Number(m.ym.slice(5, 7)) - 1].slice(0, 3));
+const chip = (on: boolean) => `shrink-0 h-10 px-3.5 rounded-xl text-sm font-bold border whitespace-nowrap ${on ? 'bg-[#0B2343] text-white border-[#0B2343]' : 'bg-white text-[#17365D] border-[#DCE6F0] hover:bg-[#F1F6FC]'}`;
+
+export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections, expenses, customers, onOpenQuote, onOpenCustomer }) => {
+  const rates = useRates(quotes);
+  const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
+  const thisYear = Number(localDay().slice(0, 4)), thisMonth = Number(localDay().slice(5, 7));
+  const years = useMemo(() => {
+    const min = quotes.reduce((m, q) => { const y = Number(dayOf(q.createdAt).slice(0, 4)); return y > 2000 && y < m ? y : m; }, thisYear);
+    return Array.from({ length: thisYear - min + 1 }, (_, i) => thisYear - i);
+  }, [quotes, thisYear]);
+
+  const [period, setPeriod] = useState<ReportPeriod>({ kind: 'year', year: thisYear });
+  const [year, setYear] = useState(thisYear);
+  const pickYear = (y: number) => {
+    setYear(y);
+    setPeriod(p => (p.kind === 'quarter' || p.kind === 'month') && !(y === thisYear && (p.kind === 'month' ? p.m : p.q * 3 - 2) > thisMonth) ? { ...p, year: y } : { kind: 'year', year: y });
+  };
+  const inYear = period.kind === 'year' || period.kind === 'quarter' || period.kind === 'month';
+  const r = useMemo(() => buildSalesReport({ quotes, collections, expenses, customers, rates, period, targets }), [quotes, collections, expenses, customers, rates, period, targets]);
+  const { cur, prev, goal, open } = r;
+
+  // PDF: hangi sayfalar girsin, patrona not (yalnız bu cihazda)
+  const [parts, setParts] = useState<PdfPart[]>(() => { const s = store.get('enyap-report-off').split(','); return PDF_PARTS.map(p => p[0]).filter(p => !s.includes(p)); });
+  const toggle = (p: PdfPart) => setParts(l => { const n = l.includes(p) ? l.filter(x => x !== p) : [...l, p]; store.set('enyap-report-off', PDF_PARTS.map(x => x[0]).filter(x => !n.includes(x)).join(',')); return n; });
+  const noteKey = `enyap-report-note-${r.short}`;
+  const [note, setNote] = useState('');
+  useEffect(() => setNote(store.get(noteKey)), [noteKey]);
+  const [setup, setSetup] = useState(false);
+  const report = useReportSender();
+  const [dl, setDl] = useState<{ busy: boolean; msg: string }>({ busy: false, msg: '' });
+  const make = async (preview: boolean) => (await import('../lib/salesReportPdf')).buildSalesReportPdf(r, { parts, note, by: PREPARER }, preview);
+  const download = async () => {
+    if (dl.busy) return;
+    setDl({ busy: true, msg: '' });
+    try { const msg = await sendReportFile(await make(false), true); setDl({ busy: false, msg }); } catch { setDl({ busy: false, msg: 'PDF hazırlanamadı, tekrar deneyin.' }); }
+  };
+
+  const [list, setList] = useState<ListKey | null>(null);
+  const detail = useMemo(() => (list ? listOf(r, list) : null), [list, r]);
+
+  const [q, setQ] = useState('');
+  const [allFirms, setAllFirms] = useState(false);
+  const firms = useMemo(() => { const f = foldName(q); return f ? r.firms.filter(x => foldName(x.name).includes(f) || foldName(x.city).includes(f)) : r.firms; }, [r.firms, q]);
+  const [byQty, setByQty] = useState(false);
+  const [reason, setReason] = useState<string | null>(null);
+  const many = r.months.length > 14;
+  const showQuotes = (l: Quote[]) => [...l].sort((a, b) => r.amountOf(b) - r.amountOf(a)).slice(0, 15);
+
+  const facts: { label: string; value: string; sub: string; list: ListKey }[] = [
+    { label: 'Verilen teklif', value: tl(cur.amt), sub: `${trNum(cur.n)} teklif, ${trNum(cur.firms)} firma`, list: 'quotes' },
+    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · satış oranı ${pct(r.winN)}`, list: 'approved' },
+    { label: 'Tahsilat', value: tl(cur.col), sub: `${trNum(cur.colN)} kayıt`, list: 'collections' },
+    { label: 'Karar bekleyen', value: tl(open.pendingAmt), sub: `${trNum(open.pendingN)} teklif`, list: 'pending' },
+    { label: 'Saha harcaması', value: tl(cur.exp), sub: `${trNum(cur.expN)} kayıt`, list: 'expenses' },
+  ];
+  const status = [
+    { label: 'Satışa döndü', n: cur.okN, v: cur.okAmt, c: BLUE }, { label: 'Karar bekliyor', n: open.pendingN, v: open.pendingAmt, c: '#6FB1E0' },
+    { label: 'Beklenmiyor', n: open.passiveN, v: open.passiveAmt, c: '#C3CEDA' }, { label: 'İptal', n: open.cancelledN, v: open.cancelledAmt, c: '#C2410C' },
+  ].filter(x => x.n);
+
+  return (
+    <div className="space-y-3 lg:space-y-4">
+      {/* Dönem + PDF */}
+      <div className="bg-white rounded-2xl border border-[#E2EAF3] p-3 sm:p-4 space-y-3">
+        <div className="flex flex-wrap items-center gap-2">
+          {years.map(y => <button key={y} type="button" aria-pressed={inYear && year === y} onClick={() => pickYear(y)} className={chip(inYear && year === y)}>{y}</button>)}
+          {years.length > 1 && <button type="button" aria-pressed={period.kind === 'all'} onClick={() => setPeriod({ kind: 'all' })} className={chip(period.kind === 'all')}>Tümü</button>}
+          <button type="button" aria-pressed={period.kind === 'custom'} onClick={() => setPeriod({ kind: 'custom', from: r.from, to: r.to })} className={chip(period.kind === 'custom')}>Tarih seç</button>
+          <div className="w-full lg:w-auto lg:ml-auto flex gap-2">
+            <button type="button" onClick={() => setSetup(s => !s)} aria-expanded={setup} className="h-10 px-3 rounded-xl border border-[#DCE6F0] text-sm font-bold text-[#17365D] hover:bg-[#F1F6FC] flex items-center gap-1">Raporu ayarla<ChevronDown className={`w-4 h-4 transition-transform ${setup ? 'rotate-180' : ''}`} /></button>
+            <button type="button" onClick={() => report.openBuilt(() => make(true))} disabled={report.busy} className="flex-1 lg:flex-none h-10 px-4 rounded-xl bg-[#006DBB] hover:bg-[#005A9C] disabled:opacity-60 text-white text-sm font-bold flex items-center justify-center gap-1.5">
+              {report.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />}{report.busy ? 'Hazırlanıyor…' : 'PDF’i gör'}
+            </button>
+            <button type="button" onClick={download} disabled={dl.busy} aria-label="Raporu PDF olarak indir" title="Raporu PDF olarak indir" className="w-10 h-10 shrink-0 rounded-xl border border-[#DCE6F0] text-[#006DBB] hover:bg-[#F1F6FC] flex items-center justify-center disabled:opacity-60">{dl.busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}</button>
+          </div>
+        </div>
+        {inYear && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button type="button" aria-pressed={period.kind === 'year'} onClick={() => setPeriod({ kind: 'year', year })} className={chip(period.kind === 'year')}>Tüm yıl</button>
+            {[1, 2, 3, 4].filter(n => year < thisYear || n * 3 - 2 <= thisMonth).map(n => { const on = period.kind === 'quarter' && period.q === n; return <button key={n} type="button" aria-pressed={on} onClick={() => setPeriod({ kind: 'quarter', year, q: n })} className={chip(on)}>{n}. çeyrek</button>; })}
+            <select aria-label="Ay seç" value={period.kind === 'month' ? period.m : ''} onChange={e => e.target.value && setPeriod({ kind: 'month', year, m: Number(e.target.value) })} className={`${chip(period.kind === 'month')} cursor-pointer`}>
+              <option value="">Ay seç</option>
+              {MONTHS.map((m, i) => (year < thisYear || i < thisMonth) && <option key={m} value={i + 1}>{m}</option>)}
+            </select>
+          </div>
+        )}
+        {period.kind === 'custom' && (
+          <div className="grid grid-cols-[1fr_auto_1fr] sm:flex items-center gap-2 text-sm text-[#5E7491]">
+            <DateInput value={period.from} onChange={v => setPeriod({ ...period, from: v })} className="w-full sm:w-36 p-2 border border-[#DCE6F0] rounded-lg text-sm" /><span>–</span>
+            <DateInput value={period.to} onChange={v => setPeriod({ ...period, to: v })} className="w-full sm:w-36 p-2 border border-[#DCE6F0] rounded-lg text-sm" />
+          </div>
+        )}
+        {setup && (
+          <div className="pt-3 border-t border-[#E8EEF5] grid gap-4 lg:grid-cols-2">
+            <div>
+              <p className="text-sm font-bold text-[#0B2343] mb-2">PDF'e girecek sayfalar</p>
+              <div className="flex flex-wrap gap-x-5 gap-y-1">
+                {PDF_PARTS.map(([id, label]) => <label key={id} className="h-9 flex items-center gap-2 text-sm text-[#17365D] cursor-pointer"><input type="checkbox" checked={parts.includes(id)} onChange={() => toggle(id)} className="w-4 h-4 accent-[#006DBB]" />{label}</label>)}
+              </div>
+            </div>
+            <label className="block">
+              <span className="text-sm font-bold text-[#0B2343]">Değerlendirmeniz (isteğe bağlı)</span>
+              <textarea value={note} onChange={e => { setNote(e.target.value); store.set(noteKey, e.target.value); }} rows={4} maxLength={900} placeholder="Yılı kendi cümlelerinizle anlatın; özet sayfasında çıkar." className="mt-2 w-full p-3 rounded-xl border border-[#DCE6F0] text-sm text-[#0B2343] placeholder:text-[#5E7491] focus:outline-none focus:border-[#006DBB]" />
+            </label>
+          </div>
+        )}
+        {(report.msg || dl.msg) && <p className="text-xs text-[#334E6E]">{report.msg || dl.msg}</p>}
+      </div>
+
+      {/* Sonuç */}
+      <section className="rounded-2xl bg-[#0B2343] text-white p-5 sm:p-7">
+        <div className="grid gap-6 lg:grid-cols-[1.2fr_1fr] lg:items-end">
+          <div className="min-w-0">
+            <p className="text-sm text-[#A9C6E2]">{r.title.replace(' Raporu', '')} · {r.text}</p>
+            <button type="button" onClick={() => setList('approved')} className="block text-left mt-3">
+              <span className="block text-sm font-semibold text-[#CFE3F5]">Onaylanan satış</span>
+              <span className="block text-[clamp(1.6rem,7.5vw,3rem)] font-extrabold leading-tight tracking-tight whitespace-nowrap">{tl(cur.okAmt)}</span>
+            </button>
+            {prev && <p className="mt-1 text-sm text-[#CFE3F5]"><b className={prev.b.okAmt >= prev.a.okAmt ? 'text-[#5FE0C5]' : 'text-[#FFB38A]'}>{deltaShort(prev.b.okAmt, prev.a.okAmt)}</b> geçen yılın aynı {prev.full ? 'dönemine' : 'tarihlerine'} göre{prev.full ? '' : ` (${trDate(prev.curFrom).slice(0, 5)} – ${trDate(prev.curTo).slice(0, 5)})`}</p>}
+          </div>
+          {goal && (
+            <div className="space-y-3">
+              {([['Satış hedefi', cur.okAmt, goal.sales], ['Tahsilat hedefi', cur.col, goal.col]] as [string, number, number][]).filter(g => g[2] > 0).map(([label, v, g]) => (
+                <div key={label}>
+                  <div className="flex justify-between gap-2 text-sm"><span className="text-[#CFE3F5]">{label} <span className="text-[#A9C6E2]">{tl(g)}</span></span><b>{pct(ratio(v, g))}</b></div>
+                  <div className="mt-1.5 h-2.5 rounded-full bg-white/15 overflow-hidden"><div className="h-full rounded-full bg-[#4DB2F0]" style={{ width: `${Math.min(100, ratio(v, g) * 100)}%` }} /></div>
                 </div>
               ))}
             </div>
           )}
         </div>
-      )}
-    </div>
-  );
-};
-
-// ---------- Telefon için tablo yerine kart listesi ----------
-interface MobileRow { key: string; title: React.ReactNode; aside?: React.ReactNode; fields: [string, React.ReactNode][] }
-const MobileList: React.FC<{ rows: MobileRow[]; empty?: string; upTo?: 'md' | 'lg' }> = ({ rows, empty = 'Bu dönemde veri yok.', upTo = 'md' }) => useWide(upTo) ? null : (
-  <div className={`${upTo === 'lg' ? 'lg:hidden' : 'md:hidden'} divide-y divide-slate-100 border-t border-slate-200`}>
-    {rows.length === 0 && <p className="py-6 text-center text-xs text-slate-500">{empty}</p>}
-    {rows.map(r => (
-      <div key={r.key} className="p-3">
-        <div className="flex items-baseline justify-between gap-2">
-          <div className="font-bold text-slate-900 text-sm min-w-0">{r.title}</div>
-          {r.aside && <div className="font-black text-slate-900 text-sm tabular-nums whitespace-nowrap">{r.aside}</div>}
-        </div>
-        <dl className="mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums">
-          {r.fields.map(([k, v]) => (
-            <div key={k} className="flex justify-between gap-2 min-w-0">
-              <dt className="text-slate-500 truncate">{k}</dt>
-              <dd className="font-semibold text-slate-800 whitespace-nowrap">{v}</dd>
-            </div>
-          ))}
-        </dl>
-      </div>
-    ))}
-  </div>
-);
-
-// ---------- Halka grafik ----------
-const PALETTE = ['#006DBB', '#00B49A', '#173F73', '#5DA9D6', '#008F79', '#90BBD8', '#5E7491'];
-const Donut: React.FC<{ title: string; subtitle: string; icon?: React.ElementType; parts: { label: string; value: number; color?: string; note?: string }[]; center?: React.ReactNode; centerSub?: string; className?: string }> = ({ title, subtitle, icon = PieChart, parts, center, centerSub = 'toplam', className = '' }) => {
-  const [hover, setHover] = useState<number | null>(null);
-  const items = parts.filter(p => p.value > 0);
-  const total = items.reduce((t, p) => t + p.value, 0);
-  const R = 52, r = 34, C = 64;
-  let a0 = -Math.PI / 2;
-  const arcs = items.map((p, i) => {
-    const a1 = a0 + (p.value / total) * Math.PI * 2;
-    const large = a1 - a0 > Math.PI ? 1 : 0;
-    const pt = (rad: number, a: number) => `${C + rad * Math.cos(a)},${C + rad * Math.sin(a)}`;
-    const d = items.length === 1
-      ? `M${C - R},${C} a${R},${R} 0 1,0 ${2 * R},0 a${R},${R} 0 1,0 ${-2 * R},0 M${C - r},${C} a${r},${r} 0 1,1 ${2 * r},0 a${r},${r} 0 1,1 ${-2 * r},0`
-      : `M${pt(R, a0)} A${R},${R} 0 ${large},1 ${pt(R, a1)} L${pt(r, a1)} A${r},${r} 0 ${large},0 ${pt(r, a0)} Z`;
-    a0 = a1;
-    return { d, color: p.color || PALETTE[i % PALETTE.length], i };
-  });
-  const h = hover !== null ? items[hover] : null;
-  return (
-    <div className={`${CARD} p-4 @container ${className}`}>
-      <CardHead icon={icon} title={title} subtitle={subtitle} teal />
-      {total <= 0 ? <p className="text-xs text-slate-500 py-8 text-center">Bu dönemde veri yok.</p> : (
-        <div className="flex flex-col @[21rem]:flex-row items-center gap-3 @[21rem]:gap-4">
-          <svg viewBox="0 0 128 128" className="w-36 h-36 shrink-0" role="img" aria-label={title}>
-            {arcs.map(a => (
-              <path key={a.i} d={a.d} fill={a.color} fillRule="evenodd" opacity={hover === null || hover === a.i ? 1 : 0.35}
-                onMouseEnter={() => setHover(a.i)} onMouseLeave={() => setHover(null)} onClick={() => setHover(x => (x === a.i ? null : a.i))} className="cursor-pointer transition-opacity" />
-            ))}
-            <text x={C} y={C - 2} textAnchor="middle" fontSize={h ? 14 : 13} fontWeight={800} fill="#0B2343">{h ? `%${Math.round((h.value / total) * 100)}` : center ?? compact(total)}</text>
-            <text x={C} y={C + 12} textAnchor="middle" fontSize={8.5} fill="#5E7491">{h ? compact(h.value) : centerSub}</text>
-          </svg>
-          <ul className="min-w-0 w-full @[21rem]:flex-1 space-y-1.5 text-xs">
-            {items.map((p, i) => (
-              <li key={p.label} className={`flex items-center gap-2 rounded-md px-1.5 py-0.5 ${hover === i ? 'bg-[#EAF5FC]' : ''}`} onMouseEnter={() => setHover(i)} onMouseLeave={() => setHover(null)}>
-                <span className="w-2.5 h-2.5 rounded-full shrink-0" style={{ background: p.color || PALETTE[i % PALETTE.length] }} />
-                <span className="truncate text-[#17365D] flex-1">{p.label}</span>
-                <span className="tabular-nums font-bold text-[#0B2343] whitespace-nowrap">{tl(p.value)}</span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      )}
-    </div>
-  );
-};
-
-// ---------- Yatay çubuklar (en iyi firmalar) ----------
-/** İlk 5 satır görünür; "Tümünü gör" ile hepsi (ilk 10 ürün / 8 şehir / 8 firma) */
-const HBars: React.FC<{ title: string; subtitle: string; icon: React.ElementType; rows: { label: string; value: number; sub?: string }[]; color: string; fmt?: (v: number) => string; teal?: boolean }> = ({ title, subtitle, icon, rows, color, fmt = tl, teal }) => {
-  const [all, setAll] = useState(false);
-  const max = Math.max(1, ...rows.map(r => r.value));
-  const shown = all ? rows : rows.slice(0, 5);
-  return (
-    <div className={`${CARD} p-4 flex flex-col`}>
-      <CardHead icon={icon} title={title} subtitle={subtitle} teal={teal} />
-      {rows.length === 0 ? <p className="text-xs text-slate-500 py-8 text-center">Bu dönemde veri yok.</p> : (
-        <div className="space-y-2.5 flex-1">
-          {shown.map((r, i) => (
-            <div key={r.label} className="text-xs" title={r.sub ? `${r.label} · ${r.sub}` : r.label}>
-              <div className="flex justify-between gap-2 mb-1">
-                <span className="font-semibold text-[#17365D] truncate"><span className="text-[#5E7491] mr-1 tabular-nums">{i + 1}.</span>{r.label}</span>
-                <span className="tabular-nums font-extrabold text-[#0B2343] whitespace-nowrap">{fmt(r.value)}</span>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#EEF3F9] overflow-hidden">
-                <div className="h-full rounded-full transition-all duration-700" style={{ width: `${Math.max(2, (r.value / max) * 100)}%`, background: color }} />
-              </div>
-              {r.sub && <div className="text-[11px] text-[#5E7491] mt-0.5 truncate">{r.sub}</div>}
-            </div>
-          ))}
-        </div>
-      )}
-      {rows.length > 5 && (
-        <button type="button" onClick={() => setAll(a => !a)} aria-expanded={all}
-          className="mt-3 self-start flex items-center gap-1 text-xs font-bold text-[#006DBB] hover:text-[#173F73]">
-          {all ? 'İlk 5\'i göster' : `Tümünü gör (${rows.length})`}<ChevronDown className={`w-3.5 h-3.5 transition-transform ${all ? 'rotate-180' : ''}`} />
-        </button>
-      )}
-    </div>
-  );
-};
-
-/** Neden bekliyor: nedenlere göre adet ve tutar payı; satıra dokununca o nedendeki teklifler ve en sık geçen kalem */
-const WaitingReasons: React.FC<{ rows: [string, { n: number; amt: number; list: Quote[] }][]; total: number; totalAmt: number; amountOf: (q: Quote) => number; onOpen?: (q: Quote) => void }> = ({ rows, total, totalAmt, amountOf, onOpen }) => {
-  const [open, setOpen] = useState<string | null>(null);
-  const known = rows.filter(([k]) => k !== 'Neden girilmemiş');
-  const top = known[0];
-  // En çok tutar kaybettiren nedendeki tekliflerde en sık geçen kalem
-  const topItem = useMemo(() => {
-    if (!top) return null;
-    const m = new Map<string, { name: string; n: number }>();
-    top[1].list.forEach(q => new Set((q.items || []).map(it => it.productName.trim())).forEach(name => {
-      if (!name) return; const k = name.toLocaleLowerCase('tr'); const g = m.get(k) || { name, n: 0 }; g.n++; m.set(k, g);
-    }));
-    return [...m.values()].sort((a, b) => b.n - a.n)[0] || null;
-  }, [top]);
-  return (
-    <div className="space-y-1">
-      {top && (
-        <p className="mb-2 rounded-xl bg-[#EAF5FC] border border-[#D3E6F5] px-3 py-2 text-xs text-[#17365D]">
-          En çok tutar <b>{top[0]}</b> nedeniyle bekliyor: {top[1].n} teklif, {pct(top[1].amt, totalAmt)} pay.
-          {topItem && topItem.n > 1 && <> Bu tekliflerin {topItem.n} tanesinde <b>{topItem.name}</b> var.</>}
-        </p>
-      )}
-      {rows.map(([k, v]) => {
-        const isOpen = open === k;
-        return (
-          <div key={k} className="text-xs">
-            <button type="button" onClick={() => setOpen(isOpen ? null : k)} aria-expanded={isOpen} className="w-full text-left rounded-lg px-1.5 py-1 hover:bg-[#F1F6FC]">
-              <div className="flex flex-wrap justify-between gap-x-2 mb-0.5">
-                <span className="font-semibold text-[#17365D] flex items-center gap-1"><ChevronRight className={`w-3.5 h-3.5 shrink-0 text-[#5E7491] transition-transform ${isOpen ? 'rotate-90' : ''}`} />{k}</span>
-                <span className="tabular-nums text-[#5E7491] whitespace-nowrap"><b className="text-[#0B2343]">{pct(v.n, total)}</b> · {v.n} teklif · <b className="text-[#17365D]">{tl(v.amt)}</b></span>
-              </div>
-              <div className="h-1.5 rounded-full bg-[#EEF3F9] overflow-hidden"><div className={`h-full rounded-full ${k === 'Neden girilmemiş' ? 'bg-slate-300' : 'bg-[#006DBB]'}`} style={{ width: `${Math.max(2, (v.amt / Math.max(1, totalAmt)) * 100)}%` }} /></div>
-            </button>
-            {isOpen && (
-              <ul className="mt-1 mb-2 ml-5 divide-y divide-slate-100 rounded-lg border border-slate-100">
-                {[...v.list].sort((a, b) => amountOf(b) - amountOf(a)).slice(0, 10).map(q => {
-                  const days = Math.max(0, Math.floor((Date.now() - Date.parse(q.createdAt)) / 864e5));
-                  return (
-                    <li key={q.id}>
-                      <button type="button" disabled={!onOpen} onClick={() => onOpen?.(q)} className="w-full text-left flex justify-between gap-2 px-2 py-1.5 hover:bg-slate-50 disabled:hover:bg-transparent">
-                        <span className="min-w-0 break-words leading-snug"><b className="text-slate-800">{q.customerName}</b> <span className="text-slate-500">{q.quoteNumber} · {days} gün{splitReason(q.lostReason).note ? ` · ${splitReason(q.lostReason).note}` : ''}</span></span>
-                        <span className="tabular-nums font-bold text-slate-800 whitespace-nowrap">{tl(amountOf(q))}</span>
-                      </button>
-                    </li>
-                  );
-                })}
-                {v.list.length > 10 && <li className="px-2 py-1.5 text-slate-500">+{v.list.length - 10} teklif daha</li>}
-              </ul>
-            )}
-          </div>
-        );
-      })}
-    </div>
-  );
-};
-
-/** Kutucuğa tıklayınca açılan liste (aynı tablo PDF'e de basılır) */
-const DetailModal: React.FC<{ section: PrintSection; period: string; busy?: boolean; onPrint: () => void; onClose: () => void }> = ({ section, period, busy, onPrint, onClose }) => (
-  <div className="fixed inset-0 z-50 bg-slate-900/50 flex items-end sm:items-center justify-center p-0 sm:p-4" onClick={onClose}>
-    <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-5xl rounded-t-3xl sm:rounded-3xl shadow-2xl max-h-[92vh] flex flex-col overflow-hidden">
-      <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-4 bg-gradient-to-r from-[#0B2343] to-[#006DBB] text-white">
-        <div className="min-w-0">
-          <h3 className="font-black text-lg tracking-tight truncate">{section.heading}</h3>
-          <p className="text-xs text-sky-200/80">{period} · {section.rows.length.toLocaleString('tr-TR')} kayıt</p>
-        </div>
-        <div className="flex items-center gap-2 shrink-0">
-          <button onClick={onPrint} disabled={busy} className="flex items-center gap-1.5 h-9 px-3 rounded-xl bg-brand-500 hover:bg-brand-400 disabled:opacity-60 text-white text-xs font-bold">
-            {busy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />} PDF Gör
-          </button>
-          <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0" aria-label="Kapat"><X className="w-5 h-5" /></button>
-        </div>
-      </div>
-      {section.foot && (
-        <div className="px-4 py-2 bg-slate-50 border-b border-slate-100 text-xs font-bold text-slate-700 tabular-nums">
-          Toplam: {section.foot.filter(Boolean).slice(1).join(' · ')}
-        </div>
-      )}
-      <div className="overflow-y-auto">
-        {section.rows.length === 0 && <p className="p-8 text-center text-sm text-slate-500">Bu dönemde kayıt yok.</p>}
-        {/* Telefon: kart */}
-        <div className="md:hidden divide-y divide-slate-100">
-          {section.rows.map((r, i) => (
-            <div key={i} className="p-3 text-xs">
-              <div className="flex items-baseline justify-between gap-2">
-                <span className="font-bold text-slate-900 text-sm min-w-0">{r[1]}</span>
-                <span className="font-black text-slate-900 tabular-nums whitespace-nowrap">{r[r.length - 1]}</span>
-              </div>
-              <div className="text-slate-500 mt-0.5">{[r[0], ...r.slice(2, -1)].filter(x => x && x !== '-').join(' · ')}</div>
-            </div>
-          ))}
-        </div>
-        {/* Tablet / masaüstü: tablo */}
-        {section.rows.length > 0 && (
-          <table className="hidden md:table w-full text-sm tabular-nums">
-            <thead className="bg-slate-50 text-xs text-slate-500 font-bold sticky top-0">
-              <tr>{section.columns.map((c, i) => <th key={i} className={`py-2.5 px-3 ${c.align === 'right' ? 'text-right' : 'text-left'}`}>{c.label}</th>)}</tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {section.rows.map((r, i) => (
-                <tr key={i} className="hover:bg-slate-50">
-                  {r.map((cell, ci) => (
-                    <td key={ci} className={`py-2 px-3 ${section.columns[ci]?.align === 'right' ? 'text-right whitespace-nowrap font-semibold' : 'text-slate-700'} ${ci === 1 ? 'font-semibold text-slate-900' : ''}`}>{cell}</td>
-                  ))}
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-      </div>
-    </div>
-  </div>
-);
-
-// ---------- Özet kartı (simge, başlık, büyük tutar, alt satır, sağ altta aylık küçük çizgi) ----------
-const KPI_TONE = {
-  blue: { icon: 'bg-[#EAF5FC] text-[#006DBB]', line: '#006DBB' },
-  teal: { icon: 'bg-[#E6F7F4] text-[#008F79]', line: '#00B49A' },
-  sky: { icon: 'bg-[#E6F5FC] text-[#0089C4]', line: '#009FE3' },
-  navy: { icon: 'bg-[#EDF1F7] text-[#173F73]', line: '#204D84' },
-} as const;
-type KpiTone = keyof typeof KPI_TONE;
-
-/** Aylık değerlerden küçük çizgi (son 12 ay); 2'den az ay varsa çizilmez */
-const Spark: React.FC<{ values: number[]; color: string }> = ({ values, color }) => {
-  const v = values.slice(-12);
-  if (v.length < 2) return null;
-  const W = 96, H = 34, max = Math.max(...v), min = Math.min(0, ...v);
-  const x = (i: number) => (i / (v.length - 1)) * W;
-  const y = (n: number) => H - 2 - ((n - min) / Math.max(1e-9, max - min)) * (H - 6);
-  const line = v.map((n, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(n).toFixed(1)}`).join(' ');
-  return (
-    <svg aria-hidden viewBox={`0 0 ${W} ${H}`} className="pointer-events-none absolute right-2 bottom-2 w-20 sm:w-24 h-8 opacity-90">
-      <path d={`${line} L${W} ${H} L0 ${H} Z`} fill={color} opacity={0.1} />
-      <path d={line} fill="none" stroke={color} strokeWidth={1.6} strokeLinejoin="round" strokeLinecap="round" />
-    </svg>
-  );
-};
-
-const KpiCard: React.FC<{ icon: React.ElementType; tone: KpiTone; label: string; value: React.ReactNode; sub?: string; spark?: number[]; onClick?: () => void }> = ({ icon: I, tone, label, value, sub, spark, onClick }) => {
-  const t = KPI_TONE[tone];
-  return (
-    <button type="button" onClick={onClick} title={sub}
-      className={`${CARD} relative overflow-hidden text-left p-3 sm:p-3.5 2xl:p-3 flex items-start transition-all hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-20px_rgba(15,60,120,0.55)] active:scale-[0.99]`}>
-      <span className="relative min-w-0 flex-1 pb-6 sm:pb-7">
-        <span className="flex items-center gap-2 text-[12px] sm:text-[13px] font-bold text-[#17365D] truncate">
-          <span className={`w-6 h-6 sm:w-8 sm:h-8 rounded-lg flex items-center justify-center shrink-0 ${t.icon}`}><I className="w-3.5 h-3.5 sm:w-4 sm:h-4" /></span>{label}
-        </span>
-        <span className="block mt-1.5 text-[15px] sm:text-lg 2xl:text-[17px] font-black tabular-nums tracking-tight leading-tight text-[#0B2343] whitespace-nowrap truncate">{value}</span>
-        {sub && <span className="block mt-0.5 text-[11px] sm:text-xs text-[#5E7491] truncate">{sub}</span>}
-      </span>
-      {spark && <Spark values={spark} color={t.line} />}
-    </button>
-  );
-};
-
-type CustKey = 'name' | 'city' | 'total' | 'totalAmt' | 'approved' | 'approvedAmt' | 'rate' | 'collected';
-
-export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections, expenses, customers, onOpenQuote, onOpenCustomer }) => {
-  const rates = useRates(quotes);
-  const qTry = (q: Quote) => quoteTry(q, rates);
-  const [period, setPeriod] = useState<Period>('year');
-  const [customFrom, setCustomFrom] = useState('');
-  const [customTo, setCustomTo] = useState('');
-
-  const [from, to] = useMemo<[string, string]>(() => {
-    const now = new Date();
-    const end = ymd(now);
-    switch (period) {
-      case 'month': return [ymd(new Date(now.getFullYear(), now.getMonth(), 1)), end];
-      case '3m': return [ymd(new Date(now.getFullYear(), now.getMonth() - 2, 1)), end];
-      case 'year': return [`${now.getFullYear()}-01-01`, end];
-      case '12m': return [ymd(new Date(now.getFullYear(), now.getMonth() - 11, 1)), end];
-      case 'custom': return [customFrom || '0000-00-00', customTo || '9999-12-31'];
-      default: return ['0000-00-00', '9999-12-31'];
-    }
-  }, [period, customFrom, customTo]);
-
-  const inRange = (d: string) => d >= from && d <= to;
-  const pQuotes = useMemo(() => quotes.filter(q => inRange(quoteDay(q))), [quotes, from, to]);
-  const pCollections = useMemo(() => collections.filter(c => inRange(c.date) && !isIade(c)), [collections, from, to]);
-  const pExpenses = useMemo(() => expenses.filter(e => inRange(e.date)), [expenses, from, to]);
-
-  const stats = useMemo(() => {
-    const amount = (list: Quote[]) => list.reduce((s, q) => s + qTry(q), 0);
-    const approved = pQuotes.filter(isApproved);
-    const pending = pQuotes.filter(isPending);
-    const passive = pQuotes.filter(q => isPassive(q));
-    const cancelled = pQuotes.filter(q => q.status === 'iptal');
-    const firms = new Set(pQuotes.map(q => q.customerName.trim().toLocaleLowerCase('tr')));
-    const approvedFirms = new Set(approved.map(q => q.customerName.trim().toLocaleLowerCase('tr')));
-    return {
-      firms: firms.size, approvedFirms: approvedFirms.size,
-      total: pQuotes.length, totalAmt: amount(pQuotes),
-      approved: approved.length, approvedAmt: amount(approved),
-      pending: pending.length, pendingAmt: amount(pending),
-      cancelled: cancelled.length, cancelledAmt: amount(cancelled),
-      // Bekleyen teklifler neden bekliyor (teklif detayında seçilen neden)
-      passive: passive.length, passiveAmt: amount(passive),
-      // Neden: karar bekleyenler + pasifler (neden seçilip artık beklenmeyenler)
-      waiting: Object.entries([...pending, ...passive].reduce<Record<string, { n: number; amt: number; list: Quote[] }>>((m, q) => {
-        const k = splitReason(q.lostReason).reason || 'Neden girilmemiş';
-        m[k] = m[k] || { n: 0, amt: 0, list: [] }; m[k].n++; m[k].amt += qTry(q); m[k].list.push(q); return m;
-      }, {})).sort((a, b) => (a[0] === 'Neden girilmemiş' ? 1 : 0) - (b[0] === 'Neden girilmemiş' ? 1 : 0) || b[1].amt - a[1].amt),
-      // Rakip notları: "Rakip daha ucuz · ABC Isı 45.000 TL"
-      rivals: [...pending, ...passive].filter(q => splitReason(q.lostReason).reason === 'Rakip daha ucuz')
-        .map(q => ({ q, note: splitReason(q.lostReason).note })),
-    };
-  }, [pQuotes, rates]);
-
-  const colTotals = useMemo(() => sumByCurrency(pCollections), [pCollections]);
-  const expTotals = useMemo(() => sumByCurrency(pExpenses), [pExpenses]);
-
-  // Aylık kırılım
-  const monthly = useMemo(() => {
-    const map = new Map<string, { quoteCount: number; quoteAmt: number; apprCount: number; apprAmt: number; col: number; exp: number }>();
-    const get = (ym: string) => {
-      if (!map.has(ym)) map.set(ym, { quoteCount: 0, quoteAmt: 0, apprCount: 0, apprAmt: 0, col: 0, exp: 0 });
-      return map.get(ym)!;
-    };
-    pQuotes.forEach(q => {
-      const m = get(quoteDay(q).slice(0, 7));
-      m.quoteCount++; m.quoteAmt += qTry(q);
-      if (isApproved(q)) { m.apprCount++; m.apprAmt += qTry(q); }
-    });
-    pCollections.forEach(c => { const m = get(c.date.slice(0, 7)); if (c.currency === 'TRY') m.col += c.amount; });
-    pExpenses.forEach(e => { const m = get(e.date.slice(0, 7)); if (e.currency === 'TRY') m.exp += e.amount; });
-    return [...map.entries()].sort((a, b) => a[0].localeCompare(b[0]));
-  }, [pQuotes, pCollections, pExpenses, rates]);
-  const months = monthly.map(([m]) => m);
-  // Özet kartlarındaki küçük çizgi için bekleyen tutarın aylık dağılımı (yalnız görsel)
-  const pendingByMonth = useMemo(() => {
-    const m = new Map<string, number>();
-    pQuotes.filter(isPending).forEach(q => { const k = quoteDay(q).slice(0, 7); m.set(k, (m.get(k) || 0) + qTry(q)); });
-    return months.map(k => m.get(k) || 0);
-  }, [pQuotes, rates, monthly]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // En çok onay alan müşteriler / şehirler / teklifi verenler
-  const groupQuotes = (keyOf: (q: Quote) => string) => {
-    // Büyük/küçük harf farkı aynı firma sayılır ("ABC Yapı" = "Abc Yapı"); ilk görülen yazılış gösterilir
-    const map = new Map<string, { name: string; total: number; totalAmt: number; approved: number; approvedAmt: number; city: string }>();
-    pQuotes.forEach(q => {
-      const name = keyOf(q).trim() || 'Belirtilmemiş';
-      const k = name.toLocaleLowerCase('tr');
-      const g = map.get(k) || { name, total: 0, totalAmt: 0, approved: 0, approvedAmt: 0, city: q.city || '' };
-      g.total++; g.totalAmt += qTry(q);
-      if (isApproved(q)) { g.approved++; g.approvedAmt += qTry(q); }
-      map.set(k, g);
-    });
-    return [...map.values()].map(({ name, ...g }) => [name, g] as [string, Omit<typeof g, never>])
-      .sort((a, b) => b[1].approvedAmt - a[1].approvedAmt || b[1].total - a[1].total);
-  };
-  const byCustomer = useMemo(() => groupQuotes(q => q.customerName), [pQuotes, rates]);
-  // Şehirlere göre satış (bölge performansı)
-  const cityRows = useMemo(() => groupQuotes(q => q.city || '').filter(([, g]) => g.totalAmt > 0).slice(0, 8)
-    .map(([name, g]) => ({ label: name, value: g.approvedAmt, sub: `${g.total} teklif · ${tl(g.totalAmt)} · satış oranı ${pct(g.approvedAmt, g.totalAmt)}` })), [pQuotes, rates]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Ürün bazında satış: onaylanan tekliflerin kalemlerinden (KDV dahil TL ve adet)
-  const productStats = useMemo(() => {
-    const prod = new Map<string, { label: string; value: number; qty: number; unit: string; quotes: Set<string> }>();
-    pQuotes.filter(isApproved).forEach(q => (q.items || []).forEach(it => {
-      const cur = it.currency || q.currency || 'TRY';
-      const r = cur === 'USD' ? rates.USD : cur === 'EUR' ? rates.EUR : 1;
-      const v = (it.quantity || 0) * (it.unitPrice || 0) * (1 - (it.discount || 0) / 100) * (1 + (it.vatRate ?? 20) / 100) * r;
-      if (!(v > 0)) return;
-      const code = (it.code || '').trim().toUpperCase();
-      const k = code || it.productName.trim().toLocaleLowerCase('tr');
-      const p = prod.get(k) || { label: it.productName.trim(), value: 0, qty: 0, unit: it.unit || 'Adet', quotes: new Set<string>() };
-      p.value += v; p.qty += it.quantity || 0; p.quotes.add(q.id); prod.set(k, p);
-    }));
-    const all = [...prod.values()];
-    return {
-      products: [...all].sort((a, b) => b.value - a.value).slice(0, 10)
-        .map(p => ({ label: p.label, value: p.value, sub: `${p.qty.toLocaleString('tr-TR')} ${p.unit.toLocaleLowerCase('tr')} · ${p.quotes.size} teklif` })),
-      byQty: [...all].sort((a, b) => b.qty - a.qty).slice(0, 10)
-        .map(p => ({ label: p.label, value: p.qty, sub: `${p.unit.toLocaleLowerCase('tr')} · ${tl(p.value)} · ${p.quotes.size} teklif` })),
-    };
-  }, [pQuotes, rates]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Müşteri performans tablosu (başlığa tıklayarak sıralanır)
-  const [custSort, setCustSort] = useState<SortState<CustKey>>({ key: 'approvedAmt', dir: 'desc' });
-  const [custQ, setCustQ] = useState('');
-  const [custPage, setCustPage] = useState(0);
-  const CUST_PAGE = 25;
-  const colByCustomerMap = useMemo(() => {
-    const map = new Map<string, number>();
-    pCollections.filter(c => c.currency === 'TRY').forEach(c => {
-      const k = c.customerName.trim().toLocaleLowerCase('tr');
-      map.set(k, (map.get(k) || 0) + c.amount);
-    });
-    return map;
-  }, [pCollections]);
-  const customerRows = useMemo(() => {
-    // Kara listedeki firmalar müşteri sıralamalarında gösterilmez
-    const blocked = new Set((customers || []).filter(c => c.status === 'kara_liste').map(c => foldName(c.name)));
-    const rows = byCustomer.filter(([name]) => !blocked.has(foldName(name))).map(([name, g]) => ({
-      name, ...g,
-      rate: g.totalAmt > 0 ? g.approvedAmt / g.totalAmt : 0,
-      collected: colByCustomerMap.get(name.trim().toLocaleLowerCase('tr')) || 0,
-    }));
-    const val = (r: typeof rows[number]) => {
-      switch (custSort.key) {
-        case 'name': return 0;
-        case 'city': return 0;
-        default: return r[custSort.key];
-      }
-    };
-    return rows.sort((a, b) => {
-      const r = custSort.key === 'name' ? compareText(a.name, b.name)
-        : custSort.key === 'city' ? compareText(a.city, b.city)
-        : (val(a) as number) - (val(b) as number);
-      return (custSort.dir === 'asc' ? r : -r) || compareText(a.name, b.name);
-    });
-  }, [byCustomer, colByCustomerMap, custSort, customers]);
-  const sortCust = (key: CustKey, first: SortDir) => setCustSort(s => nextSort(s, key, first));
-  // Firma / şehir araması (yalnız tabloyu süzer; hesaplar aynı)
-  const custShown = useMemo(() => {
-    const q = foldName(custQ);
-    return q ? customerRows.filter(r => foldName(r.name).includes(q) || foldName(r.city || '').includes(q)) : customerRows;
-  }, [customerRows, custQ]);
-  useEffect(() => { setCustPage(0); }, [custQ, custSort, from, to]);
-  const custPageRows = custShown.slice(custPage * CUST_PAGE, (custPage + 1) * CUST_PAGE);
-
-  const monthlyTotals = useMemo(() => monthly.reduce((t, [, v]) => ({
-    quoteCount: t.quoteCount + v.quoteCount, quoteAmt: t.quoteAmt + v.quoteAmt,
-    apprCount: t.apprCount + v.apprCount, apprAmt: t.apprAmt + v.apprAmt, col: t.col + v.col, exp: t.exp + v.exp,
-  }), { quoteCount: 0, quoteAmt: 0, apprCount: 0, apprAmt: 0, col: 0, exp: 0 }), [monthly]);
-
-  const expByCategory = useMemo(() => {
-    const map = new Map<string, number>();
-    pExpenses.filter(e => e.currency === 'TRY').forEach(e => map.set(e.category || 'Diğer', (map.get(e.category || 'Diğer') || 0) + e.amount));
-    return [...map.entries()].sort((a, b) => b[1] - a[1]).map(([label, value]) => ({ label, value }));
-  }, [pExpenses]);
-  // Seçilen dönemdeki tahsilatlar ödeme şekline göre (TL)
-  const colByMethod = useMemo(() => {
-    const map = new Map<string, { value: number; count: number }>();
-    pCollections.filter(c => (c.currency || 'TRY') === 'TRY').forEach(c => {
-      const k = c.method || 'Diğer';
-      const g = map.get(k) || { value: 0, count: 0 };
-      g.value += c.amount; g.count++; map.set(k, g);
-    });
-    return [...map.entries()].sort((a, b) => b[1].value - a[1].value).map(([label, g]) => ({ label, ...g }));
-  }, [pCollections]);
-  // ---- Dönem etiketi, kutucuk listeleri ve PDF ----
-  const trD = (d: string) => d.split('-').reverse().join('.');
-  const periodLabel = period === 'all' ? 'Tüm kayıtlar'
-    : `${from.startsWith('0000') ? 'Başlangıç' : trD(from)} – ${to.startsWith('9999') ? 'Bugün' : trD(to)}`;
-  const STATUS_TR: Record<string, string> = {
-    gonderildi: 'Beklemede', onaylandi: 'Onaylandı', iptal: 'İptal',
-  };
-  const byDateDesc = <T,>(list: T[], d: (x: T) => string) => [...list].sort((a, b) => d(b).localeCompare(d(a)));
-  const amountCol = { label: 'Tutar', align: 'right' as const };
-
-  const quoteSection = (heading: string, list: Quote[]): PrintSection => ({
-    heading, compact: true,
-    note: 'Tutarlar KDV dahildir.',
-    columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 262, clip: true }, { label: 'Teklif No', width: 92, clip: true }, { label: 'Şehir', width: 84, clip: true }, { label: 'Durum', width: 86, clip: true }, { ...amountCol, width: 130 }],
-    rows: byDateDesc(list, quoteDay).map(q => [trD(quoteDay(q)), q.customerName, q.quoteNumber, q.city || '-', STATUS_TR[q.status] || q.status, formatQuoteAmount(q)]),
-    foot: ['Toplam', `${list.length} teklif`, '', '', '', tl(list.reduce((t, q) => t + qTry(q), 0))],
-  });
-  type DetailKey = 'quotes' | 'approved' | 'pending' | 'collections' | 'expenses';
-  const sectionFor = (k: DetailKey): PrintSection => {
-    switch (k) {
-      case 'quotes': return quoteSection('Verilen Teklifler', pQuotes);
-      case 'approved': return quoteSection('Onaylanan Teklifler', pQuotes.filter(isApproved));
-      case 'pending': return quoteSection('Bekleyen Teklifler', pQuotes.filter(isPending));
-      case 'collections': return {
-        heading: 'Yapılan Tahsilatlar', compact: true,
-        columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 240, clip: true }, { label: 'Şekil', width: 66, clip: true }, { label: 'Banka / Şube', width: 160, clip: true }, { label: 'Vade', width: 64, nowrap: true }, { ...amountCol, width: 124 }],
-        rows: byDateDesc(pCollections, c => c.date).map(c => [trD(c.date), c.customerName, c.method,
-          [c.bankName, c.bankBranch].filter(Boolean).join(' / ') || '-', c.dueDate ? trD(c.dueDate) : '-', money(c.amount, c.currency)]),
-        foot: ['Toplam', `${pCollections.length} kayıt`, '', '', '', multiCurrency(colTotals).join(' + ')],
-      };
-      case 'expenses': return {
-        heading: 'Yapılan Harcamalar', compact: true,
-        columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Kategori', width: 72, clip: true }, { label: 'Bölge', width: 92, clip: true }, { label: 'Ödeme', width: 100, clip: true }, { label: 'Açıklama', width: 290, clip: true }, { ...amountCol, width: 100 }],
-        rows: byDateDesc(pExpenses, e => e.date).map(e => [trD(e.date), e.category, e.region || '-', e.method, e.description || '-', money(e.amount, e.currency)]),
-        foot: ['Toplam', `${pExpenses.length} kayıt`, '', '', '', multiCurrency(expTotals).join(' + ')],
-      };
-    }
-  };
-
-  const [detail, setDetail] = useState<DetailKey | null>(null);
-
-  const summaryDoc = (): PrintDoc => {
-    const e = (v: string) => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-    const DAY_MS = 864e5;
-    const pendingList = pQuotes.filter(isPending).sort((a, b) => qTry(b) - qTry(a));
-    const bestMonth = [...monthly].sort((a, b) => b[1].apprAmt - a[1].apprAmt)[0];
-    const firmsByAppr = [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt).filter(r => r.approvedAmt > 0);
-    const cities = groupQuotes(q => q.city || '').filter(([, g]) => g.totalAmt > 0);
-    const knownReasons = stats.waiting.filter(([k]) => k !== 'Neden girilmemiş');
-    const colTry = colTotals.TRY || 0;
-    const share = (a: number, b: number) => (b > 0 ? Math.round((a / b) * 100) : 0);
-    const highlights: NonNullable<PrintDoc['highlights']> = [];
-    if (stats.total) highlights.push({ tone: 'teal', text: `Satış oranı <b>${pct(stats.approvedAmt, stats.totalAmt)}</b>: ${stats.total} teklif verildi, ${stats.approved} onay alındı (onay veren firma: ${stats.approvedFirms}).` });
-    if (bestMonth && bestMonth[1].apprAmt > 0) highlights.push({ tone: 'blue', text: `En yüksek onay <b>${monthLabel(bestMonth[0])}</b> ayında: ${tl(bestMonth[1].apprAmt)} (${bestMonth[1].apprCount} teklif).` });
-    if (firmsByAppr[0]) highlights.push({ tone: 'navy', text: `En çok onay veren firma <b>${e(shortFirm(firmsByAppr[0].name))}</b>: ${tl(firmsByAppr[0].approvedAmt)} (onaylardaki payı %${share(firmsByAppr[0].approvedAmt, stats.approvedAmt)}).` });
-    if (cities[0] && cities[0][1].approvedAmt > 0) highlights.push({ tone: 'sky', text: `En güçlü şehir <b>${e(cities[0][0])}</b>: ${tl(cities[0][1].approvedAmt)} onay, satış oranı ${pct(cities[0][1].approvedAmt, cities[0][1].totalAmt)}.` });
-    if (stats.approvedAmt > 0 && colTry > 0) highlights.push({ tone: 'teal', text: `Tahsilat / onay oranı <b>%${share(colTry, stats.approvedAmt)}</b>: dönemde ${tl(colTry)} tahsil edildi.` });
-    if (pendingList[0]) highlights.push({ tone: 'amber', text: `<b>${stats.pending}</b> teklif (${tl(stats.pendingAmt)}) karar bekliyor; en büyüğü ${e(shortFirm(pendingList[0].customerName))}: ${tl(qTry(pendingList[0]))}.` });
-    if (knownReasons[0]) highlights.push({ tone: 'rose', text: `En sık bekleme nedeni <b>${e(knownReasons[0][0])}</b>: ${knownReasons[0][1].n} teklif, ${tl(knownReasons[0][1].amt)}.` });
-    if (colByMethod[0] && colTry > 0) highlights.push({ tone: 'slate', text: `Tahsilatta en çok kullanılan ödeme şekli <b>${e(colByMethod[0].label)}</b> (payı %${share(colByMethod[0].value, colTry)}).` });
-
-    // ---- Geçen yılla karşılaştırma: yalnız iki yılda da kayıt olan tarihler (ilk teklif 08.2025 ise 2026 da 08'den itibaren) ----
-    const shiftY = (d: string, n: number) => `${Number(d.slice(0, 4)) + n}${d.slice(4)}`.replace('-02-29', '-02-28');
-    const firstEver = quotes.reduce((m, q) => { const d = quoteDay(q); return d && d < m ? d : m; }, '9999-12-31');
-    const realTo = to.startsWith('9999') ? ymd(new Date()) : to;
-    const cmpFrom = [from.startsWith('0000') ? '' : from, shiftY(firstEver, 1)].sort().pop()!;
-    const yoyOk = !from.startsWith('0000') && firstEver < '9999' && cmpFrom <= realTo;
-    const sumQ = (l: Quote[]) => l.reduce((a, q) => a + qTry(q), 0);
-    const firmsOf = (l: Quote[]) => new Set(l.map(q => foldName(q.customerName))).size;
-    const trySum = (l: { amount: number; currency?: string }[]) => l.filter(x => (x.currency || 'TRY') === 'TRY').reduce((a, x) => a + (x.amount || 0), 0);
-    const agg = (a: string, b: string) => {
-      const inR = (d: string) => d >= a && d <= b;
-      const ql = quotes.filter(q => inR(quoteDay(q))), ap = ql.filter(isApproved);
-      return { total: ql.length, totalAmt: sumQ(ql), approved: ap.length, approvedAmt: sumQ(ap), firms: firmsOf(ql), approvedFirms: firmsOf(ap),
-        col: trySum(collections.filter(c => inR(c.date) && !isIade(c))), exp: trySum(expenses.filter(x => inR(x.date))) };
-    };
-    const pFrom = yoyOk ? shiftY(cmpFrom, -1) : '', pTo = yoyOk ? shiftY(realTo, -1) : '';
-    const prev = yoyOk ? agg(pFrom, pTo) : null;
-    const cur = yoyOk ? agg(cmpFrom, realTo) : null;
-    const chg = (a: number, b: number) => (b > 0 ? `${a >= b ? '+' : '−'}%${Math.abs(Math.round(((a - b) / b) * 100)).toLocaleString('tr-TR')}` : '-');
-    const ptsChg = (a: number, b: number) => `${a >= b ? '+' : '−'}${Math.abs(Math.round(a - b))} puan`;
-    const rate = (a: number, b: number) => (b > 0 ? (a / b) * 100 : 0);
-    const avg = (x: { approved: number; approvedAmt: number }) => (x.approved ? x.approvedAmt / x.approved : 0);
-    if (prev && cur && prev.total > 0) highlights.unshift({ tone: cur.approvedAmt >= prev.approvedAmt ? 'teal' : 'rose',
-      text: `Geçen yılın aynı dönemine göre (${trD(cmpFrom)} – ${trD(realTo)}) onaylanan satış <b>${chg(cur.approvedAmt, prev.approvedAmt)}</b> (${tl(prev.approvedAmt)} → ${tl(cur.approvedAmt)}); tahsilat ${chg(cur.col, prev.col)}.` });
-    // Müşteri yoğunlaşması: satışın ne kadarı birkaç firmaya bağlı
-    if (firmsByAppr.length >= 10 && stats.approvedAmt > 0) {
-      const top5 = firmsByAppr.slice(0, 5).reduce((a, r) => a + r.approvedAmt, 0), top10 = firmsByAppr.slice(0, 10).reduce((a, r) => a + r.approvedAmt, 0);
-      highlights.push({ tone: share(top5, stats.approvedAmt) >= 50 ? 'amber' : 'slate', text: `Müşteri yoğunlaşması: ilk 5 firma onaylanan satışın <b>%${share(top5, stats.approvedAmt)}</b>, ilk 10 firma %${share(top10, stats.approvedAmt)} payında (${firmsByAppr.length} firma onay verdi).` });
-    }
-
-    // Öneriler: veriden çıkan, yapılabilir işler (en fazla 6)
-    const suggestions: NonNullable<PrintDoc['suggestions']> = [];
-    const ageDays = (q: Quote) => Math.floor((Date.now() - new Date(q.createdAt).getTime()) / DAY_MS);
-    const names = (list: string[]) => [...new Set(list.map(shortFirm))].slice(0, 3).join(', ');
-    const oldPending = pendingList.filter(q => ageDays(q) > 30);
-    if (oldPending.length) suggestions.push({ title: 'Eski bekleyenleri sonuçlandırın',
-      text: `30 günden uzun süredir bekleyen ${oldPending.length} teklif var (${tl(oldPending.reduce((a, q) => a + qTry(q), 0))}). Öncelik: ${names(oldPending.map(q => q.customerName))}.` });
-    if (stats.approvedAmt > 0 && colTry / stats.approvedAmt < 0.7) suggestions.push({ title: 'Tahsilatı hızlandırın',
-      text: `Tahsilat / onay oranı %${share(colTry, stats.approvedAmt)}. Açık bakiyeleri ve vadesi gelen çekleri takip edin.` });
-
-    // ---- Bölge analizi: teklif, onay, bekleme nedeni ve harcama birlikte ----
-    const avgRate = stats.totalAmt > 0 ? stats.approvedAmt / stats.totalAmt : 0;
-    const monthsN = Math.max(1, monthly.length);
-    const expTry = pExpenses.filter(x => (x.currency || 'TRY') === 'TRY');
-    const expTotal = expTry.reduce((a, x) => a + x.amount, 0);
-    // Harcamadaki bölge yazımı şehirle eşleştirilir ("KONYA BÖLGE" → Konya, "AFYON" → Afyonkarahisar)
-    const cityOf = (region: string) => {
-      const fr = foldName(region), w = fr.split(/\s+/)[0] || fr;
-      const hit = cities.find(([n]) => { const fc = foldName(n); return fr === fc || fr.includes(fc) || (w.length >= 4 && fc.startsWith(w)); });
-      return hit ? hit[0] : region.trim();
-    };
-    const cityRate = (g: { approvedAmt: number; totalAmt: number }) => (g.totalAmt > 0 ? g.approvedAmt / g.totalAmt : 0);
-    const topReasonIn = (city: string) => {
-      const m = new Map<string, number>();
-      pQuotes.filter(q => (isPending(q) || isPassive(q)) && foldName(q.city || '') === foldName(city)).forEach(q => {
-        const r = splitReason(q.lostReason).reason; if (r) m.set(r, (m.get(r) || 0) + 1);
-      });
-      return [...m.entries()].sort((a, b) => b[1] - a[1])[0];
-    };
-    const homeCities = new Set([...cities].sort((a, b) => b[1].total - a[1].total).slice(0, 3).map(([n]) => foldName(n)));
-    const REGION_ACTION: Record<string, string> = {
-      'Teslim süresi': 'bekleyen işlerde tedarikçiden net termin alınıp müşteriye yazılı bildirilebilir',
-      'Fiyat yüksek': 'bölgeye özel iskonto ya da alternatif marka ile revize teklif denenebilir',
-      'Rakip daha ucuz': 'rakip fiyatları not edilip hedef fiyatlı teklif verilebilir',
-      'Proje ertelendi': 'projeler ertelenmiş; proje takvimine göre arama tarihi girilmeli',
-      'Müşteri düşünüyor': 'karar süreci uzun; teklif sonrası 3-5 gün içinde aranmalı',
-    };
-    const weakRegions = cities.filter(([name, g]) => g.total >= 5 && !homeCities.has(foldName(name)) && cityRate(g) < avgRate - 0.1)
-      .sort((a, b) => b[1].totalAmt - a[1].totalAmt).slice(0, 3);
-    const overallEff = stats.approvedAmt > 0 ? expTotal / stats.approvedAmt : 0;
-    const regionTips = weakRegions.map(([name, g]) => {
-      const r = topReasonIn(name);
-      const action = r && REGION_ACTION[r[0]];
-      return { title: `${name}: satış oranı düşük`,
-        text: `${g.total} teklif, ${g.approved} onay (satış oranı ${pct(g.approvedAmt, g.totalAmt)}, genel ${pct(stats.approvedAmt, stats.totalAmt)}).${r ? ` Bekleyenlerde en sık neden "${r[0]}" (${r[1]} teklif)${action ? `: ${action}` : ''}.` : ''}` };
-    });
-    suggestions.unshift(...regionTips);
-
-    // ---- Harcama · tasarruf önerileri (en büyük kalemlere göre) ----
-    const costTips: NonNullable<PrintDoc['costTips']> = [];
-    const byCatCity = (cat: string) => {
-      const m = new Map<string, number>();
-      expTry.filter(x => foldName(x.category || '') === foldName(cat) && x.region?.trim()).forEach(x => { const k = cityOf(x.region!); m.set(k, (m.get(k) || 0) + x.amount); });
-      return [...m.entries()].sort((a, b) => b[1] - a[1]);
-    };
-    const catN = (cat: string) => expTry.filter(x => foldName(x.category || '') === foldName(cat)).length;
-    if (expTotal > 0) costTips.push({ title: 'Genel tablo',
-      text: `Dönemde ${tl(expTotal)} saha harcaması (aylık ortalama ${tl(expTotal / monthsN)}).${stats.approvedAmt > 0 ? ` Her 100 TL onaylanan satış için ${trMoney(overallEff * 100)} TL harcandı.` : ''}` });
-    expByCategory.slice(0, 3).forEach(c => {
-      const f = foldName(c.label), n = catN(c.label), sh = share(c.value, expTotal);
-      const fuel = f.includes('yakit') || f.includes('akaryakit');
-      // Yakıt alındığı şehre yazılır (yolculuk dönüşü depo çoğunlukla Isparta'da dolar): şehir dağılımı yazılmaz
-      const top = fuel ? '' : byCatCity(c.label).slice(0, 2).map(([k, v]) => `${k} ${tl(v)}`).join(', ');
-      let tip = 'Kalem aylık gözden geçirilip gereksiz olanlar ayıklanabilir.';
-      if (fuel) tip = 'Not: yakıt alındığı şehre yazılır; yolculuk dönüşü depo çoğunlukla Isparta\'da dolduğu için şehir dağılımı gerçek kullanımı göstermez. Akaryakıt filo kartı / istasyon anlaşması (genelde %3-6 indirim); düzenli bakım, lastik basıncı ve sabit hızla tüketim %5-10 düşer.';
-      else if (f.includes('konaklama') || f.includes('otel')) tip = 'Sık gidilen şehirlerde anlaşmalı otel / kurumsal fiyat; bölge ziyaretlerini aynı haftaya toplayıp gece sayısını azaltmak; 2-2,5 saatlik mesafelerde günübirlik dönüş; konaklamayı satış potansiyeli yüksek bölgelere ayırmak.';
-      else if (f.includes('yemek')) tip = 'Günlük yemek limiti ya da yemek kartı; müşteri ziyaretlerinde ikram/yemek bütçesini satış potansiyeline göre planlamak.';
-      else if (f.includes('otoyol') || f.includes('kopru') || f.includes('hgs')) tip = 'Güzergâh karşılaştırması (ücretsiz yol ile süre farkı) ve rota planıyla tekrar eden geçişleri azaltmak.';
-      costTips.push({ title: c.label, text: `${tl(c.value)} (${n} kayıt, payı %${sh}${top ? `; en çok ${top}` : ''}). ${tip}` });
-    });
-
-    // ---- Ek öne çıkanlar ----
-    const firstQuote = new Map<string, number>();
-    quotes.forEach(q => { const k = foldName(q.customerName); const t = new Date(q.createdAt).getTime(); if (!firstQuote.has(k) || t < firstQuote.get(k)!) firstQuote.set(k, t); });
-    const fromT = from.startsWith('0000') ? 0 : new Date(from).getTime();
-    const newFirms = customerRows.filter(r => (firstQuote.get(foldName(r.name)) || 0) >= fromT);
-    if (fromT && newFirms.length) highlights.push({ tone: 'teal', text: `Dönemde <b>${newFirms.length}</b> yeni firmaya ilk kez teklif verildi; bunlardan ${newFirms.filter(r => r.approved > 0).length} tanesi onay verdi (${tl(newFirms.reduce((a, r) => a + r.approvedAmt, 0))}).` });
-    const mostAsked = [...customerRows].sort((a, b) => b.total - a.total)[0];
-    if (mostAsked) highlights.push({ tone: 'blue', text: `En çok teklif istenen firma <b>${e(shortFirm(mostAsked.name))}</b>: ${mostAsked.total} teklif, ${mostAsked.approved} onay (${pct(mostAsked.approvedAmt, mostAsked.totalAmt)}).` });
-    const curYm = ymd(new Date()).slice(0, 7);
-    const full = monthly.filter(([m]) => m < curYm);
-    if (full.length >= 2) {
-      const [m1, v1] = full[full.length - 1], [, v0] = full[full.length - 2];
-      const ch = v0.apprAmt > 0 ? Math.round(((v1.apprAmt - v0.apprAmt) / v0.apprAmt) * 100) : 0;
-      highlights.push({ tone: ch >= 0 ? 'teal' : 'rose', text: `Son tamamlanan ay <b>${monthLabel(m1)}</b>: ${tl(v1.apprAmt)} onay, önceki aya göre <b>${ch >= 0 ? '+' : ''}%${Math.abs(ch)}</b>${ch < 0 ? ' düşüş' : ' artış'}.` });
-    }
-    const decided = pQuotes.filter(q => isApproved(q) && q.approvedAt);
-    if (decided.length >= 5) {
-      const days = decided.map(q => (new Date(q.approvedAt!).getTime() - new Date(q.createdAt).getTime()) / DAY_MS).filter(d => d >= 0).sort((a, b) => a - b);
-      if (days.length) highlights.push({ tone: 'sky', text: `Teklif verildikten sonra onay ortalama <b>${Math.round(days[Math.floor(days.length / 2)])} gün</b> içinde geliyor (ortanca, ${days.length} teklif).` });
-    }
-    if (expTotal > 0 && stats.approvedAmt > 0) highlights.push({ tone: 'rose', text: `Saha harcaması ${tl(expTotal)}: her 100 TL onaylanan satış için <b>${trMoney(overallEff * 100)} TL</b>; en büyük kalem ${e(expByCategory[0]?.label || '-')} (payı %${share(expByCategory[0]?.value || 0, expTotal)}).` });
-
-    return {
-      title: 'Satış ve Tahsilat Raporu',
-      subtitle: 'Teklif, onay, tahsilat ve harcama özeti',
-      period: periodLabel,
-      fillGaps: true,
-      fileName: `Enyap_Rapor_${from.startsWith('0000') ? 'tum' : from}_${to.startsWith('9999') ? ymd(new Date()) : to}`,
-      summary: [
-        { label: 'Verilen Teklif', value: tl(stats.totalAmt), sub: `${stats.total} teklif · ${stats.firms} firma`, tone: 'blue' },
-        { label: 'Onaylanan', value: tl(stats.approvedAmt), sub: `${stats.approved} teklif · satış oranı ${pct(stats.approvedAmt, stats.totalAmt)}`, tone: 'teal' },
-        { label: 'Bekleyen', value: tl(stats.pendingAmt), sub: `${stats.pending} teklif karar bekliyor`, tone: 'amber' },
-        { label: 'Yapılan Tahsilat', value: multiCurrency(colTotals).join(' + '), sub: `${pCollections.length} kayıt`, tone: 'navy' },
-        { label: 'Yapılan Harcama', value: multiCurrency(expTotals).join(' + '), sub: `${pExpenses.length} kayıt`, tone: 'rose' },
-        { label: 'Ortalama Teklif', value: tl(stats.total ? stats.totalAmt / stats.total : 0), sub: `onaylananlarda ${tl(stats.approved ? stats.approvedAmt / stats.approved : 0)}`, tone: 'sky' },
-      ],
-      highlights,
-      suggestions: suggestions.slice(0, 10),
-      costTips,
-      // Her veri tek yerde: tabloda ayrıntısı olanın grafiği yok (firma, şehir), grafikte tamamı görünenin tablosu yok
-      charts: [
-        { type: 'columns', wide: true, title: 'Aylık Teklif ve Onay', subtitle: 'Tutarlar TL (KDV dahil); altta o ay verilen tekliflerin satış oranı', months: months.map(monthLabel), series: [
-          { label: 'Verilen', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
-          { label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
-        ], rates: { label: 'Satış oranı', values: monthly.map(([, v]) => (v.quoteAmt > 0 ? (v.apprAmt / v.quoteAmt) * 100 : null)) } },
-        { type: 'share', title: 'Teklif Durumu', subtitle: 'Verilen teklif tutarının dağılımı', center: pct(stats.approvedAmt, stats.totalAmt), centerSub: 'satış oranı', parts: [
-          { label: `Onaylanan (${stats.approved})`, value: stats.approvedAmt, color: C_APPROVED },
-          { label: `Bekleyen (${stats.pending})`, value: stats.pendingAmt, color: '#5DA9D6' },
-          { label: `Pasif (${stats.passive})`, value: stats.passiveAmt, color: '#90BBD8' },
-          { label: `İptal (${stats.cancelled})`, value: stats.cancelledAmt, color: '#E11D48' },
-        ] },
-        { type: 'share', title: 'Neden Bekliyor?', subtitle: 'Bekleyen ve pasif tekliflerin nedenleri (adet, tutar, pay)', center: String(stats.pending + stats.passive), centerSub: 'teklif',
-          parts: stats.waiting.map(([k, g], i) => ({ label: `${k} (${g.n})`, value: g.amt, color: k === 'Neden girilmemiş' ? '#B8C7D9' : PALETTE[i % PALETTE.length] })) },
-        { type: 'share', title: 'Tahsilat · Ödeme Şekli', subtitle: 'Dönemde yapılan tahsilatlar (TL)', center: String(pCollections.length), centerSub: 'tahsilat',
-          parts: colByMethod.map((r, i) => ({ label: `${r.label} (${r.count})`, value: r.value, color: PALETTE[i % PALETTE.length] })) },
-        ...(expTotal > 0 ? [
-          { type: 'share' as const, title: 'Harcama · Kategori', subtitle: 'Dönemde yapılan saha harcamaları (TL)', center: String(pExpenses.length), centerSub: 'harcama',
-            parts: expByCategory.map((r, i) => ({ label: r.label, value: r.value, color: PALETTE[i % PALETTE.length] })) },
-        ] : []),
-        ...(productStats.products.length ? [
-          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Tutar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10 (KDV dahil TL)', color: C_APPROVED, rows: productStats.products },
-          { type: 'bars' as const, title: 'En Çok Satan Ürünler (Miktar bazında)', subtitle: 'Onaylanan tekliflerin kalemlerinden, ilk 10', color: '#173F73',
-            rows: productStats.byQty.map(p => { const [unit, ...rest] = (p.sub || '').split(' · '); return { label: p.label, value: p.value, text: `${p.value.toLocaleString('tr-TR', { maximumFractionDigits: 2 })} ${unit}`, sub: rest.slice(1).join(' · ') }; }) },
-        ] : []),
-      ],
-      // Yönetim için en önemli tablo: öne çıkanların hemen ardından
-      leadSections: [
-        ...(prev && cur && prev.total > 0 ? [{
-          heading: 'Geçen Yılla Karşılaştırma',
-          note: `Yalnız iki yılda da kayıt olan tarihler: ${trD(pFrom)} – ${trD(pTo)} ile ${trD(cmpFrom)} – ${trD(realTo)}. Tutarlar TL.`,
-          columns: [{ label: 'Gösterge' }, { label: 'Geçen Yıl', align: 'right' as const }, { label: 'Bu Yıl', align: 'right' as const }, { label: 'Değişim', align: 'right' as const }],
-          rows: [
-            ['Verilen teklif (adet)', String(prev.total), String(cur.total), chg(cur.total, prev.total)],
-            ['Verilen teklif tutarı', tl(prev.totalAmt), tl(cur.totalAmt), chg(cur.totalAmt, prev.totalAmt)],
-            ['Onaylanan teklif (adet)', String(prev.approved), String(cur.approved), chg(cur.approved, prev.approved)],
-            ['Onaylanan tutar', tl(prev.approvedAmt), tl(cur.approvedAmt), chg(cur.approvedAmt, prev.approvedAmt)],
-            ['Satış oranı (tutar)', pct(prev.approvedAmt, prev.totalAmt), pct(cur.approvedAmt, cur.totalAmt), ptsChg(rate(cur.approvedAmt, cur.totalAmt), rate(prev.approvedAmt, prev.totalAmt))],
-            ['Teklif verilen firma', String(prev.firms), String(cur.firms), chg(cur.firms, prev.firms)],
-            ['Onay veren firma', String(prev.approvedFirms), String(cur.approvedFirms), chg(cur.approvedFirms, prev.approvedFirms)],
-            ['Ortalama onaylı teklif', tl(avg(prev)), tl(avg(cur)), chg(avg(cur), avg(prev))],
-            ['Tahsilat (TL)', tl(prev.col), tl(cur.col), chg(cur.col, prev.col)],
-            ['Saha harcaması (TL)', tl(prev.exp), tl(cur.exp), chg(cur.exp, prev.exp)],
-          ],
-        }] : []),
-      ],
-      sections: [
-        {
-          heading: 'Aylık Özet', rateCols: [5],
-          note: 'Tutarlar TL. Satış oranı = onaylanan tutar ÷ verilen teklif tutarı.',
-          columns: [{ label: 'Ay' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' }, { label: 'Onay', align: 'right' },
-            { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }, { label: 'Tahsilat', align: 'right' }, { label: 'Harcama', align: 'right' }],
-          rows: monthly.map(([m, v]) => [monthLabel(m), String(v.quoteCount), tl(v.quoteAmt), String(v.apprCount), tl(v.apprAmt), pct(v.apprAmt, v.quoteAmt), tl(v.col), tl(v.exp)]),
-          foot: ['Toplam', String(monthlyTotals.quoteCount), tl(monthlyTotals.quoteAmt), String(monthlyTotals.apprCount), tl(monthlyTotals.apprAmt),
-            pct(monthlyTotals.apprAmt, monthlyTotals.quoteAmt), tl(monthlyTotals.col), tl(monthlyTotals.exp)],
-        },
-        {
-          heading: 'Müşteri Performansı', note: 'Onaylanan tutara göre ilk 30 firma.', rank: true, rateCols: [6], compact: true,
-          columns: [{ label: 'Firma', width: 196, clip: true }, { label: 'Şehir', width: 76, clip: true }, { label: 'Teklif', align: 'right', width: 40 }, { label: 'Teklif Tutarı', align: 'right', width: 94 },
-            { label: 'Onay', align: 'right', width: 36 }, { label: 'Onay Tutarı', align: 'right', width: 94 }, { label: 'Satış Oranı', align: 'right', width: 62 }, { label: 'Tahsilat', align: 'right', width: 94 }],
-          rows: [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt || b.totalAmt - a.totalAmt).slice(0, 30)
-            .map(r => [r.name, r.city || '-', String(r.total), tl(r.totalAmt), String(r.approved), tl(r.approvedAmt), pct(r.approvedAmt, r.totalAmt), r.collected ? tl(r.collected) : '-']),
-        },
-        {
-          heading: 'Şehir Performansı', rank: true, rateCols: [5],
-          columns: [{ label: 'Şehir' }, { label: 'Teklif', align: 'right' }, { label: 'Teklif Tutarı', align: 'right' }, { label: 'Onay', align: 'right' },
-            { label: 'Onay Tutarı', align: 'right' }, { label: 'Satış Oranı', align: 'right' }],
-          rows: cities.map(([name, g]) => [name, String(g.total), tl(g.totalAmt), String(g.approved), tl(g.approvedAmt), pct(g.approvedAmt, g.totalAmt)]),
-        },
-      ],
-    };
-  };
-
-  // Önce önizleme gösterilir, kullanıcı bakıp onaylayınca gönderilir (tüm raporlarda ortak)
-  const report = useReportSender();
-  const sending = report.busy, sendMsg = report.msg;
-  const doPrint = (target: 'summary' | DetailKey) => report.open(target === 'summary' ? summaryDoc() : {
-    title: sectionFor(target).heading, period: periodLabel,
-    fileName: `Enyap_${sectionFor(target).heading.replace(/[^\p{L}\p{N}]+/gu, '_')}`, sections: [sectionFor(target)],
-  });
-
-
-  const PERIODS: [Period, string][] = [['month', 'Bu Ay'], ['3m', 'Son 3 Ay'], ['year', 'Bu Yıl'], ['12m', 'Son 12 Ay'], ['all', 'Tümü'], ['custom', 'Tarih Seç']];
-
-  // Önizlemesiz doğrudan PDF indirme (aynı rapor)
-  const [dlBusy, setDlBusy] = useState(false);
-  const [dlMsg, setDlMsg] = useState('');
-  const downloadSummary = async () => {
-    if (dlBusy) return;
-    setDlBusy(true); setDlMsg('');
-    try { setDlMsg(await sendReportFile(await buildReportPdf(summaryDoc()), true)); }
-    catch { setDlMsg('PDF hazırlanamadı, tekrar deneyin.'); }
-    finally { setDlBusy(false); }
-  };
-
-  const topFirms = [...customerRows].sort((a, b) => b.approvedAmt - a.approvedAmt).filter(r => r.approvedAmt > 0).slice(0, 8)
-    .map(r => ({ label: r.name, value: r.approvedAmt, sub: `${r.approved} onay · satış oranı ${pct(r.approvedAmt, r.totalAmt)}` }));
-  const hasWaiting = stats.pending + stats.passive > 0;
-  const firmBtn = (name: string, cls: string) => onOpenCustomer
-    ? <button type="button" onClick={() => onOpenCustomer(name)} className={`${cls} text-left hover:text-[#006DBB] hover:underline underline-offset-2`}>{name}</button>
-    : <span className={cls}>{name}</span>;
-
-  return (
-    <div className="space-y-3 lg:space-y-4">
-      {/* Dönem seçimi + işlemler (tek satır; telefonda dönemler yana kayar) */}
-      <div className={`${CARD} p-2.5 sm:p-3 flex flex-wrap items-center gap-2`}>
-        <span className="hidden xl:flex items-center gap-2 font-bold text-[#0B2343] text-sm pr-1">
-          <span className="w-8 h-8 rounded-lg bg-[#EAF5FC] text-[#006DBB] flex items-center justify-center"><CalendarDays className="w-4 h-4" /></span>Rapor Dönemi
-        </span>
-        <div className="w-full lg:w-auto lg:flex-1 min-w-0 flex gap-1.5 overflow-x-auto no-scrollbar -mx-1 px-1">
-          {PERIODS.map(([p, label]) => (
-            <button key={p} onClick={() => setPeriod(p)} aria-pressed={period === p}
-              className={`shrink-0 flex items-center gap-1.5 h-9 px-3.5 rounded-xl text-[13px] font-bold border whitespace-nowrap transition-colors ${period === p ? 'bg-[#006DBB] text-white border-[#006DBB] shadow-[0_8px_18px_-10px_rgba(0,109,187,0.9)]' : 'bg-white text-[#17365D] border-[#E2EAF3] hover:bg-[#F1F6FC]'}`}>
-              {p === 'custom' && <Calendar className="w-4 h-4" />}{label}
+        <div className="mt-6 pt-5 border-t border-white/15 grid grid-cols-2 lg:grid-cols-5 gap-x-4 gap-y-5">
+          {facts.map(f => (
+            <button key={f.label} type="button" onClick={() => setList(f.list)} className="text-left min-w-0 rounded-lg hover:bg-white/5 -m-1.5 p-1.5">
+              <span className="flex items-center gap-0.5 text-xs text-[#A9C6E2]">{f.label}<ChevronRight className="w-3.5 h-3.5" /></span>
+              <span className="block mt-0.5 text-[clamp(0.85rem,3.9vw,1.05rem)] lg:text-[clamp(0.8rem,1.15vw,1.05rem)] font-bold whitespace-nowrap">{f.value}</span>
+              <span className="block text-xs text-[#CFE3F5]">{f.sub}</span>
             </button>
           ))}
         </div>
-        <div className="w-full lg:w-auto flex items-center gap-2">
-          <button onClick={() => doPrint('summary')} disabled={sending}
-            className="flex-1 lg:flex-none justify-center flex items-center gap-1.5 h-9 px-4 rounded-xl bg-[#006DBB] hover:bg-[#173F73] disabled:opacity-60 text-white text-[13px] font-bold shadow-[0_8px_18px_-10px_rgba(0,109,187,0.9)]">
-            {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Eye className="w-4 h-4" />} {sending ? 'Rapor hazırlanıyor…' : 'Raporu Gör ve Gönder'}
-          </button>
-          <button onClick={downloadSummary} disabled={dlBusy} title="Raporu PDF olarak indir" aria-label="Raporu PDF olarak indir"
-            className="w-9 h-9 flex items-center justify-center rounded-xl border border-[#E2EAF3] bg-white text-[#006DBB] hover:bg-[#F1F6FC] disabled:opacity-60 shrink-0">
-            {dlBusy ? <Loader2 className="w-4 h-4 animate-spin" /> : <Download className="w-4 h-4" />}
-          </button>
+      </section>
+
+      {!cur.n && !cur.colN && !cur.expN ? <p className="bg-white rounded-2xl border border-[#E2EAF3] p-10 text-center text-sm text-[#5E7491]">Bu dönemde kayıt yok.</p> : <>
+        <div className="grid gap-3 lg:gap-4 xl:grid-cols-5">
+          <Section className="xl:col-span-3" name="Aylar" title={r.headline.months}>
+            <Legend items={[{ label: 'Onaylanan satış', color: BLUE }, ...(goal?.monthly ? [{ label: `Aylık hedef ${compact(goal.monthly)}` }] : [])]} />
+            <Columns name="Aylık onaylanan satış" labels={r.months.map(m => monthShort(m, many))} series={[{ label: 'Onaylanan satış', color: BLUE, values: r.months.map(m => m.okAmt) }]} goal={goal?.monthly} tipTitle={i => r.months[i].label}
+              tip={i => { const m = r.months[i]; return [['Satış', tl(m.okAmt)], ['Teklif', tl(m.amt)], ['Satışa dönen', `${m.okN} / ${m.n}`], ['Tahsilat', tl(m.col)]]; }} />
+          </Section>
+          <Section className="xl:col-span-2" name="Özet" title={r.headline.summary}>
+            <ul className="space-y-2.5 text-sm text-[#334E6E] leading-relaxed">{r.summary.map(s => <li key={s} className="flex gap-2.5"><i className="mt-[7px] w-1.5 h-1.5 rounded-sm bg-[#006DBB] shrink-0" /><span className="min-w-0">{s}</span></li>)}</ul>
+          </Section>
         </div>
-        {period === 'custom' && (
-          <div className="w-full grid grid-cols-[1fr_auto_1fr] items-center gap-2 text-xs text-slate-500 sm:w-auto sm:flex">
-            <DateInput value={customFrom} onChange={setCustomFrom} className="w-full sm:w-36 p-2 border border-[#E2EAF3] rounded-lg text-sm" />
-            <span>-</span>
-            <DateInput value={customTo} onChange={setCustomTo} className="w-full sm:w-36 p-2 border border-[#E2EAF3] rounded-lg text-sm" />
-          </div>
+
+        {prev && (
+          <Section name="Geçen yılla karşılaştırma" title={r.headline.compare} note={<>{trDate(prev.from)} – {trDate(prev.to)} ile {trDate(prev.curFrom)} – {trDate(prev.curTo)}.{!prev.full && ' Uygulamadaki ilk teklifin tarihinden başlar.'}</>}>
+            <div className="grid gap-6 xl:grid-cols-2">
+              <div className="min-w-0">
+                <Legend items={[{ label: `${prev.from.slice(0, 4)} satış`, color: PALE }, { label: `${prev.curFrom.slice(0, 4)} satış`, color: BLUE }]} />
+                <Columns name="Geçen yıl ve bu yıl aylık satış" labels={prev.months.map(m => m.label.slice(0, 3))} series={[{ label: 'Geçen yıl', color: PALE, values: prev.months.map(m => m.a.okAmt) }, { label: 'Bu yıl', color: BLUE, values: prev.months.map(m => m.b.okAmt) }]}
+                  tipTitle={i => prev.months[i].label} tip={i => { const m = prev.months[i]; return [[prev.from.slice(0, 4), tl(m.a.okAmt)], [prev.curFrom.slice(0, 4), tl(m.b.okAmt)], ['Değişim', deltaShort(m.b.okAmt, m.a.okAmt)]]; }} />
+              </div>
+              <div className="divide-y divide-[#E8EEF5] tabular-nums self-center">
+                {compareRows(prev).map(x => (
+                  <div key={x.label} className="py-2 grid grid-cols-[1fr_auto] sm:grid-cols-[1.2fr_1fr_1fr_4.5rem] gap-x-3 items-baseline text-sm">
+                    <span className="text-[#334E6E]">{x.label}</span>
+                    <span className="hidden sm:block text-right text-[#5E7491] whitespace-nowrap">{x.a}</span>
+                    <span className="hidden sm:block text-right font-bold text-[#0B2343] whitespace-nowrap">{x.b}</span>
+                    <span className={`text-right font-bold whitespace-nowrap ${x.good === null ? 'text-[#5E7491]' : x.good ? 'text-[#00806C]' : 'text-[#C2410C]'}`}>{x.d}</span>
+                    <span className="sm:hidden col-span-2 text-xs text-[#5E7491]">{x.a} → <b className="text-[#0B2343]">{x.b}</b></span>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </Section>
         )}
-        {(sendMsg || dlMsg) && <p className="w-full text-xs text-slate-600">{sendMsg || dlMsg}</p>}
-      </div>
 
-      {/* Özet kartları — dokununca ilgili liste açılır */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-2.5 lg:gap-3">
-        <KpiCard icon={FileText} tone="blue" label="Verilen Teklif" value={tl(stats.totalAmt)}
-          sub={`${stats.total.toLocaleString('tr-TR')} teklif · ${stats.firms} firma`} spark={monthly.map(([, v]) => v.quoteAmt)} onClick={() => setDetail('quotes')} />
-        <KpiCard icon={CheckCircle2} tone="teal" label="Onaylanan" value={tl(stats.approvedAmt)}
-          sub={`${stats.approved.toLocaleString('tr-TR')} teklif · satış oranı ${pct(stats.approvedAmt, stats.totalAmt)}`} spark={monthly.map(([, v]) => v.apprAmt)} onClick={() => setDetail('approved')} />
-        <KpiCard icon={Clock} tone="sky" label="Bekleyen" value={tl(stats.pendingAmt)}
-          sub={`${stats.pending.toLocaleString('tr-TR')} teklif karar bekliyor`} spark={pendingByMonth} onClick={() => setDetail('pending')} />
-        <KpiCard icon={Wallet} tone="teal" label="Yapılan Tahsilat"
-          value={multiCurrency(colTotals).map(x => <span key={x} className="block truncate">{x}</span>)} sub={`${pCollections.length} kayıt`} spark={monthly.map(([, v]) => v.col)} onClick={() => setDetail('collections')} />
-        <KpiCard icon={Receipt} tone="navy" label="Yapılan Harcama"
-          value={multiCurrency(expTotals).map(x => <span key={x} className="block truncate">{x}</span>)} sub={`${pExpenses.length} kayıt`} spark={monthly.map(([, v]) => v.exp)} onClick={() => setDetail('expenses')} />
-        <KpiCard icon={BarChart3} tone="blue" label="Ortalama Teklif"
-          value={tl(stats.total ? stats.totalAmt / stats.total : 0)} sub={`onaylananlarda ort. ${tl(stats.approved ? stats.approvedAmt / stats.approved : 0)}`}
-          spark={monthly.map(([, v]) => (v.quoteCount ? v.quoteAmt / v.quoteCount : 0))} onClick={() => setDetail('quotes')} />
-      </div>
+        <Section name="Müşteriler" title={r.headline.firms} note={`Onaylanan satışa göre sıralı.${r.fresh.length ? ` Yeni firma: ${trNum(r.fresh.length)}.` : ''}${r.hidden.n ? ` Kara listedeki ${trNum(r.hidden.n)} firma (${tl(r.hidden.amt)}) listede yok.` : ''}`}
+          right={<label className="relative w-full sm:w-64"><Search className="w-4 h-4 text-[#5E7491] absolute left-3 top-1/2 -translate-y-1/2" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Firma ya da şehir ara" aria-label="Firma ya da şehir ara" className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#DCE6F0] text-sm placeholder:text-[#5E7491] focus:outline-none focus:border-[#006DBB]" /></label>}>
+          <div className="divide-y divide-[#E8EEF5]">
+            <div className="hidden lg:grid grid-cols-[2rem_minmax(0,1fr)_7rem_6rem_9rem_9rem_3.5rem] gap-3 pb-2 text-xs text-[#5E7491]"><span /><span>Firma</span><span>Şehir</span><span className="text-right">Teklif / satış</span><span className="text-right">Tahsilat</span><span className="text-right">Satış</span><span className="text-right">Pay</span></div>
+            {(allFirms || q ? firms.slice(0, 300) : firms.slice(0, 10)).map(f => (
+              <button key={f.name} type="button" disabled={!onOpenCustomer} onClick={() => onOpenCustomer?.(f.name)} className="w-full text-left py-2.5 enabled:hover:bg-[#F4F8FC] text-sm tabular-nums">
+                <span className="hidden lg:grid grid-cols-[2rem_minmax(0,1fr)_7rem_6rem_9rem_9rem_3.5rem] gap-3 items-center">
+                  <span className="text-[#5E7491]">{r.firms.indexOf(f) + 1}</span>
+                  <span className="min-w-0 break-words font-semibold text-[#0B2343]">{f.name}{f.isNew && <span className="ml-2 text-xs font-bold text-[#00806C]">Yeni</span>}</span>
+                  <span className="text-[#334E6E] break-words">{f.city || '–'}</span><span className="text-right text-[#334E6E]">{f.n} / {f.okN}</span><span className="text-right text-[#334E6E] whitespace-nowrap">{f.col ? trMoney(f.col) : '–'}</span><span className="text-right font-bold text-[#0B2343] whitespace-nowrap">{trMoney(f.okAmt)}</span><span className="text-right text-[#334E6E]">{f.okAmt ? pct(ratio(f.okAmt, cur.okAmt)) : '–'}</span>
+                </span>
+                <span className="lg:hidden block">
+                  <span className="flex justify-between gap-3"><span className="min-w-0 break-words font-semibold text-[#0B2343] leading-snug">{f.name}</span><b className="text-[#0B2343] whitespace-nowrap">{tl(f.okAmt)}</b></span>
+                  <span className="flex justify-between gap-3 mt-0.5 text-xs text-[#5E7491]"><span>{[f.city, `${f.n} teklif, ${f.okN} satış`, f.isNew ? 'Yeni' : ''].filter(Boolean).join(' · ')}</span><span>{f.okAmt ? pct(ratio(f.okAmt, cur.okAmt)) : ''}</span></span>
+                </span>
+              </button>
+            ))}
+            {!firms.length && <p className="py-6 text-sm text-[#5E7491]">{q ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'}</p>}
+          </div>
+          {!q && firms.length > 10 && <More open={allFirms} n={firms.length} onClick={() => setAllFirms(a => !a)} />}
+        </Section>
 
-      {/* Analiz: aylık grafik + teklif durumu + ödeme şekli */}
-      <div className="grid gap-3 lg:gap-4 md:grid-cols-2 xl:grid-cols-12">
-        <ColumnChart className="md:col-span-2 xl:col-span-6" title="Aylık Teklif ve Onay" subtitle="Verilen teklif tutarı ile onaylanan tutar (TL)" months={months}
-          series={[
-            { key: 'q', label: 'Verilen Teklif', color: C_QUOTE, values: monthly.map(([, v]) => v.quoteAmt) },
-            { key: 'a', label: 'Onaylanan', color: C_APPROVED, values: monthly.map(([, v]) => v.apprAmt) },
-          ]} />
-        <Donut className="xl:col-span-3" icon={CheckCircle2} title="Teklif Durumu" subtitle="Dönemde verilen tekliflerin tutara göre dağılımı"
-          center={pct(stats.approvedAmt, stats.totalAmt)} centerSub="satış oranı"
-          parts={[
-            { label: 'Onaylanan', value: stats.approvedAmt, color: C_APPROVED },
-            { label: 'Bekleyen', value: stats.pendingAmt, color: '#5DA9D6' },
-            { label: 'Pasif', value: stats.passiveAmt, color: '#5E7491' },
-            { label: 'İptal', value: stats.cancelledAmt, color: '#e11d48' },
-          ]} />
-        <Donut className="xl:col-span-3" icon={Wallet} title="Tahsilat · Ödeme Şekli" subtitle="Seçilen dönemdeki TL tahsilatlar"
-          parts={colByMethod.map(r => ({ label: `${r.label} (${r.count})`, value: r.value }))} />
-      </div>
+        <div className="grid gap-3 lg:gap-4 lg:grid-cols-2">
+          <Section name="Şehirler" title={r.headline.cities}>
+            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, oran ${pct(ratio(c.okN, c.n))}` }))} />
+          </Section>
+          <Section name="Ürünler" title="En çok satan 10 ürün" right={
+            <div className="flex rounded-xl border border-[#DCE6F0] p-0.5 text-sm font-bold">{[false, true].map(v => <button key={String(v)} type="button" aria-pressed={byQty === v} onClick={() => setByQty(v)} className={`h-9 px-3 rounded-[10px] ${byQty === v ? 'bg-[#0B2343] text-white' : 'text-[#17365D]'}`}>{v ? 'Adet' : 'Tutar'}</button>)}</div>}>
+            <Bars key={String(byQty)} rows={(byQty ? r.products.byQty : r.products.byValue).map((p, i) => { const qty = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`; return { key: p.label + i, label: p.label, value: byQty ? p.qty : p.value, right: byQty ? qty : tl(p.value), sub: `${byQty ? tl(p.value) : qty}, ${trNum(p.n)} teklif` }; })} />
+          </Section>
+        </div>
 
-      {/* Tahmini ciro + bekleyen/pasif nedenleri */}
-      <div className={`grid gap-3 lg:gap-4 ${hasWaiting ? 'xl:grid-cols-2' : ''}`}>
-        {/* Bu ay tahmini ciro (dönem seçiminden bağımsız) */}
-        <ForecastCard quotes={quotes} amountOf={qTry} />
-
-        {hasWaiting && (
-          <div className={`${CARD} p-4`}>
-            <CardHead icon={CircleHelp} title="Bekleyen ve Pasif Teklifler · Neden?"
-              subtitle={<>{stats.pending} bekleyen · {stats.passive} pasif · <b className="text-[#17365D]">{tl(stats.pendingAmt + stats.passiveAmt)}</b><span className="hidden sm:inline"> · "Müşteri düşünüyor" dışındakiler pasif sayılır</span></>} />
-            <WaitingReasons rows={stats.waiting} total={stats.pending + stats.passive} totalAmt={stats.pendingAmt + stats.passiveAmt} amountOf={qTry} onOpen={onOpenQuote} />
-            {stats.rivals.length > 0 && (
-              <details className="group mt-3 pt-3 border-t border-[#E2EAF3]">
-                <summary className="flex items-center gap-1.5 cursor-pointer list-none text-xs font-extrabold text-[#173F73] select-none">
-                  <ChevronRight className="w-3.5 h-3.5 text-[#5E7491] transition-transform group-open:rotate-90" />Rakip notları ({stats.rivals.length})
-                </summary>
-                <ul className="mt-2 space-y-0.5 text-xs max-h-60 overflow-y-auto">
-                  {stats.rivals.map(({ q, note }) => (
-                    <li key={q.id}>
-                      <button type="button" disabled={!onOpenQuote} onClick={() => onOpenQuote?.(q)}
-                        className="w-full text-left flex justify-between gap-2 rounded-lg px-2 py-1.5 hover:bg-[#F1F6FC] disabled:hover:bg-transparent">
-                        <span className="min-w-0 break-words leading-snug"><b className="text-[#0B2343]">{q.customerName}</b> <span className="text-[#5E7491]">{q.quoteNumber}</span></span>
-                        <span className="text-[#17365D] text-right">{note || '—'}</span>
+        <Section name="Satışa dönmeyen teklifler" title={r.headline.sizes}>
+          <div className="grid gap-8 lg:grid-cols-2">
+            <div className="min-w-0">
+              <h4 className="mb-3 text-sm font-bold text-[#0B2343]">İş büyüklüğüne göre satış oranı</h4>
+              <Bars full={1} rows={r.sizes.map(s => ({ key: s.label, label: s.label, value: ratio(s.okN, s.n), right: s.n ? pct(ratio(s.okN, s.n)) : '–', sub: `${trNum(s.n)} teklif, ${trNum(s.okN)} satış · ${tl(s.okAmt)}` }))} />
+            </div>
+            <div className="min-w-0">
+              <h4 className="mb-3 text-sm font-bold text-[#0B2343]">Teklifler şu an ne durumda? <span className="font-normal text-[#5E7491]">(tutara göre)</span></h4>
+              <div className="flex gap-0.5 h-7">{status.map(s => <i key={s.label} title={`${s.label}: ${tl(s.v)}`} className="rounded" style={{ background: s.c, flex: `${Math.max(0.004, ratio(s.v, cur.amt))} 1 0` }} />)}</div>
+              <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">{status.map(s => <div key={s.label}><dt className="flex items-center gap-1.5 text-xs text-[#334E6E]"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: s.c }} />{s.label}</dt><dd className="font-bold text-[#0B2343] tabular-nums">{tl(s.v)}</dd><dd className="text-xs text-[#5E7491]">{trNum(s.n)} teklif, {pct(ratio(s.v, cur.amt))}</dd></div>)}</dl>
+              {open.reasons.length > 0 && <>
+                <h4 className="mt-6 mb-1 text-sm font-bold text-[#0B2343]">Artık beklenmeyen tekliflerin nedeni</h4>
+                <div className="divide-y divide-[#E8EEF5]">
+                  {open.reasons.map(g => (
+                    <div key={g.label}>
+                      <button type="button" aria-expanded={reason === g.label} onClick={() => setReason(x => (x === g.label ? null : g.label))} className="w-full min-h-10 py-2 flex items-center gap-2 text-sm text-left">
+                        <ChevronRight className={`w-4 h-4 text-[#5E7491] shrink-0 transition-transform ${reason === g.label ? 'rotate-90' : ''}`} /><span className="flex-1 min-w-0 text-[#0B2343]">{g.label} <span className="text-xs text-[#5E7491]">{trNum(g.n)} teklif</span></span><b className="tabular-nums text-[#0B2343] whitespace-nowrap">{tl(g.value)}</b>
                       </button>
-                    </li>
+                      {reason === g.label && <ul className="pb-2 pl-6">{showQuotes(g.list).map(x => (
+                        <li key={x.id}><button type="button" disabled={!onOpenQuote} onClick={() => onOpenQuote?.(x)} className="w-full py-1.5 text-left text-xs flex justify-between gap-3 enabled:hover:bg-[#F4F8FC]"><span className="min-w-0 break-words text-[#334E6E]"><b className="text-[#0B2343]">{x.customerName}</b> {quoteNo(x)}{splitReason(x.lostReason).note && ` · ${splitReason(x.lostReason).note}`}</span><b className="tabular-nums whitespace-nowrap">{tl(r.amountOf(x))}</b></button></li>
+                      ))}{g.list.length > 15 && <li className="py-1 text-xs text-[#5E7491]">En büyük 15 teklif gösteriliyor.</li>}</ul>}
+                    </div>
                   ))}
-                </ul>
-              </details>
-            )}
+                </div>
+              </>}
+            </div>
           </div>
-        )}
-      </div>
+        </Section>
 
-      {/* Satış performansı: 4 kart, ilk 5 + tümünü gör */}
-      <div className="grid gap-3 lg:gap-4 lg:grid-cols-2 2xl:grid-cols-4">
-        <HBars icon={ShoppingCart} title="En Çok Satan Ürünler · Tutar" subtitle="Onaylanan tekliflerin kalemleri, KDV dahil TL" color={C_APPROVED} rows={productStats.products} teal />
-        <HBars icon={Package} title="En Çok Satan Ürünler · Adet" subtitle="Onaylanan tekliflerin kalemleri, satılan miktar" color={C_QUOTE}
-          rows={productStats.byQty} fmt={v => v.toLocaleString('tr-TR')} />
-        <HBars icon={MapPin} title="Şehirlere Göre Satış" subtitle="Onaylanan tutara göre (verilen teklif, satış oranı)" color={C_APPROVED} rows={cityRows} teal />
-        <HBars icon={Building2} title="En Çok Onay Alan Firmalar" subtitle="Onaylanan teklif tutarına göre" color={C_QUOTE} rows={topFirms} />
-      </div>
-
-      {/* Müşteri performansı */}
-      <div className={`${CARD} overflow-hidden`}>
-        <div className="p-4 pb-3 flex flex-wrap items-start gap-3">
-          <div className="flex-1 min-w-[12rem]">
-            <CardHead icon={Users} title="Müşteri Performansı"
-              subtitle={<><span className="hidden lg:inline">Sütun başlığına tıklayarak sıralayın · </span>{custQ ? `${custShown.length} / ` : ''}{customerRows.length} firma{onOpenCustomer ? ' · firmaya dokununca cari kartı' : ''}</>} />
-          </div>
-          <label className="relative w-full sm:w-64">
-            <Search className="w-4 h-4 text-[#5E7491] absolute left-3 top-1/2 -translate-y-1/2" />
-            <input value={custQ} onChange={e => setCustQ(e.target.value)} placeholder="Firma veya şehir ara…" aria-label="Firma ara"
-              className="w-full h-9 pl-9 pr-3 rounded-xl border border-[#E2EAF3] bg-[#F8FBFE] text-sm text-[#17365D] placeholder:text-[#5E7491] focus:outline-none focus:border-[#006DBB] focus:bg-white" />
-          </label>
-          <MobileSortSelect always className="w-full lg:hidden" sort={custSort} onChange={setCustSort} options={[
-            { key: 'approvedAmt', dir: 'desc', label: 'Onay tutarı: yüksek' },
-            { key: 'totalAmt', dir: 'desc', label: 'Teklif tutarı: yüksek' },
-            { key: 'rate', dir: 'desc', label: 'Satış oranı: yüksek' },
-            { key: 'rate', dir: 'asc', label: 'Satış oranı: düşük' },
-            { key: 'collected', dir: 'desc', label: 'Tahsilat: yüksek' },
-            { key: 'total', dir: 'desc', label: 'En çok teklif' },
-            { key: 'name', dir: 'asc', label: 'Firma: A → Z' },
-          ]} />
+        <div className="grid gap-3 lg:gap-4 lg:grid-cols-2">
+          <Section name="Tahsilat" title={r.headline.money}>
+            {r.months.length > 1 && <div className="mb-5"><Columns name="Aylık tahsilat" labels={r.months.map(m => monthShort(m, many))} series={[{ label: 'Tahsilat', color: BLUE, values: r.months.map(m => m.col) }]} tipTitle={i => r.months[i].label} tip={i => [['Tahsilat', tl(r.months[i].col)]]} /></div>}
+            <Bars rows={r.methods.map(m => ({ key: m.label, label: m.label, value: m.value, right: tl(m.value), sub: `${trNum(m.n)} kayıt, ${pct(ratio(m.value, cur.col))}` }))} />
+          </Section>
+          <Section name="Saha harcaması" title={r.headline.expense}>
+            <Bars first={8} rows={r.categories.map(m => ({ key: m.label, label: m.label, value: m.value, right: tl(m.value), sub: `${trNum(m.n)} kayıt, ${pct(ratio(m.value, cur.exp))}` }))} />
+          </Section>
         </div>
-        <MobileList upTo="lg" empty={custQ ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'} rows={custPageRows.map(r => ({
-          key: r.name, title: <>{firmBtn(r.name, 'font-bold text-[#0B2343] break-words')}<span className="block text-[11px] font-normal text-slate-500">{r.city || '-'}</span></>, aside: pct(r.approvedAmt, r.totalAmt),
-          fields: [
-            ['Teklif', `${r.total} · ${tl(r.totalAmt)}`], ['Onay', `${r.approved} · ${tl(r.approvedAmt)}`],
-            ['Tahsilat', r.collected ? tl(r.collected) : '-'],
-          ] as [string, React.ReactNode][],
-        }))} />
-        <WideOnly from="lg"><div className="overflow-x-auto hidden lg:block">
-          <table className="w-full text-right text-[13px] xl:text-sm tabular-nums">
-            <thead className={`${theadCls} text-[12px] font-bold`}>
-              <tr>
-                <SortHeader label="Firma" className="text-left" active={custSort.key === 'name'} dir={custSort.dir} onClick={() => sortCust('name', 'asc')} />
-                <SortHeader label="Şehir" className="text-left hidden xl:table-cell" active={custSort.key === 'city'} dir={custSort.dir} onClick={() => sortCust('city', 'asc')} />
-                {/* Adet ve tutar tek sütunda (tutar üstte, adet altında): tablo tablette sağa taşmasın */}
-                <SortHeader label="Teklif Tutarı" align="right" active={custSort.key === 'totalAmt' || custSort.key === 'total'} dir={custSort.dir} onClick={() => sortCust('totalAmt', 'desc')} />
-                <SortHeader label="Onay Tutarı" align="right" active={custSort.key === 'approvedAmt' || custSort.key === 'approved'} dir={custSort.dir} onClick={() => sortCust('approvedAmt', 'desc')} />
-                <SortHeader label="Satış Oranı" align="right" active={custSort.key === 'rate'} dir={custSort.dir} onClick={() => sortCust('rate', 'desc')} />
-                <SortHeader label="Tahsilat" align="right" active={custSort.key === 'collected'} dir={custSort.dir} onClick={() => sortCust('collected', 'desc')} />
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-100">
-              {custPageRows.map(r => (
-                <tr key={r.name} className="hover:bg-[#F5F9FE]">
-                  <td className="py-2 px-3 text-left max-w-[22rem]">{firmBtn(r.name, 'font-semibold text-[#0B2343] break-words')}<div className="xl:hidden text-xs font-normal text-slate-500">{r.city || '-'}</div></td>
-                  <td className="hidden xl:table-cell py-2 px-3 text-left text-[#17365D]">{r.city || '-'}</td>
-                  <td className="py-2 px-3 whitespace-nowrap">{tl(r.totalAmt)}<div className="text-xs font-normal text-slate-500">{r.total} teklif</div></td>
-                  <td className="py-2 px-3 whitespace-nowrap font-semibold text-[#008F79]">{tl(r.approvedAmt)}<div className="text-xs font-normal text-slate-500">{r.approved} onay</div></td>
-                  <td className="py-2 px-3 font-bold text-[#0B2343]">{pct(r.approvedAmt, r.totalAmt)}</td>
-                  <td className="py-2 px-3 whitespace-nowrap">{r.collected ? tl(r.collected) : '-'}</td>
-                </tr>
-              ))}
-              {custShown.length === 0 && (
-                <tr><td colSpan={6} className="py-8 text-center text-slate-500">{custQ ? 'Aramaya uyan firma yok.' : 'Bu dönemde teklif yok.'}</td></tr>
-              )}
-            </tbody>
-          </table>
-        </div></WideOnly>
-        {custShown.length > 0 && (
-          <Pager page={custPage} total={custShown.length} size={CUST_PAGE} onPage={setCustPage}
-            label={`${custPage * CUST_PAGE + 1}–${Math.min(custShown.length, (custPage + 1) * CUST_PAGE)} / ${custShown.length} firma`} />
+
+        {r.plan.length > 0 && (
+          <Section name="Gelecek dönem" title={r.planTitle}>
+            <ol className="grid gap-x-8 gap-y-5 md:grid-cols-2">{r.plan.map((p, i) => <li key={p.title} className="flex gap-3"><span className="text-2xl font-extrabold text-[#8FB4D6] leading-none w-6 shrink-0">{i + 1}</span><div className="min-w-0"><b className="text-sm text-[#0B2343]">{p.title}</b><p className="mt-0.5 text-sm text-[#334E6E] leading-relaxed">{p.text}</p></div></li>)}</ol>
+          </Section>
         )}
-      </div>
-      {detail && (
-        <DetailModal
-          section={sectionFor(detail)}
-          period={periodLabel}
-          busy={sending}
-          onPrint={() => doPrint(detail)}
-          onClose={() => setDetail(null)}
-        />
-      )}
+        <details className="bg-white rounded-2xl border border-[#E2EAF3] px-4 sm:px-6 py-3 text-sm text-[#334E6E]"><summary className="cursor-pointer font-bold text-[#0B2343]">Rakamlar nasıl hesaplandı?</summary><ul className="mt-2 space-y-1.5 text-xs leading-relaxed">{r.notes.map(n => <li key={n}>{n}</li>)}</ul></details>
+      </>}
+
+      {detail && <DetailModal section={detail.section} period={r.short} busy={report.busy} onClose={() => setList(null)} onRow={detail.quotes && onOpenQuote ? i => onOpenQuote(detail.quotes![i]) : undefined}
+        onPrint={() => report.open({ title: detail.section.heading, period: r.text, fileName: `Enyap ${detail.section.heading} ${r.short}`, sections: [detail.section] })} />}
       {report.modal}
     </div>
   );
