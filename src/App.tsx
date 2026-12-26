@@ -55,7 +55,7 @@ import { isOrderWaiting, nextRev, quoteNo, supersededMap, isReviseAsked } from '
 import { QuickToolsModal, ToolMode, toolList } from './components/QuickTools';
 import { SimpleHome } from './components/SimpleHome';
 import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/RequestsPanel';
-import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor } from './lib/purchases';
+import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor, lateReasonsOf } from './lib/purchases';
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useLiveList } from './lib/liveList';
 import { ChatProvider, type ChatCounts } from './components/ChatProvider';
@@ -104,6 +104,7 @@ const CustomersPanel = page(() => loaders.customers().then(m => m.CustomersPanel
 const PurchasesPanel = page(() => loaders.purchases().then(m => m.PurchasesPanel));
 const ReceiptsPanel = page(() => loaders.receipts().then(m => m.ReceiptsPanel));
 const PoSuppliersPanel = page(() => loaders.purchases().then(m => m.PoSuppliersPanel));
+const LateReasonGate = page(() => loaders.purchases().then(m => m.LateReasonGate));
 const PurchaseOverlay = page(() => loaders.purchases().then(m => m.PurchaseOverlay));
 const MikroQuoteCheck = page(() => import('./components/MikroQuoteCheck').then(m => m.MikroQuoteCheck));
 const DayReportModal = page(() => import('./components/DayReportModal').then(m => m.DayReportModal));
@@ -1769,6 +1770,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       )}
       </Suspense>
 
+      {/* Geciken siparişin sebebi yazılmadan uygulama kullanılamaz (yönetici hariç) */}
+      {!profile.isAdmin && can(profile, 'purchases', 'edit') && lateReasonsOf(purchases, profile.id).length > 0 && (
+        <Suspense fallback={null}><LateReasonGate orders={purchases} meId={profile.id} meName={profile.fullName} onSaved={upsertPo} /></Suspense>
+      )}
     </div>
     </ChatProvider>
   );

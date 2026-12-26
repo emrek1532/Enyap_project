@@ -38,7 +38,7 @@ const noop = () => {};
 // Talepler denemesi (&p=requests, &req=form|1|2): örnek talepler
 const { RequestsPanel } = await import('../src/components/RequestsPanel');
 // Satın Alma denemesi (&p=purchases, &po=form|p1)
-const { PurchasesPanel, PoSuppliersPanel } = await import('../src/components/PurchasesPanel');
+const { PurchasesPanel, PoSuppliersPanel, LateReasonGate } = await import('../src/components/PurchasesPanel');
 const dIso = (n: number) => { const d = new Date(); d.setDate(d.getDate() + n); return d.toISOString().slice(0, 10); };
 const pos: any[] = [
   { id: 'p1', quoteId: 'qdemo', orderedBy: 's', supplierName: 'Hacı Ayvaz Endüstriyel Mamuller San.ve Tic.A.Ş.', customerName: 'Afyon Mekanik Mühendislik İnşaat Taahhüt Sanayi ve Ticaret Limited Şirketi', orderNo: 'SP-2231', items: [{ id: 'a', code: 'BAY.0010024', name: 'BAYMAK DUOTEC COMBI 24 KW YOĞUŞMALI KOMBİ ERP UYUMLU DOĞALGAZLI', qty: 6, unit: 'Adet', received: 2 }, { id: 'b', code: 'BAY.0020060', name: 'BAYMAK YOĞUŞMALI KOMBİ YATAY BACA SETİ 60/100 MM 1 METRE', qty: 6, unit: 'Adet', received: 0 }], amount: 148500, currency: 'TRY', orderDate: dIso(-12), dueDate: dIso(-3), dueHistory: [{ from: dIso(-6), to: dIso(-3), reason: 'Fabrikada stok yok', at: new Date().toISOString(), by: 'Sıla' }], status: 'kismi', assignedTo: 'x', createdBy: 'x', createdAt: dIso(-12), updatedAt: dIso(-1), shipDirect: false, costs: [{ id: 'c1', label: 'Ürün bedeli', amount: 148500, currency: 'TRY' }, { id: 'c2', label: 'Nakliye', amount: 4250, currency: 'TRY' }] },
@@ -212,6 +212,7 @@ const App = () => {
         { id: 'd4', userId: 'x', label: 'iPad · Chrome', userAgent: '', ip: '188.119.27.128', status: 'approved', createdAt: '2026-12-12T15:35:09Z', lastSeen: '2026-12-15T12:00:00Z', decidedAt: '2026-12-15T20:10:00Z', loginName: 'Emre Karakaya' },
         { id: 'd5', userId: 'x', label: 'Linux · Chrome', userAgent: '', ip: '37.155.40.215', status: 'blocked', createdAt: '2026-12-08T14:44:59Z', lastSeen: '2026-12-12T10:18:44Z', decidedAt: '2026-12-15T20:12:00Z', loginName: null },
       ] } as any)),
+    q.get('late') && h(LateReasonGate, { orders: pos, meId: ME, meName: 'Sıla', onSaved: noop }),
     nfOpen && h(NotificationsModal, { items: nf, ctx: { meId: ME, isAdmin: true, requests: reqs, quotes: liveQ, purchases: pos, notes: demoNotes }, onRead: (id?: string) => setNf(l => l.map(n => (!id || n.id === id ? { ...n, read: true } : n))), onClose: () => setNfOpen(false) }),
     h(BottomNav, { sections: [...secs, notifApp(nf.filter(n => !n.read).length)] as any, primary: ['quotes', 'customers', 'requests', 'messages'], active: p, onOpen: openApp, onHome: () => setP('home') }),
     rd && h(NewQuoteModal, { currentRole: 'isparta' as any, onSaveQuote: noop, onClose: () => setRd(null), customers, quotes, draft: rd }),
