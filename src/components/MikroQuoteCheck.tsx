@@ -1,0 +1,167 @@
+import React, { useMemo, useState } from 'react';
+import { AlertCircle, CheckCircle2, Copy, FileUp, Loader2, Plus, X } from 'lucide-react';
+import { Customer, Quote } from '../types';
+import { trMoney } from '../lib/num';
+import { quoteNo, viewStatus } from '../lib/quoteRules';
+import { MikroQuoteRow, compareMikroQuotes, readMikroQuotes } from '../lib/mikroQuotes';
+
+const dmy = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
+const info = (r: MikroQuoteRow) => [dmy(r.date), r.amount != null ? `${trMoney(r.amount)}${r.currency ? ` ${r.currency}` : ''}` : '', r.by].filter(Boolean).join(' · ');
+const stateText = (r: MikroQuoteRow) => (r.closed ? 'Siparişe alınmış' : r.partial ? 'Bir kısmı siparişe alınmış' : r.closed === false ? 'Beklemede' : '');
+const SYS: Record<string, string> = { gonderildi: 'Beklemede', pasif: 'Pasif', iptal: 'İptal' };
+
+/** Mikro teklif listesini sistemle karşılaştırır: girilmemiş teklifleri gösterir (hiçbir şey kaydetmez) */
+export const MikroQuoteCheck: React.FC<{
+  /** Tüm teklifler (kontrol bekleyen ve iptaller dahil) */
+  quotes: Quote[];
+  customers: Customer[];
+  /** Teklif formunu bu müşteriyle açar (yetki yoksa verilmez) */
+  onNewQuote?: (c: Customer) => void;
+  onOpenQuote: (q: Quote) => void;
+  onClose: () => void;
+}> = ({ quotes, customers, onNewQuote, onOpenQuote, onClose }) => {
+  const [rows, setRows] = useState<MikroQuoteRow[] | null>(null);
+  const [fileName, setFileName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  const [copied, setCopied] = useState(false);
+  // Pencere açıkken teklif girilince listeden kendiliğinden düşer
+  const res = useMemo(() => (rows ? compareMikroQuotes(rows, quotes, customers) : null), [rows, quotes, customers]);
+
+  const read = async (f: File) => {
+    setBusy(true); setErr(''); setRows(null); setCopied(false); setFileName(f.name);
+    try { setRows(await readMikroQuotes(f, quotes, customers)); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Dosya okunamadı.'); }
+    finally { setBusy(false); }
+  };
+
+  const span = useMemo(() => {
+    const d = (rows || []).map(r => r.date).filter(Boolean).sort() as string[];
+    return d.length ? (d[0] === d[d.length - 1] ? dmy(d[0]) : `${dmy(d[0])} – ${dmy(d[d.length - 1])}`) : '';
+  }, [rows]);
+
+  const copy = async () => {
+    const text = `Sisteme girilmemiş teklifler${span ? ` (${span})` : ''}\n${res!.missing.map(m => [m.row.no, m.customer.name, info(m.row), stateText(m.row)].filter(Boolean).join(' · ')).join('\n')}`;
+    try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setErr('Kopyalanamadı.'); }
+  };
+
+  const line = (r: MikroQuoteRow, name: string, extra?: React.ReactNode, right?: React.ReactNode) => (
+    <div key={r.no} className="p-3 flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-sm leading-snug break-words"><b className="text-[#173F73] tabular-nums">{r.no}</b> <span className="font-semibold text-slate-800">{name}</span></div>
+        {info(r) && <div className="text-xs text-slate-500 tabular-nums">{info(r)}</div>}
+        {stateText(r) && <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold ${r.closed ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'}`}>Mikro: {stateText(r)}</span>}
+        {extra}
+      </div>
+      {right}
+    </div>
+  );
+  const enter = (c: Customer) => onNewQuote && (
+    <button onClick={() => onNewQuote(c)} className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"><Plus className="w-3.5 h-3.5" />Teklif gir</button>
+  );
+  const open = (q: Quote) => <button onClick={() => onOpenQuote(q)} className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">Aç</button>;
+  const box = 'rounded-xl border divide-y divide-slate-100 bg-white';
+
+  return (
+    <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
+      <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-3xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden">
+        <div className="px-4 sm:px-6 py-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-center gap-3 pt-safe-4">
+          <div className="flex-1 min-w-0">
+            <div className="text-[11px] text-sky-200/80 font-bold uppercase tracking-wide">Mikro</div>
+            <h3 className="font-black">Eksik teklif kontrolü</h3>
+          </div>
+          <button onClick={onClose} className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center" aria-label="Kapat"><X className="w-5 h-5" /></button>
+        </div>
+
+        <div className="p-4 space-y-4 overflow-y-auto flex-1">
+          <label className="cursor-pointer rounded-xl border-2 border-dashed border-brand-200 bg-brand-50/50 hover:bg-brand-50 px-4 py-3 flex items-center gap-2 text-sm font-bold text-brand-700">
+            {busy ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <FileUp className="w-5 h-5 shrink-0" />}
+            <span className="min-w-0 break-words">{busy ? 'Okunuyor…' : fileName || 'Mikro teklif listesini seçin (Excel veya PDF)'}</span>
+            <input type="file" accept=".pdf,.xlsx,.xls" disabled={busy} className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ''; }} />
+          </label>
+          {err && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{err}</p>}
+          {!res && !err && (
+            <p className="text-xs text-slate-500 leading-relaxed">
+              Mikro'dan istediğiniz tarihlerin (ör. bu haftanın) teklif listesini alıp yükleyin. Listede <b>teklif no</b>, <b>cari ünvanı</b> ve varsa <b>cari kodu, tarih, durum</b> olsun.
+              Teklif numaraları sistemle karşılaştırılır, yalnız sistemdeki müşterilerin eksik teklifleri gösterilir. "Durum" sütunu varsa siparişe alınanlar (Kapalı) da onaylılarla karşılaştırılır. Hiçbir kayıt değişmez.
+            </p>
+          )}
+
+          {res && rows && (
+            <>
+              <div className="flex flex-wrap gap-2 text-xs">
+                <span className="px-2.5 py-1 rounded-full bg-slate-100 font-bold text-slate-700">Listede {rows.length} teklif{span ? ` · ${span}` : ''}</span>
+                <span className="px-2.5 py-1 rounded-full bg-emerald-50 font-bold text-emerald-700">{res.found} sistemde var</span>
+                <span className={`px-2.5 py-1 rounded-full font-bold ${res.missing.length ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{res.missing.length} eksik</span>
+                {res.unsure.length > 0 && <span className="px-2.5 py-1 rounded-full bg-amber-50 font-bold text-amber-800">{res.unsure.length} emin değil</span>}
+              </div>
+
+              {res.missing.length > 0 ? (
+                <section>
+                  <div className="flex items-center gap-2 mb-1.5">
+                    <h4 className="flex-1 text-sm font-black text-rose-700 flex items-center gap-1.5"><AlertCircle className="w-4 h-4" />Sistemde yok · {res.missing.length} teklif</h4>
+                    <button onClick={copy} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700 px-2 py-1.5 rounded-lg hover:bg-brand-50"><Copy className="w-3.5 h-3.5" />{copied ? 'Kopyalandı' : 'Listeyi kopyala'}</button>
+                  </div>
+                  <div className={`${box} border-rose-200`}>
+                    {res.missing.map(m => line(m.row, m.customer.name, m.maybe && (
+                      <button onClick={() => onOpenQuote(m.maybe!)} className="text-xs text-left font-semibold text-amber-800 underline underline-offset-2">Bu tarihlerde Mikro numarasız bir teklifi var ({quoteNo(m.maybe) === '-' ? 'no\'suz' : quoteNo(m.maybe)}, {dmy(m.maybe.createdAt.slice(0, 10))}), o olabilir</button>
+                    ), enter(m.customer)))}
+                  </div>
+                </section>
+              ) : (
+                <p className="text-sm font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex items-center gap-2"><CheckCircle2 className="w-5 h-5 shrink-0" />{res.unsure.length ? 'Kesin eşleşen müşterilerde eksik teklif yok; aşağıdakilere bakın.' : 'Eksik teklif yok, sistemdeki müşterilerin hepsi girilmiş.'}</p>
+              )}
+
+              {res.unsure.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-amber-800">Bizim müşteri mi? · {res.unsure.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Teklif sistemde yok. Ad benziyor ama kesin değil, siz karar verin.</p>
+                  <div className={`${box} border-amber-200`}>
+                    {res.unsure.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde benzeyen: {m.customer.name}</div>, enter(m.customer)))}
+                  </div>
+                </section>
+              )}
+
+              {res.notApproved.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-amber-800">Siparişe alınmış, sistemde onaylı değil · {res.notApproved.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Mikro'da Kapalı. Teklifi açıp Onaylandı yapabilirsiniz; işaretlenince listeden düşer.</p>
+                  <div className={`${box} border-amber-200`}>
+                    {res.notApproved.map(m => line(m.row, m.quote.customerName, <span className="ml-1 text-[11px] font-bold text-amber-800">Sistem: {SYS[viewStatus(m.quote)] || m.quote.status}</span>, open(m.quote)))}
+                  </div>
+                </section>
+              )}
+
+              {res.stillOpen.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-sky-800">Sistemde onaylı, Mikro'da açık · {res.stillOpen.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Sipariş Mikro'ya henüz işlenmemiş ya da bir kısmı kalmış olabilir.</p>
+                  <div className={`${box} border-sky-200`}>
+                    {res.stillOpen.map(m => line(m.row, m.quote.customerName, undefined, open(m.quote)))}
+                  </div>
+                </section>
+              )}
+
+              {res.otherFirm.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-amber-800">Numara başka müşteride · {res.otherFirm.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Teklif no sistemde yanlış yazılmış ya da müşteri yanlış seçilmiş olabilir.</p>
+                  <div className={`${box} border-amber-200`}>
+                    {res.otherFirm.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde: {m.quote.customerName}</div>, open(m.quote)))}
+                  </div>
+                </section>
+              )}
+
+              {res.foreign.length > 0 && (
+                <details className="rounded-xl border border-slate-200">
+                  <summary className="cursor-pointer p-3 text-xs font-bold text-slate-600">Sistemde olmayan müşteriler · {res.foreign.length} teklif (sayılmadı)</summary>
+                  <div className="divide-y divide-slate-100 border-t border-slate-100">{res.foreign.map(r => line(r, r.title || r.code || ''))}</div>
+                </details>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,6 +1,6 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Check, Filter, CalendarDays, Phone, Inbox, Bookmark, X, MapPin, PackageCheck } from 'lucide-react';
+import { Check, Filter, CalendarDays, Phone, Inbox, Bookmark, X, MapPin, PackageCheck, FileSearch } from 'lucide-react';
 import { listCard, ctrl, theadCls, SearchBox, ChipRow, StatusPill, Pager, FilterBar, WideOnly, NarrowOnly, NewButton, useFirstRows } from './ListUI';
 import { Quote, QuoteStatus, UserRole } from '../types';
 import { isPendingQuote, isReviseAsked } from '../lib/quoteRules';
@@ -67,6 +67,8 @@ interface QuoteManagerProps {
   onOpenNewQuote: () => void;
   /** Yeni teklif düğmesi gösterilsin mi (yetki) */
   canNew?: boolean;
+  /** Mikro listesiyle eksik teklif kontrolü (yalnız tüm teklifleri görene) */
+  onMikroCheck?: () => void;
   onUpdateQuoteStatus: (id: string, status: QuoteStatus, lostReason?: string) => void;
   onDeleteQuote: (id: string) => void;
   /** Ayrı numarayla girilmiş eski sürümler (güncel teklif id → eski kayıtlar); listelerde sayılmazlar */
@@ -103,6 +105,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   onOpenCustomer,
   onOpenNewQuote,
   canNew,
+  onMikroCheck,
   onUpdateQuoteStatus,
   onDeleteQuote,
   olderVersions,
@@ -404,7 +407,11 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
         {/* Filtreler */}
         <FilterBar className="p-3 sm:p-4 flex flex-col xl:flex-row gap-2" active={(payFilter.length ? 1 : 0) + (srcFilter !== 'all' ? 1 : 0) + (statusFilter !== 'all' ? 1 : 0) + (cityFilter !== 'all' ? 1 : 0) + (dateFrom || dateTo ? 1 : 0)}
           search={<><SearchBox value={searchTerm} onChange={v => { setSearchTerm(v); setPage(0); }} placeholder="Müşteri adı veya teklif no..." className="flex-1" /></>}
-          action={canNew && <NewButton label="Yeni Teklif" onClick={onOpenNewQuote} />}>
+          action={(canNew || onMikroCheck) && <div className="flex gap-2 xl:max-[1439px]:[&_button>span]:hidden">
+            {onMikroCheck && <button type="button" onClick={onMikroCheck} title="Mikro ile eksik teklif kontrolü" aria-label="Mikro ile eksik teklif kontrolü"
+              className="shrink-0 h-10 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl border border-[#006DBB]/30 bg-[#EAF5FC] text-[#006DBB] text-sm font-bold"><FileSearch className="w-5 h-5" /><span className="hidden md:inline xl:hidden whitespace-nowrap">Eksik kontrolü</span></button>}
+            {canNew && <NewButton label="Yeni Teklif" onClick={onOpenNewQuote} />}
+          </div>}>
           <div className="grid grid-cols-2 sm:flex sm:flex-wrap xl:flex-nowrap gap-2">
             <select value={statusFilter} onChange={e => { setStatusFilter(e.target.value); setPage(0); }} className={`${ctrl} transition-colors ${statusFilter !== 'all' ? 'border-[#006DBB] bg-[#EAF5FC] text-[#006DBB] font-bold' : ''}`} aria-label="Durum">
               <option value="all">Tüm Teklifler</option>
