@@ -36,10 +36,10 @@ export async function fetchLastMikroCheck(): Promise<MikroCheck | null> {
 }
 
 /** "Patron verdi" işareti: firma (key = müşteri id) ya da tek teklif (key = teklif no) */
-export interface BossMark { kind: 'firm' | 'quote'; key: string; name: string; title: string }
+export interface BossMark { kind: 'firm' | 'quote'; key: string; name: string; title: string; /** İşaretleyen */ by?: string; byName?: string; at?: string }
 
 export async function fetchBossMarks(): Promise<BossMark[]> {
-  const { data, error } = await supabase.from('mikro_boss').select('kind, key, name, title').eq('active', true);
+  const { data, error } = await supabase.from('mikro_boss').select('kind, key, name, title, by, byName:by_name, at').eq('active', true);
   if (error) throw error;
   return (data || []) as BossMark[];
 }
