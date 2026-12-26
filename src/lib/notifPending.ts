@@ -29,7 +29,7 @@ function waits(n: HomeNotif, c: PendingCtx): boolean {
     if (!x) return false;
     if (/Kontrol bekleyen|Revize yüklendi/i.test(t)) return c.isAdmin && !!x.reviewPending;
     if (/Revize istendi/i.test(t)) return x.reviewBy === c.meId && isReviseAsked(x);
-    if (/işleme al|Bekleyen işlerin/i.test(t)) return !c.isAdmin && isOrderWaiting(x);
+    if (/işleme al|Bekleyen işlerin|Siparişe alınmamış/i.test(t)) return !c.isAdmin && isOrderWaiting(x);
     // Müşteriyi arama hatırlatması: arandığı bilinemez, okununca iner
     return /Teklif hatırlatma/i.test(t) && !n.read && isPendingQuote(x);
   }
