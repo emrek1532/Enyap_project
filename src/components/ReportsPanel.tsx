@@ -178,7 +178,7 @@ function listOf(r: SalesReport, k: ListKey): { section: PrintSection; quotes?: Q
   }
   const quotes = r.lists.quotes.filter(q => k === 'quotes' || viewStatus(q) === (k === 'approved' ? 'onaylandi' : 'gonderildi')).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
   return { quotes, section: { heading: k === 'quotes' ? 'Verilen Teklifler' : k === 'approved' ? 'Satışa Dönen Teklifler' : 'Karar Bekleyen Teklifler', compact: true, note: 'Tutarlar KDV dahildir.',
-    columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 262, clip: true }, { label: 'Teklif No', width: 92, clip: true }, { label: 'Şehir', width: 84, clip: true }, { label: 'Durum', width: 86, clip: true }, { ...amount, width: 130 }],
+    columns: [{ label: 'Tarih', width: 64, nowrap: true }, { label: 'Firma', width: 222, clip: true }, { label: 'Teklif No', width: 92, clip: true }, { label: 'Şehir', width: 84, clip: true }, { label: 'Durum', width: 86, clip: true }, { ...amount, width: 170 }],
     rows: quotes.map(q => [trDate(dayOf(q.createdAt)), q.customerName, quoteNo(q), q.city || '-', STATUS_LABEL[viewStatus(q)].label, formatQuoteAmount(q)]),
     foot: ['Toplam', `${quotes.length} teklif`, '', '', '', tl(quotes.reduce((t, q) => t + r.amountOf(q), 0))] } };
 }
