@@ -35,14 +35,32 @@ export async function fetchLastMikroCheck(): Promise<MikroCheck | null> {
   return data ? { by: data.by, at: data.at, fileName: data.file_name || '', rows: data.rows as MikroQuoteRow[] } : null;
 }
 
+/** "Patron verdi" işareti: firma (key = müşteri id) ya da tek teklif (key = teklif no) */
+export interface BossMark { kind: 'firm' | 'quote'; key: string; name: string; title: string }
+
+export async function fetchBossMarks(): Promise<BossMark[]> {
+  const { data, error } = await supabase.from('mikro_boss').select('kind, key, name, title').eq('active', true);
+  if (error) throw error;
+  return (data || []) as BossMark[];
+}
+
+export async function setBossMark(m: BossMark, on: boolean): Promise<void> {
+  const { error } = await supabase.rpc('set_mikro_boss', { p_kind: m.kind, p_key: m.key, p_name: m.name, p_title: m.title, p_on: on });
+  if (error) throw error;
+}
+
+/** Sorumlusu bizden biri: firma patronun olsa da eksikse uyarılır (sunucuda private.mikro_check_state ile aynı) */
+const isOurs = (r: MikroQuoteRow) => /^(EMRE|SILA)/.test(r.by || '');
+
 /** Kontrolü kaydeder: satırlara müşterinin sistemde olup olmadığı eklenir (k: 's' sistemde, 'u' kesin değil) */
 export async function saveMikroCheck(fileName: string, rows: MikroQuoteRow[], res: MikroCompare): Promise<void> {
   const skip = new Set([...res.foreign, ...res.untracked.map(x => x.row)]);
-  const unsure = new Set(res.unsure.map(x => x.row));
+  const unsure = new Set([...res.unsure, ...res.boss.filter(x => x.unsure)].map(x => x.row));
+  const cust = new Map([...res.missing, ...res.boss].map(x => [x.row, x.customer.id]));
   const d = rows.map(r => r.date).filter(Boolean).sort();
   const { error } = await supabase.rpc('save_mikro_check', {
     p_file: fileName, p_from: d[0] || null, p_to: d[d.length - 1] || null,
-    p_rows: rows.map(r => ({ ...r, k: unsure.has(r) ? 'u' : skip.has(r) ? undefined : 's' })),
+    p_rows: rows.map(r => ({ ...r, c: cust.get(r), k: unsure.has(r) ? 'u' : skip.has(r) ? undefined : 's' })),
   });
   if (error) throw error;
 }
@@ -50,6 +68,8 @@ export async function saveMikroCheck(fileName: string, rows: MikroQuoteRow[], re
 export interface MikroCompare {
   /** Sistemdeki müşterinin teklifi, numarası sistemde yok */
   missing: { row: MikroQuoteRow; customer: Customer; /** Aynı müşteride yakın tarihli, Mikro numarasız kayıt */ maybe?: Quote }[];
+  /** "Patron verdi" denenler: sistemde yok ama eksik sayılmaz */
+  boss: { row: MikroQuoteRow; customer: Customer; mark: BossMark; /** Müşterisi kesin değildi */ unsure?: boolean }[];
   /** Müşteri kayıtlı ama sistemde hiç teklifi yok (ör. patronun teklif verdiği firmalar): eksik sayılmaz */
   untracked: { row: MikroQuoteRow; customer: Customer }[];
   /** Ad benziyor ama kesin değil: numara sistemde yok */
@@ -257,7 +277,7 @@ const sameWords = (title: string, name: string) => {
 
 const DAY = 864e5;
 
-export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], customers: Customer[]): MikroCompare {
+export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], customers: Customer[], marks: BossMark[] = []): MikroCompare {
   const byNo = new Map<string, Quote[]>();
   for (const q of quotes) { const n = noOf(revBase(q.quoteNumber)); if (n && !/^EK-/i.test(q.quoteNumber)) (byNo.get(n) || byNo.set(n, []).get(n)!).push(q); }
   // Aynı numaranın eski sürümü ayrı kayıtsa: onaylı olan, yoksa en yeni revize
@@ -275,8 +295,10 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
   }
   const sure = (r: MikroQuoteRow) => (r.code && byCode.get(codeKey(r.code))) || exact(r.title) || learned.get(nameKey(r.title));
 
+  const bossQuote = new Map(marks.filter(m => m.kind === 'quote').map(m => [m.key, m]));
+  const bossFirm = new Map(marks.filter(m => m.kind === 'firm').map(m => [m.key, m]));
   const tracked = new Set(quotes.map(q => nameKey(q.customerName)));
-  const out: MikroCompare = { missing: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], notProcessed: [], stillOpen: [], found: 0, foreign: [] };
+  const out: MikroCompare = { missing: [], boss: [], untracked: [], unsure: [], otherFirm: [], notApproved: [], notProcessed: [], stillOpen: [], found: 0, foreign: [] };
   for (const row of rows) {
     const c = sure(row);
     const q = pick(row.no);
@@ -290,6 +312,8 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
     }
     if (c && !tracked.has(nameKey(c.name))) { out.untracked.push({ row, customer: c }); continue; }
     if (c) {
+      const mark = bossQuote.get(row.no) || (isOurs(row) ? undefined : bossFirm.get(c.id));
+      if (mark) { out.boss.push({ row, customer: c, mark }); continue; }
       const t = row.date ? Date.parse(row.date) : NaN;
       const maybe = quotes.find(x => !noOf(revBase(x.quoteNumber.replace(/^EK-.*/i, '-'))) && nameKey(x.customerName) === nameKey(c.name) && Math.abs(Date.parse(x.createdAt) - t) <= 7 * DAY);
       out.missing.push({ row, customer: c, maybe });
@@ -298,9 +322,10 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
     // Kodu olan satır, kodu bilinen başka bir müşteriye adından bağlanmaz
     const name = row.title && matchCustomer(row.title, customers.filter(x => (!row.code || !x.mikroCode) && sameWords(row.title, x.name)).map(x => x.name));
     const guess = name ? customers.find(x => x.name === name) : undefined;
-    if (guess) out.unsure.push({ row, customer: guess }); else out.foreign.push(row);
+    if (guess && bossQuote.has(row.no)) out.boss.push({ row, customer: guess, mark: bossQuote.get(row.no)!, unsure: true });
+    else if (guess) out.unsure.push({ row, customer: guess }); else out.foreign.push(row);
   }
   const desc = (a: { row: MikroQuoteRow }, b: { row: MikroQuoteRow }) => Number(b.row.no) - Number(a.row.no);
-  out.missing.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.notProcessed.sort(desc); out.stillOpen.sort(desc);
+  out.missing.sort(desc); out.boss.sort(desc); out.untracked.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.notProcessed.sort(desc); out.stillOpen.sort(desc);
   return out;
 }

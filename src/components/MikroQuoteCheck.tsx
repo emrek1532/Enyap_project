@@ -3,7 +3,7 @@ import { AlertCircle, CheckCircle2, Copy, FileUp, Loader2, Plus, X } from 'lucid
 import { Customer, Quote } from '../types';
 import { trMoney } from '../lib/num';
 import { quoteNo, viewStatus } from '../lib/quoteRules';
-import { MikroCompare, MikroQuoteRow, compareMikroQuotes, fetchLastMikroCheck, readMikroQuotes, saveMikroCheck } from '../lib/mikroQuotes';
+import { BossMark, MikroCompare, MikroQuoteRow, compareMikroQuotes, fetchBossMarks, fetchLastMikroCheck, readMikroQuotes, saveMikroCheck, setBossMark } from '../lib/mikroQuotes';
 
 const dmy = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
 const info = (r: MikroQuoteRow) => [dmy(r.date), r.amount != null ? `${trMoney(r.amount)}${r.currency ? ` ${r.currency}` : ''}` : '', r.by].filter(Boolean).join(' · ');
@@ -37,20 +37,25 @@ export const MikroQuoteCheck: React.FC<{
   const touched = useRef(false);
   const [short, setShort] = useState(!!brief);
   /** Son liste gelene kadar (yalnız bildirimden açılışta beklenir) */
+  const [marks, setMarks] = useState<BossMark[]>([]);
+  /** "Patron verdi" seçenekleri açık olan teklif */
+  const [asking, setAsking] = useState('');
+  const [markErr, setMarkErr] = useState('');
   const [wait, setWait] = useState(!!brief);
   // Son yüklenen liste bugünkü tekliflerle yeniden karşılaştırılır (kaldığı yerden devam; yönetici de sonucu görür)
   useEffect(() => {
     let on = true;
-    fetchLastMikroCheck().then(c => { if (on && c && !touched.current) { setRows(c.rows); setFileName(c.fileName); setLast(c); } if (on && (!c || new Date(c.at).toDateString() !== new Date().toDateString())) setShort(false); })
+    const boss = fetchBossMarks().then(m => { if (on) setMarks(m); }, () => { if (on) setMarkErr('"Patron verdi" işaretleri alınamadı, onlar da eksik görünebilir. Pencereyi kapatıp yeniden açın.'); });
+    Promise.all([fetchLastMikroCheck(), boss]).then(([c]) => { if (on && c && !touched.current) { setRows(c.rows); setFileName(c.fileName); setLast(c); } if (on && (!c || new Date(c.at).toDateString() !== new Date().toDateString())) setShort(false); })
       .catch(() => { if (on) setShort(false); }).finally(() => { if (on) setWait(false); });
     return () => { on = false; };
   }, []);
   const save = (name: string, r: MikroQuoteRow[]) => {
     setSaveErr(false);
-    saveMikroCheck(name, r, compareMikroQuotes(r, quotes, customers)).catch(() => setSaveErr(true));
+    saveMikroCheck(name, r, compareMikroQuotes(r, quotes, customers, marks)).catch(() => setSaveErr(true));
   };
   // Pencere açıkken teklif girilince listeden kendiliğinden düşer
-  const res = useMemo(() => (rows ? compareMikroQuotes(rows, quotes, customers) : null), [rows, quotes, customers]);
+  const res = useMemo(() => (rows ? compareMikroQuotes(rows, quotes, customers, marks) : null), [rows, quotes, customers, marks]);
 
   const read = async (f: File) => {
     touched.current = true; setLast(null); setSaveErr(false);
@@ -110,7 +115,7 @@ export const MikroQuoteCheck: React.FC<{
         {r.missing.length > 0 && (
           <section>
             <h4 className="text-sm font-black text-rose-700 mb-1.5">Sistemde yok · {r.missing.length}</h4>
-            <div className={`${box} border-rose-200`}>{r.missing.slice(0, BRIEF).map(m => line(m.row, m.customer.name, undefined, enter(m.customer)))}{more(r.missing.length)}</div>
+            <div className={`${box} border-rose-200`}>{r.missing.slice(0, BRIEF).map(m => line(m.row, m.customer.name, ask(m.row, m.customer), acts(m.row, m.customer)))}{more(r.missing.length)}</div>
           </section>
         )}
         {orders.length > 0 && (
@@ -119,11 +124,33 @@ export const MikroQuoteCheck: React.FC<{
             <div className={`${box} border-amber-200`}>{orders.slice(0, BRIEF).map(m => line(m.row, m.quote.customerName, undefined, open(m.quote)))}{more(orders.length)}</div>
           </section>
         )}
+        {r.boss.length > 0 && <p className="text-xs text-slate-500">{r.boss.length} teklif patronun, eksik sayılmadı.</p>}
         {r.unsure.length > 0 && <p className="text-xs font-semibold text-amber-800">{r.unsure.length} teklifte müşteri kesin değil; tüm listede bakabilirsiniz.</p>}
         <button onClick={() => setShort(false)} className="w-full rounded-xl border border-brand-200 bg-brand-50 text-brand-700 text-sm font-bold py-3">Tüm listeyi aç / yeni liste yükle</button>
       </>
     );
   };
+  // İşaret hemen uygulanır; kaydedilemezse geri alınır
+  const mark = (m: BossMark, on: boolean) => {
+    const same = (x: BossMark) => x.kind === m.kind && x.key === m.key;
+    const put = (yes: boolean) => setMarks(l => (yes ? [...l.filter(x => !same(x)), m] : l.filter(x => !same(x))));
+    setAsking(''); setMarkErr(''); put(on);
+    setBossMark(m, on).catch(() => { put(!on); setMarkErr('Kaydedilemedi, tekrar deneyin.'); });
+  };
+  /** Eksik satırının düğmeleri */
+  const acts = (r: MikroQuoteRow, c: Customer) => (
+    <div className="shrink-0 flex flex-col sm:flex-row-reverse gap-1.5">
+      {enter(c)}
+      <button onClick={() => setAsking(asking === r.no ? '' : r.no)} aria-expanded={asking === r.no} className="px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50">Patron verdi</button>
+    </div>
+  );
+  /** `firm`: müşteri kesinse firma tümden işaretlenebilir */
+  const ask = (r: MikroQuoteRow, c: Customer, firm = true) => asking === r.no && (
+    <div className="mt-2 flex flex-wrap gap-1.5">
+      <button onClick={() => mark({ kind: 'quote', key: r.no, name: c.name, title: r.title }, true)} className="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-800">Yalnız bu teklif</button>
+      {firm && <button onClick={() => mark({ kind: 'firm', key: c.id, name: c.name, title: r.title }, true)} className="px-3 py-2 rounded-xl bg-slate-100 text-xs font-bold text-slate-800">Bu firma hep patronun</button>}
+    </div>
+  );
   const box = 'rounded-xl border divide-y divide-slate-100 bg-white';
 
   return (
@@ -138,6 +165,7 @@ export const MikroQuoteCheck: React.FC<{
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
+          {markErr && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">{markErr}</p>}
           {loading ? (
             <div className="py-16 flex items-center justify-center gap-2 text-sm font-semibold text-slate-500"><Loader2 className="w-5 h-5 animate-spin" />Sonuç hazırlanıyor…</div>
           ) : short && res && rows ? summary(res, rows.length) : (<>
@@ -173,9 +201,9 @@ export const MikroQuoteCheck: React.FC<{
                     <button onClick={copy} className="inline-flex items-center gap-1 text-xs font-bold text-brand-700 px-2 py-1.5 rounded-lg hover:bg-brand-50"><Copy className="w-3.5 h-3.5" />{copied ? 'Kopyalandı' : 'Listeyi kopyala'}</button>
                   </div>
                   <div className={`${box} border-rose-200`}>
-                    {res.missing.map(m => line(m.row, m.customer.name, m.maybe && (
+                    {res.missing.map(m => line(m.row, m.customer.name, <>{m.maybe && (
                       <button onClick={() => onOpenQuote(m.maybe!)} className="text-xs text-left font-semibold text-amber-800 underline underline-offset-2">Bu tarihlerde Mikro numarasız bir teklifi var ({quoteNo(m.maybe) === '-' ? 'no\'suz' : quoteNo(m.maybe)}, {dmy(m.maybe.createdAt.slice(0, 10))}), o olabilir</button>
-                    ), enter(m.customer)))}
+                    )}{ask(m.row, m.customer)}</>, acts(m.row, m.customer)))}
                   </div>
                 </section>
               ) : (
@@ -187,7 +215,7 @@ export const MikroQuoteCheck: React.FC<{
                   <h4 className="text-sm font-black text-amber-800">Bizim müşteri mi? · {res.unsure.length}</h4>
                   <p className="text-xs text-slate-500 mb-1.5">Teklif sistemde yok. Ad benziyor ama kesin değil, siz karar verin.</p>
                   <div className={`${box} border-amber-200`}>
-                    {res.unsure.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde benzeyen: {m.customer.name}</div>, enter(m.customer)))}
+                    {res.unsure.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde benzeyen: {m.customer.name}{ask(m.row, m.customer, false)}</div>, acts(m.row, m.customer)))}
                   </div>
                 </section>
               )}
@@ -230,6 +258,15 @@ export const MikroQuoteCheck: React.FC<{
                     {res.otherFirm.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde: {m.quote.customerName}</div>, open(m.quote)))}
                   </div>
                 </section>
+              )}
+
+              {res.boss.length > 0 && (
+                <details className="rounded-xl border border-slate-200">
+                  <summary className="cursor-pointer p-3 text-xs font-bold text-slate-600">Patronun verdikleri · {res.boss.length} teklif (eksik sayılmadı)</summary>
+                  <div className="divide-y divide-slate-100 border-t border-slate-100">{res.boss.map(m => line(m.row, m.customer.name,
+                    <div className="text-xs font-semibold text-slate-500">{m.mark.kind === 'firm' ? 'Firma hep patronun' : 'Yalnız bu teklif'}</div>,
+                    <button onClick={() => mark(m.mark, false)} className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">Geri al</button>))}</div>
+                </details>
               )}
 
               {res.untracked.length > 0 && (
