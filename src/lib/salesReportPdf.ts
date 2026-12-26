@@ -78,16 +78,19 @@ function columns(k: Kit, y: number, h: number, labels: string[], series: { color
     k.text(t ? compact(t) : '0', x0 - 2, ty + 1, { size: 7, color: MUTE, align: 'right' });
   });
   const gw = w / labels.length, bw = Math.min(6.2, (gw * 0.72) / series.length - 0.5), every = Math.ceil(labels.length / 14);
+  const vals: [string, number, number][] = [];
   labels.forEach((lb, i) => {
     const gx = x0 + gw * i + (gw - bw * series.length - 0.6 * (series.length - 1)) / 2;
     series.forEach((s, si) => {
       const v = s.values[i] || 0, bh = (v / top) * h, x = gx + si * (bw + 0.6);
       k.col(x, base, bw, v > 0 ? Math.max(0.5, bh) : 0, s.color);
-      if (o.label === si && v > 0 && labels.length <= 14) k.text(trNum(v / 1e6, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), x + bw / 2, base - bh - 1.5, { size: 7, bold: true, align: 'center' });
+      if (o.label === si && v > 0 && labels.length <= 14) vals.push([trNum(v / 1e6, { minimumFractionDigits: 1, maximumFractionDigits: 1 }), x + bw / 2, base - bh - 1.5]);
     });
     if (i % every === 0) k.text(lb, x0 + gw * i + gw / 2, base + 4.4, { size: 7.5, color: TEXT, align: 'center' });
   });
   if (o.goal) { const gy = base - (o.goal / top) * h; k.line(x0, gy, R, gy, TEXT, 0.35, [1.8, 1.2]); }
+  // Rakam hedef çizgisinin üstüne gelirse altı beyazlanır (çizgi rakamı kesmesin)
+  vals.forEach(([t, x, ty]) => { if (o.goal) { const w2 = k.width(t, 7) + 1.6; k.rect(x - w2 / 2, ty - 2.3, w2, 2.9, '#FFFFFF'); } k.text(t, x, ty, { size: 7, bold: true, align: 'center' }); });
   return base + 8;
 }
 
@@ -156,11 +159,12 @@ function cover(k: Kit, r: SalesReport, by: { name: string; title: string }, logo
   k.text(tail, L, 90, { size: 25, color: '#CFE3F5' });
   if (ms.length > 1) k.text('Aylık onaylanan satış', L, 104, { size: 8.5, color: '#8FB4D6' });
   k.line(L, 222, R, 222, '#2B5A8E', 0.25);
-  const facts: [string, string][] = [['Onaylanan satış', tl(r.cur.okAmt)], ['Tahsilat', tl(r.cur.col)], ['Satış oranı (adet)', pct(r.winN)]];
+  const facts: [string, string][] = [['Onaylanan satış', tl(r.cur.okAmt)], ['Tahsilat', tl(r.cur.col)], ['Satış oranı', pct(r.winN)]];
   [L, L + 68, L + 132].forEach((x, i) => {
     k.text(facts[i][0], x, 231, { size: 8.5, color: '#8FB4D6' });
     k.text(facts[i][1], x, 238.5, { size: 14, bold: true, color: '#FFFFFF' });
   });
+  if (r.cur.n) k.text(`${trNum(r.cur.n)} teklifin ${trNum(r.cur.okN)} tanesi`, L + 132, 244, { size: 8.5, color: '#8FB4D6' });
   k.text(by.name, L, 268, { size: 10.5, bold: true, color: '#FFFFFF' });
   k.text(by.title, L, 273.5, { size: 8.5, color: '#8FB4D6' });
   k.text(r.text, R, 268, { size: 10.5, bold: true, color: '#FFFFFF', align: 'right' });
@@ -202,7 +206,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   y += 6; k.line(L, y, R, y); y += 8;
   const facts: [string, string, string][] = [
     ['Verilen teklif', tl(cur.amt), `${trNum(cur.n)} teklif, ${trNum(cur.firms)} firma`],
-    ['Satış oranı (adet)', pct(r.winN), `${trNum(cur.okN)} teklif satışa döndü`],
+    ['Satış oranı', pct(r.winN), `${trNum(cur.okN)} teklif satışa döndü`],
     ['Satın alan firma', trNum(cur.okFirms), r.fresh.length ? `${trNum(r.fresh.filter(f => f.okN).length)} tanesi ilk kez aldı` : `${trNum(cur.firms)} firmaya teklif verildi`],
     ['Tahsilat', tl(cur.col), `${trNum(cur.colN)} tahsilat`],
     ['Saha harcaması', tl(cur.exp), `${trNum(cur.expN)} kayıt`],
@@ -265,7 +269,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   if (on('compare') && prev) {
     const ya = prev.from.slice(0, 4), yb = prev.curFrom.slice(0, 4);
     y = page('Geçen yılla karşılaştırma', r.headline.compare, prev.full ? `${longDate(prev.from)} – ${longDate(prev.to)} ile ${longDate(prev.curFrom)} – ${longDate(prev.curTo)} karşılaştırıldı.`
-      : `Uygulamada ${longDate(r.first)} öncesine ait kayıt yok. Bu yüzden yalnız iki yılda da kayıt olan tarihler karşılaştırıldı: ${longDate(prev.from)} – ${longDate(prev.to)} ile ${longDate(prev.curFrom)} – ${longDate(prev.curTo)}.`);
+      : `Uygulamada ${longDate(r.first)} öncesine ait kayıt yok. Karşılaştırma bu tarihten başlıyor: ${longDate(prev.from)} – ${longDate(prev.to)} ile ${longDate(prev.curFrom)} – ${longDate(prev.curTo)}.`);
     legend(k, L, y, [{ label: `${ya} onaylanan satış`, color: PALE }, { label: `${yb} onaylanan satış`, color: BLUE }]);
     y = columns(k, y + 9, 78, prev.months.map(m => m.label), [{ color: PALE, values: prev.months.map(m => m.a.okAmt) }, { color: BLUE, values: prev.months.map(m => m.b.okAmt) }], { label: 1 });
     y += 9;

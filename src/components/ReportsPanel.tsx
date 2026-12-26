@@ -339,7 +339,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         </div>
 
         {prev && (
-          <Section name="Geçen yılla karşılaştırma" title={r.headline.compare} note={<>{trDate(prev.from)} – {trDate(prev.to)} ile {trDate(prev.curFrom)} – {trDate(prev.curTo)}.{!prev.full && ' Yalnız iki yılda da kayıt olan tarihler.'}</>}>
+          <Section name="Geçen yılla karşılaştırma" title={r.headline.compare} note={<>{trDate(prev.from)} – {trDate(prev.to)} ile {trDate(prev.curFrom)} – {trDate(prev.curTo)}.{!prev.full && ' Uygulamadaki ilk teklifin tarihinden başlar.'}</>}>
             <div className="grid gap-6 xl:grid-cols-2">
               <div className="min-w-0">
                 <Legend items={[{ label: `${prev.from.slice(0, 4)} satış`, color: PALE }, { label: `${prev.curFrom.slice(0, 4)} satış`, color: BLUE }]} />

@@ -134,10 +134,9 @@ export function buildSalesReport(input: {
   };
   const months = monthsOf(from, to);
 
-  // Geçen yıl: yalnız iki yılda da kayıt olan tarihler (ilk teklif 08.2025 ise 2026 da 08'den karşılaştırılır)
+  // Geçen yıl: ilk teklifin tarihinden (05.08.2025) başlar; tahsilat/harcama kaydı daha geç başladıysa dipnotta yazılır (kullanıcı istedi)
   const minDate = (l: { date: string }[]) => l.reduce((m, x) => (x.date && x.date < m ? x.date : m), '9999-12-31');
-  const starts = [firstQuote, minDate(cols), minDate(exps)].filter(d => d < '9999').sort();
-  const cmpFrom = [from, starts.length ? shiftYear(starts[starts.length - 1], 1) : '9999-12-31'].sort()[1];
+  const cmpFrom = [from, firstQuote < '9999' ? shiftYear(firstQuote, 1) : '9999-12-31'].sort()[1];
   let prev: { from: string; to: string; curFrom: string; curTo: string; full: boolean; a: Totals; b: Totals; months: { label: string; a: MonthRow; b: MonthRow }[] } | null = null;
   if (period.kind !== 'all' && cmpFrom <= to) {
     const pFrom = shiftYear(cmpFrom, -1), pTo = shiftYear(to, -1);
@@ -293,13 +292,14 @@ export function buildSalesReport(input: {
 
   // Sıradaki yıl: yıl raporunda "2027 için"
   const planTitle = period.kind === 'year' ? `${period.year + 1} için öne çıkanlar` : 'Önümüzdeki dönem için öne çıkanlar';
+  const late = prev ? ([['tahsilat', minDate(cols)], ['harcama', minDate(exps)]] as [string, string][]).filter(([, d]) => d < '9999' && d > prev!.from && d <= prev!.to && prev!.from <= first) : [];
   const notes = [
     'Satış, bu dönemde verilip müşterinin onayladığı tekliflerin KDV dahil tutarıdır; teklifin veriliş tarihine göre aylara yazılır.',
     `Dövizli teklifler güncel kurla TL'ye çevrilir (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}); kur değişince eski ayların TL tutarı da değişir.`,
     'Satış oranı, satışa dönen tekliflerin verilen tekliflere oranıdır.',
     'Tahsilat, dönemde müşterilerden alınan bütün ödemelerdir (iade hariç); önceki dönemin alacağını ve teklifsiz satışları da içerebilir, bu yüzden satışla birebir karşılaştırılmaz.',
     ...(fresh.length ? [`Yeni müşteri, uygulamadaki ilk teklifi ya da tahsilatı bu dönemde olan firmadır (eskiden çalışıldığı bilinenler hariç); kayıtlar ${longDate(first)} tarihinde başlıyor.`] : []),
-    ...(prev ? [`Geçen yılla karşılaştırma yalnız iki yılda da kayıt olan tarihleri kapsar: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}.`] : []),
+    ...(prev ? [`Geçen yılla karşılaştırma uygulamadaki ilk teklifin tarihinden başlar: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}.${late.length ? ` Geçen yılın ${late.map(([n, d]) => `ilk ${n} kaydı ${trDate(d)}`).join(', ')}.` : ''}`] : []),
     ...(products.itemN < cur.okN ? [`Ürün sıralaması kalemleri kayıtlı ${trNum(products.itemN)} onaylı tekliften hesaplandı (toplam ${trNum(cur.okN)}).`] : []),
   ];
 
@@ -312,7 +312,7 @@ export type SalesReport = ReturnType<typeof buildSalesReport>;
 export function compareRows(p: NonNullable<SalesReport['prev']>): { label: string; a: string; b: string; d: string; good: boolean | null }[] {
   const row = (label: string, a: number, b: number, f: (v: number) => string, up: boolean | null = true) => ({ label, a: f(a), b: f(b), d: deltaShort(b, a), good: up === null || a === b || !(a > 0) ? null : (b > a) === up });
   const n = (v: number) => trNum(v), { a, b } = p;
-  const wa = ratio(a.okN, a.n), wb = ratio(b.okN, b.n), pts = Math.round((wb - wa) * 100);
+  const wa = ratio(a.okN, a.n), wb = ratio(b.okN, b.n), pts = Math.round(wb * 100) - Math.round(wa * 100);
   return [
     row('Onaylanan satış', a.okAmt, b.okAmt, tl),
     row('Satışa dönen teklif', a.okN, b.okN, n),
