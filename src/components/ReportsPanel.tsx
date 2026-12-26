@@ -361,7 +361,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           </Section>
         )}
 
-        <Section name="Müşteriler" title={r.headline.firms} note={`Onaylanan satışa göre sıralı.${r.fresh.length ? ` İlk kez teklif verilen firma: ${trNum(r.fresh.length)}.` : ''}${r.hidden.n ? ` Kara listedeki ${trNum(r.hidden.n)} firma (${tl(r.hidden.amt)}) listede yok.` : ''}`}
+        <Section name="Müşteriler" title={r.headline.firms} note={`Onaylanan satışa göre sıralı.${r.fresh.length ? ` Yeni firma: ${trNum(r.fresh.length)}.` : ''}${r.hidden.n ? ` Kara listedeki ${trNum(r.hidden.n)} firma (${tl(r.hidden.amt)}) listede yok.` : ''}`}
           right={<label className="relative w-full sm:w-64"><Search className="w-4 h-4 text-[#5E7491] absolute left-3 top-1/2 -translate-y-1/2" /><input value={q} onChange={e => setQ(e.target.value)} placeholder="Firma ya da şehir ara" aria-label="Firma ya da şehir ara" className="w-full h-10 pl-9 pr-3 rounded-xl border border-[#DCE6F0] text-sm placeholder:text-[#5E7491] focus:outline-none focus:border-[#006DBB]" /></label>}>
           <div className="divide-y divide-[#E8EEF5]">
             <div className="hidden lg:grid grid-cols-[2rem_minmax(0,1fr)_7rem_6rem_9rem_9rem_3.5rem] gap-3 pb-2 text-xs text-[#5E7491]"><span /><span>Firma</span><span>Şehir</span><span className="text-right">Teklif / satış</span><span className="text-right">Tahsilat</span><span className="text-right">Satış</span><span className="text-right">Pay</span></div>
