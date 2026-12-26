@@ -51,7 +51,7 @@ function waits(n: HomeNotif, c: PendingCtx): boolean {
     return th ? openAsk(th.msgs, c.meId).length > 0 : !n.read;
   }
   // Kayda bağlı olmayanlar: okunana kadar
-  return !n.read && /Yeni cihaz|Bekleyen işlerin/i.test(t);
+  return !n.read && /Yeni cihaz|Bekleyen işlerin|Mikro teklif kontrolü zamanı/i.test(t);
 }
 
 /** Senden bekleyenler (aynı kayıt için yalnız en yenisi) ve geri kalanlar; `items` yeniden eskiye */

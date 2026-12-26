@@ -1,36 +1,53 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, CheckCircle2, Copy, FileUp, Loader2, Plus, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { trMoney } from '../lib/num';
 import { quoteNo, viewStatus } from '../lib/quoteRules';
-import { MikroQuoteRow, compareMikroQuotes, readMikroQuotes } from '../lib/mikroQuotes';
+import { MikroQuoteRow, compareMikroQuotes, fetchLastMikroCheck, readMikroQuotes, saveMikroCheck } from '../lib/mikroQuotes';
 
 const dmy = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
 const info = (r: MikroQuoteRow) => [dmy(r.date), r.amount != null ? `${trMoney(r.amount)}${r.currency ? ` ${r.currency}` : ''}` : '', r.by].filter(Boolean).join(' · ');
 const stateText = (r: MikroQuoteRow) => (r.closed ? 'Siparişe alınmış' : r.partial ? 'Bir kısmı siparişe alınmış' : r.closed === false ? 'Beklemede' : '');
 const SYS: Record<string, string> = { gonderildi: 'Beklemede', pasif: 'Pasif', iptal: 'İptal' };
 
-/** Mikro teklif listesini sistemle karşılaştırır: girilmemiş teklifleri gösterir (hiçbir şey kaydetmez) */
+/** Mikro teklif listesini sistemle karşılaştırır: girilmemiş teklifleri gösterir (teklifleri değiştirmez; son liste saklanır) */
 export const MikroQuoteCheck: React.FC<{
   /** Tüm teklifler (kontrol bekleyen ve iptaller dahil) */
   quotes: Quote[];
   customers: Customer[];
   /** Teklif formunu bu müşteriyle açar (yetki yoksa verilmez) */
+  /** Son kontrolü kimin yaptığını yazmak için */
+  meId: string;
   onNewQuote?: (c: Customer) => void;
   onOpenQuote: (q: Quote) => void;
   onClose: () => void;
-}> = ({ quotes, customers, onNewQuote, onOpenQuote, onClose }) => {
+}> = ({ quotes, customers, meId, onNewQuote, onOpenQuote, onClose }) => {
   const [rows, setRows] = useState<MikroQuoteRow[] | null>(null);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [copied, setCopied] = useState(false);
+  /** Ekrandaki sonuç daha önce yüklenen listeden mi */
+  const [last, setLast] = useState<{ by: string; at: string } | null>(null);
+  const [saveErr, setSaveErr] = useState(false);
+  const touched = useRef(false);
+  // Son yüklenen liste bugünkü tekliflerle yeniden karşılaştırılır (kaldığı yerden devam; yönetici de sonucu görür)
+  useEffect(() => {
+    let on = true;
+    fetchLastMikroCheck().then(c => { if (on && c && !touched.current) { setRows(c.rows); setFileName(c.fileName); setLast(c); } }).catch(() => undefined);
+    return () => { on = false; };
+  }, []);
+  const save = (name: string, r: MikroQuoteRow[]) => {
+    setSaveErr(false);
+    saveMikroCheck(name, r, compareMikroQuotes(r, quotes, customers)).catch(() => setSaveErr(true));
+  };
   // Pencere açıkken teklif girilince listeden kendiliğinden düşer
   const res = useMemo(() => (rows ? compareMikroQuotes(rows, quotes, customers) : null), [rows, quotes, customers]);
 
   const read = async (f: File) => {
+    touched.current = true; setLast(null); setSaveErr(false);
     setBusy(true); setErr(''); setRows(null); setCopied(false); setFileName(f.name);
-    try { setRows(await readMikroQuotes(f, quotes, customers)); }
+    try { const r = await readMikroQuotes(f, quotes, customers); setRows(r); save(f.name, r); }
     catch (e) { setErr(e instanceof Error ? e.message : 'Dosya okunamadı.'); }
     finally { setBusy(false); }
   };
@@ -80,10 +97,12 @@ export const MikroQuoteCheck: React.FC<{
             <input type="file" accept=".pdf,.xlsx,.xls" disabled={busy} className="hidden" onChange={e => { const f = e.target.files?.[0]; if (f) read(f); e.target.value = ''; }} />
           </label>
           {err && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{err}</p>}
+          {last && <p className="text-xs text-slate-500">Son kontrol: <b>{last.by === meId ? 'siz' : 'ekip'}</b> · {new Date(last.at).toLocaleString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })} · sonuç şu anki tekliflere göre. Yeni liste için yukarıdan dosya seçin.</p>}
+          {saveErr && rows && <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2.5">Sonuç kaydedilemedi, cumartesi bildirimi bunu görmez. <button onClick={() => save(fileName, rows)} className="font-bold underline">Tekrar dene</button></p>}
           {!res && !err && (
             <p className="text-xs text-slate-500 leading-relaxed">
               Mikro'dan istediğiniz tarihlerin (ör. bu haftanın) teklif listesini alıp yükleyin. Listede <b>teklif no</b>, <b>cari ünvanı</b> ve varsa <b>cari kodu, tarih, durum</b> olsun.
-              Teklif numaraları sistemle karşılaştırılır, yalnız sistemdeki müşterilerin eksik teklifleri gösterilir. "Durum" sütunu varsa siparişe alınanlar (Kapalı) da onaylılarla karşılaştırılır. Hiçbir kayıt değişmez.
+              Teklif numaraları sistemle karşılaştırılır, yalnız sistemdeki müşterilerin eksik teklifleri gösterilir. "Durum" sütunu varsa siparişe alınanlar (Kapalı) da onaylılarla karşılaştırılır. Teklifler değişmez.
             </p>
           )}
 
@@ -93,6 +112,7 @@ export const MikroQuoteCheck: React.FC<{
                 <span className="px-2.5 py-1 rounded-full bg-slate-100 font-bold text-slate-700">Listede {rows.length} teklif{span ? ` · ${span}` : ''}</span>
                 <span className="px-2.5 py-1 rounded-full bg-emerald-50 font-bold text-emerald-700">{res.found} sistemde var</span>
                 <span className={`px-2.5 py-1 rounded-full font-bold ${res.missing.length ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'}`}>{res.missing.length} eksik</span>
+                {res.notApproved.length + res.notProcessed.length > 0 && <span className="px-2.5 py-1 rounded-full bg-amber-50 font-bold text-amber-800">{res.notApproved.length + res.notProcessed.length} siparişe alınmamış</span>}
                 {res.unsure.length > 0 && <span className="px-2.5 py-1 rounded-full bg-amber-50 font-bold text-amber-800">{res.unsure.length} emin değil</span>}
               </div>
 
@@ -128,6 +148,16 @@ export const MikroQuoteCheck: React.FC<{
                   <p className="text-xs text-slate-500 mb-1.5">Mikro'da Kapalı. Teklifi açıp Onaylandı yapabilirsiniz; işaretlenince listeden düşer.</p>
                   <div className={`${box} border-amber-200`}>
                     {res.notApproved.map(m => line(m.row, m.quote.customerName, <span className="ml-1 text-[11px] font-bold text-amber-800">Sistem: {SYS[viewStatus(m.quote)] || m.quote.status}</span>, open(m.quote)))}
+                  </div>
+                </section>
+              )}
+
+              {res.notProcessed.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-amber-800">Onaylı ama siparişe alınmamış · {res.notProcessed.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Mikro'da Kapalı, sistemde "Siparişe aldım" denmemiş. Teklifi açıp işaretleyin.</p>
+                  <div className={`${box} border-amber-200`}>
+                    {res.notProcessed.map(m => line(m.row, m.quote.customerName, undefined, open(m.quote)))}
                   </div>
                 </section>
               )}
