@@ -2,11 +2,13 @@ import React, { useMemo, useState } from 'react';
 import { AlertCircle, CheckCircle2, Copy, FileUp, Loader2, Plus, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { trMoney } from '../lib/num';
-import { quoteNo } from '../lib/quoteRules';
+import { quoteNo, viewStatus } from '../lib/quoteRules';
 import { MikroQuoteRow, compareMikroQuotes, readMikroQuotes } from '../lib/mikroQuotes';
 
 const dmy = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
 const info = (r: MikroQuoteRow) => [dmy(r.date), r.amount != null ? `${trMoney(r.amount)}${r.currency ? ` ${r.currency}` : ''}` : '', r.by].filter(Boolean).join(' · ');
+const stateText = (r: MikroQuoteRow) => (r.closed ? 'Siparişe alınmış' : r.partial ? 'Bir kısmı siparişe alınmış' : r.closed === false ? 'Beklemede' : '');
+const SYS: Record<string, string> = { gonderildi: 'Beklemede', pasif: 'Pasif', iptal: 'İptal' };
 
 /** Mikro teklif listesini sistemle karşılaştırır: girilmemiş teklifleri gösterir (hiçbir şey kaydetmez) */
 export const MikroQuoteCheck: React.FC<{
@@ -39,7 +41,7 @@ export const MikroQuoteCheck: React.FC<{
   }, [rows]);
 
   const copy = async () => {
-    const text = `Sisteme girilmemiş teklifler${span ? ` (${span})` : ''}\n${res!.missing.map(m => [m.row.no, m.customer.name, info(m.row)].filter(Boolean).join(' · ')).join('\n')}`;
+    const text = `Sisteme girilmemiş teklifler${span ? ` (${span})` : ''}\n${res!.missing.map(m => [m.row.no, m.customer.name, info(m.row), stateText(m.row)].filter(Boolean).join(' · ')).join('\n')}`;
     try { await navigator.clipboard.writeText(text); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { setErr('Kopyalanamadı.'); }
   };
 
@@ -48,6 +50,7 @@ export const MikroQuoteCheck: React.FC<{
       <div className="min-w-0 flex-1">
         <div className="text-sm leading-snug break-words"><b className="text-[#173F73] tabular-nums">{r.no}</b> <span className="font-semibold text-slate-800">{name}</span></div>
         {info(r) && <div className="text-xs text-slate-500 tabular-nums">{info(r)}</div>}
+        {stateText(r) && <span className={`inline-block mt-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold ${r.closed ? 'bg-emerald-50 text-emerald-700' : 'bg-sky-50 text-sky-700'}`}>Mikro: {stateText(r)}</span>}
         {extra}
       </div>
       {right}
@@ -56,6 +59,7 @@ export const MikroQuoteCheck: React.FC<{
   const enter = (c: Customer) => onNewQuote && (
     <button onClick={() => onNewQuote(c)} className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"><Plus className="w-3.5 h-3.5" />Teklif gir</button>
   );
+  const open = (q: Quote) => <button onClick={() => onOpenQuote(q)} className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">Aç</button>;
   const box = 'rounded-xl border divide-y divide-slate-100 bg-white';
 
   return (
@@ -78,8 +82,8 @@ export const MikroQuoteCheck: React.FC<{
           {err && <p className="text-sm text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2.5">{err}</p>}
           {!res && !err && (
             <p className="text-xs text-slate-500 leading-relaxed">
-              Mikro'dan istediğiniz tarihlerin (ör. bu haftanın) teklif listesini alıp yükleyin. Listede <b>teklif no</b>, <b>cari ünvanı</b> ve varsa <b>cari kodu, tarih, tutar</b> olsun.
-              Teklif numaraları sistemle karşılaştırılır, yalnız sistemdeki müşterilerin eksik teklifleri gösterilir. Hiçbir kayıt değişmez.
+              Mikro'dan istediğiniz tarihlerin (ör. bu haftanın) teklif listesini alıp yükleyin. Listede <b>teklif no</b>, <b>cari ünvanı</b> ve varsa <b>cari kodu, tarih, durum</b> olsun.
+              Teklif numaraları sistemle karşılaştırılır, yalnız sistemdeki müşterilerin eksik teklifleri gösterilir. "Durum" sütunu varsa siparişe alınanlar (Kapalı) da onaylılarla karşılaştırılır. Hiçbir kayıt değişmez.
             </p>
           )}
 
@@ -118,13 +122,32 @@ export const MikroQuoteCheck: React.FC<{
                 </section>
               )}
 
+              {res.notApproved.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-amber-800">Siparişe alınmış, sistemde onaylı değil · {res.notApproved.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Mikro'da Kapalı. Teklifi açıp Onaylandı yapabilirsiniz; işaretlenince listeden düşer.</p>
+                  <div className={`${box} border-amber-200`}>
+                    {res.notApproved.map(m => line(m.row, m.quote.customerName, <span className="ml-1 text-[11px] font-bold text-amber-800">Sistem: {SYS[viewStatus(m.quote)] || m.quote.status}</span>, open(m.quote)))}
+                  </div>
+                </section>
+              )}
+
+              {res.stillOpen.length > 0 && (
+                <section>
+                  <h4 className="text-sm font-black text-sky-800">Sistemde onaylı, Mikro'da açık · {res.stillOpen.length}</h4>
+                  <p className="text-xs text-slate-500 mb-1.5">Sipariş Mikro'ya henüz işlenmemiş ya da bir kısmı kalmış olabilir.</p>
+                  <div className={`${box} border-sky-200`}>
+                    {res.stillOpen.map(m => line(m.row, m.quote.customerName, undefined, open(m.quote)))}
+                  </div>
+                </section>
+              )}
+
               {res.otherFirm.length > 0 && (
                 <section>
                   <h4 className="text-sm font-black text-amber-800">Numara başka müşteride · {res.otherFirm.length}</h4>
                   <p className="text-xs text-slate-500 mb-1.5">Teklif no sistemde yanlış yazılmış ya da müşteri yanlış seçilmiş olabilir.</p>
                   <div className={`${box} border-amber-200`}>
-                    {res.otherFirm.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde: {m.quote.customerName}</div>,
-                      <button onClick={() => onOpenQuote(m.quote)} className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">Aç</button>))}
+                    {res.otherFirm.map(m => line(m.row, m.row.title, <div className="text-xs font-semibold text-amber-800">Sistemde: {m.quote.customerName}</div>, open(m.quote)))}
                   </div>
                 </section>
               )}

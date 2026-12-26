@@ -5,8 +5,8 @@
 import { Customer, Quote } from '../types';
 import { nameKey } from './cariInfo';
 import { foldName } from './customerInsights';
-import { matchCustomer, pdfPagesWithItems } from './pdfQuote';
-import { revBase } from './quoteRules';
+import { GENERIC, matchCustomer, pdfPagesWithItems } from './pdfQuote';
+import { revBase, revOf } from './quoteRules';
 import { supabase } from './supabase';
 import { readXlsxRows } from './xlsxRead';
 
@@ -20,6 +20,10 @@ export interface MikroQuoteRow {
   currency?: string;
   /** Teklifi veren / plasiyer (listede varsa) */
   by?: string;
+  /** Mikro "Durum": Kapalı = siparişe alınmış, Açık = beklemede */
+  closed?: boolean;
+  /** Açık ama bir kısmı siparişe alınmış (tamamlanan miktar var) */
+  partial?: boolean;
 }
 
 export interface MikroCompare {
@@ -29,6 +33,10 @@ export interface MikroCompare {
   unsure: { row: MikroQuoteRow; customer: Customer }[];
   /** Numara sistemde var ama başka müşteride (yanlış yazılmış numara olabilir) */
   otherFirm: { row: MikroQuoteRow; quote: Quote }[];
+  /** Mikro'da siparişe alınmış (Kapalı), sistemde onaylı değil */
+  notApproved: { row: MikroQuoteRow; quote: Quote }[];
+  /** Sistemde onaylı, Mikro'da hâlâ açık (sipariş Mikro'ya işlenmemiş olabilir) */
+  stillOpen: { row: MikroQuoteRow; quote: Quote }[];
   /** Sistemde kayıtlı olanların sayısı */
   found: number;
   /** Müşterisi sistemde olmayanlar (sayılmaz) */
@@ -87,8 +95,8 @@ export function rowsFromGrid(grid: Grid, quotes: Pick<Quote, 'quoteNumber'>[], c
   const noCol = best(cols.map(i => {
     const r = share(i, inRange);
     if (r < 0.4) return 0;
-    const title = /(teklif|evrak|belge).*(no|sira)|^(sira|teklif) ?no|^no$/.test(h[i]) ? 1 : /kod|tarih|tutar|toplam/.test(h[i]) ? -1 : 0;
-    return r + share(i, s => known.has(noOf(s))) + title - (/teklif|evrak|belge/.test(h[i]) ? 0 : share(i, s => codes.has(codeKey(s))));
+    const title = /(teklif|evrak|belge).*(no|sira)|^(sira|teklif) ?no|^(sira|no)$/.test(h[i]) ? 1 : /kod|tarih|tutar|toplam/.test(h[i]) ? -1 : 0;
+    return r + share(i, s => known.has(noOf(s))) + title - (/teklif|evrak|belge|^sira/.test(h[i]) ? 0 : share(i, s => codes.has(codeKey(s))));
   }), 0.4);
   if (noCol < 0) return [];
   const body = grid.map((r, i) => ({ r, i })).filter(x => x.i > head && inRange(x.r.cells[noCol] || ''));
@@ -97,16 +105,20 @@ export function rowsFromGrid(grid: Grid, quotes: Pick<Quote, 'quoteNumber'>[], c
   const exact = exactMatcher(customers);
   const others = cols.filter(i => i !== noCol);
   const score = (f: (i: number) => number) => cols.map(i => (others.includes(i) ? f(i) : 0));
-  const codeCol = best(score(i => (/kod/.test(h[i]) && !/stok|urun|malzeme|temsilci|plasiyer|satici|proje|depo/.test(h[i]) ? 0.5 : 0) + 2 * bodyShare(i, s => codes.has(codeKey(s)))), 0.4);
+  const codeCol = best(score(i => (/kod/.test(h[i]) && !/stok|urun|malzeme|temsilci|plasiyer|satici|proje|depo|sorumlu|isemri/.test(h[i]) ? 0.5 : 0) + 2 * bodyShare(i, s => codes.has(codeKey(s)))), 0.4);
   const nameCol = best(score(i => {
     const text = bodyShare(i, hasText);
+    // Her satırda aynı olan ad müşteri değildir (Mikro'daki "Firma unvanı" = bizim firma)
+    if (body.length > 3 && new Set(body.map(x => x.r.cells[i])).size === 1) return 0;
     return i === codeCol || text < 0.4 ? 0 : text * 0.5 + 3 * bodyShare(i, s => !!exact(s)) + (/unvan|cari|musteri|firma/.test(h[i]) && !/kod|temsilci|grup/.test(h[i]) ? 1 : 0);
   }), 0.2);
   const dateCol = best(score(i => (/tarih/.test(h[i]) && !/teslim|vade|gecerli|bitis|onay/.test(h[i]) ? 1 : 0) + bodyShare(i, s => !!dateOf(s))), 0.5);
   const head1 = (...res: RegExp[]) => { for (const re of res) { const i = others.find(k => re.test(h[k]) && !/kod/.test(h[k])); if (i !== undefined) return i; } return -1; };
   const amountCol = head1(/genel ?toplam|yekun/, /kdv ?(li|dahil)/, /toplam/, /tutar|meblag/);
   const curCol = head1(/doviz|para bir|cinsi?$/);
-  const byCol = head1(/teklifi veren|hazirlayan|plasiyer|temsilci|satici|personel|kullanici/);
+  const byCol = head1(/teklifi veren|hazirlayan|plasiyer|temsilci|satici|personel|kullanici|sorumlu/);
+  const stateCol = head1(/^durum/);
+  const doneCol = head1(/tamamlanan/);
 
   const out = new Map<string, MikroQuoteRow>();
   body.forEach(({ r, i }, k) => {
@@ -122,7 +134,9 @@ export function rowsFromGrid(grid: Grid, quotes: Pick<Quote, 'quoteNumber'>[], c
       // PDF'te sağa yaslı tutarlar sütunlara dağılır: satırdaki son kuruşlu rakam
       amount: amountOf(g(amountCol)) ?? (r.near !== undefined ? amountOf([...r.cells].reverse().find(c => /,\d{2}$/.test(c || ''))) : undefined),
       currency: currencyOf(g(curCol)) || currencyOf(g(amountCol)), by: g(byCol) || undefined,
+      closed: /^kapali/.test(foldName(g(stateCol))) ? true : /^acik/.test(foldName(g(stateCol))) ? false : undefined,
     };
+    if (row.closed === false && (amountOf(g(doneCol)) || 0) > 0) row.partial = true;
     const prev = out.get(no);
     if (!prev) out.set(no, row);
     // Liste kalem kalemse aynı numara tekrar eder: tutar satır tutarı olabilir, gösterilmez
@@ -209,11 +223,20 @@ function exactMatcher(customers: Customer[]) {
   };
 }
 
+const words = (s: string) => foldName(s).split(/[^a-z0-9]+/).filter(w => w.length >= 3);
+/** Müşteri adının ayırt edici kelimeleri ünvanda tam geçiyor mu ("Arma" ↔ "ARMAĞAN" benzer sayılmasın) */
+const sameWords = (title: string, name: string) => {
+  const t = new Set(words(title)), key = words(name).filter(w => !GENERIC.has(w));
+  return key.length ? key.every(w => t.has(w)) : nameKey(title).startsWith(nameKey(name));
+};
+
 const DAY = 864e5;
 
 export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], customers: Customer[]): MikroCompare {
-  const byNo = new Map<string, Quote>();
-  for (const q of quotes) { const n = noOf(revBase(q.quoteNumber)); if (n && !/^EK-/i.test(q.quoteNumber)) byNo.set(n, q); }
+  const byNo = new Map<string, Quote[]>();
+  for (const q of quotes) { const n = noOf(revBase(q.quoteNumber)); if (n && !/^EK-/i.test(q.quoteNumber)) (byNo.get(n) || byNo.set(n, []).get(n)!).push(q); }
+  // Aynı numaranın eski sürümü ayrı kayıtsa: onaylı olan, yoksa en yeni revize
+  const pick = (no: string) => byNo.get(no)?.sort((a, b) => Number(b.status === 'onaylandi') - Number(a.status === 'onaylandi') || revOf(b.quoteNumber) - revOf(a.quoteNumber))[0];
   const byCode = new Map(customers.filter(c => c.mikroCode).map(c => [codeKey(c.mikroCode), c]));
   const byName = new Map(customers.map(c => [nameKey(c.name), c]));
   const exact = exactMatcher(customers);
@@ -222,18 +245,20 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
   // Bu listede sistemde bulunan teklifler, Mikro ünvanının hangi müşteri olduğunu da söyler
   const learned = new Map<string, Customer>();
   for (const r of rows) {
-    const q = byNo.get(r.no), c = q && byName.get(nameKey(q.customerName));
+    const q = pick(r.no), c = q && byName.get(nameKey(q.customerName));
     if (c && similar(r.title, c.name)) learned.set(nameKey(r.title), c);
   }
   const sure = (r: MikroQuoteRow) => (r.code && byCode.get(codeKey(r.code))) || exact(r.title) || learned.get(nameKey(r.title));
 
-  const out: MikroCompare = { missing: [], unsure: [], otherFirm: [], found: 0, foreign: [] };
+  const out: MikroCompare = { missing: [], unsure: [], otherFirm: [], notApproved: [], stillOpen: [], found: 0, foreign: [] };
   for (const row of rows) {
     const c = sure(row);
-    const q = byNo.get(row.no);
+    const q = pick(row.no);
     if (q) {
       out.found++;
       if (c && nameKey(q.customerName) !== nameKey(c.name) && !similar(row.title, q.customerName)) out.otherFirm.push({ row, quote: q });
+      else if (row.closed && q.status !== 'onaylandi') out.notApproved.push({ row, quote: q });
+      else if (row.closed === false && q.status === 'onaylandi') out.stillOpen.push({ row, quote: q });
       continue;
     }
     if (c) {
@@ -243,11 +268,11 @@ export function compareMikroQuotes(rows: MikroQuoteRow[], quotes: Quote[], custo
       continue;
     }
     // Kodu olan satır, kodu bilinen başka bir müşteriye adından bağlanmaz
-    const name = row.title && matchCustomer(row.title, customers.filter(x => !row.code || !x.mikroCode).map(x => x.name));
+    const name = row.title && matchCustomer(row.title, customers.filter(x => (!row.code || !x.mikroCode) && sameWords(row.title, x.name)).map(x => x.name));
     const guess = name ? customers.find(x => x.name === name) : undefined;
     if (guess) out.unsure.push({ row, customer: guess }); else out.foreign.push(row);
   }
   const desc = (a: { row: MikroQuoteRow }, b: { row: MikroQuoteRow }) => Number(b.row.no) - Number(a.row.no);
-  out.missing.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc);
+  out.missing.sort(desc); out.unsure.sort(desc); out.otherFirm.sort(desc); out.notApproved.sort(desc); out.stillOpen.sort(desc);
   return out;
 }
