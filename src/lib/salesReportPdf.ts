@@ -1,5 +1,5 @@
 /**
- * Yıl sonu / dönem raporu PDF'i (v1.69.0): sayfa resmi değil gerçek yazı ve çizim (jsPDF + Arimo), büyütünce bulanmaz.
+ * Yıl sonu / dönem raporu PDF'i (v1.70.0): sayfa resmi değil gerçek yazı ve çizim (jsPDF + Arimo), büyütünce bulanmaz.
  * Her sayfa tek konu: üstte bölüm adı, altında sonucu söyleyen başlık, sonra grafik ya da tablo.
  * Ölçüler mm (A4 dik), y yazıların taban çizgisidir.
  */
@@ -276,7 +276,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Müşteriler ----
   if (on('firms') && r.buyers.length) {
-    y = page('Müşteriler', r.headline.firms, `${trNum(cur.okFirms)} firma satın aldı. En büyük müşterinin payı ${pct(r.topShare(1))}, ilk 10 firmanın payı ${pct(r.topShare(10))}.`);
+    y = page('Müşteriler', r.headline.firms, 'Onaylanan satışa göre sıralı; yeni müşteriler adın yanında işaretli.');
     const list = r.buyers.slice(0, 20), max = list[0].okAmt, bx = L + 100;
     const rest = r.buyers.slice(20);
     y = table(k, y, [{ label: '', w: 7, color: MUTE }, { label: 'Firma', w: 68 }, { label: 'Teklif / satış', w: 22, right: true, color: TEXT }, { label: '', w: 32 }, { label: 'Onaylanan satış', w: 31, right: true, bold: true }, { label: 'Pay', w: 14, right: true, color: TEXT }],
@@ -285,8 +285,9 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
         if (c === 3) { k.bar(bx, ty - 2.6, Math.max(0.5, (list[ri].okAmt / max) * 27), 3.2, BLUE); return true; }
         if (c !== 1) return false;
         // Firma adı kesilmez: sığmayan ikinci satıra iner
-        k.font(8.4); const ls = pdf.splitTextToSize(list[ri].name, 65) as string[];
+        k.font(8.4); const ls = pdf.splitTextToSize(list[ri].name, list[ri].isNew ? 57 : 65) as string[];
         ls.slice(0, 2).forEach((ln, i) => k.text(ln, x, ty + (ls.length > 1 ? i * 3.5 - 1.7 : 0), { size: 8.4 }));
+        if (list[ri].isNew) { const n = Math.min(ls.length, 2) - 1; k.text('Yeni', x + k.width(ls[n], 8.4) + 2, ty + (n ? 1.8 : 0), { size: 7.5, bold: true, color: GOOD }); }
         return true;
       } });
     if (rest.length) k.text(`Diğer ${trNum(rest.length)} firma: ${tl(rest.reduce((a, f) => a + f.okAmt, 0))}`, R, y + 6, { size: 8.5, color: TEXT, align: 'right' });
