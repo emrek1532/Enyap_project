@@ -104,6 +104,7 @@ const PurchasesPanel = page(() => loaders.purchases().then(m => m.PurchasesPanel
 const ReceiptsPanel = page(() => loaders.receipts().then(m => m.ReceiptsPanel));
 const PoSuppliersPanel = page(() => loaders.purchases().then(m => m.PoSuppliersPanel));
 const PurchaseOverlay = page(() => loaders.purchases().then(m => m.PurchaseOverlay));
+const MikroQuoteCheck = page(() => import('./components/MikroQuoteCheck').then(m => m.MikroQuoteCheck));
 const DayReportModal = page(() => import('./components/DayReportModal').then(m => m.DayReportModal));
 const NoteOverlay = page(() => loaders.notes().then(m => m.NoteOverlay));
 // Bildirimle açılışta gereken pencerenin dosyası, veri beklenirken iner
@@ -347,6 +348,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
   // Modals state
   const [isNewQuoteOpen, setIsNewQuoteOpen] = useState(false);
+  const [mikroCheck, setMikroCheck] = useState(false);
   const [quoteCustomer, setQuoteCustomer] = useState<Customer | null>(null);
   // Sesli asistanın hazırladığı taslaklar
   const [quoteDraft, setQuoteDraft] = useState<Partial<Quote> | null>(null);
@@ -1406,6 +1408,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             currentRole={currentRole}
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
+            onMikroCheck={allowed(profile, 'others') && can(profile, 'customers') ? () => setMikroCheck(true) : undefined}
             onUpdateQuoteStatus={handleUpdateQuoteStatus}
             onDeleteQuote={canRemove ? handleDeleteQuote : noRemove}
             onPrintQuote={printQuote}
@@ -1568,6 +1571,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
       <Suspense fallback={null}>
       {/* MODALS */}
+      {/* Mikro teklif listesiyle eksik kontrolü (teklif formu bunun üstünde açılır) */}
+      {mikroCheck && (
+        <MikroQuoteCheck quotes={data.quotes} customers={data.customers || []} onOpenQuote={showQuote} onClose={() => setMikroCheck(false)}
+          onNewQuote={toolAllow.quote ? c => { setQuoteCustomer(c); setIsNewQuoteOpen(true); } : undefined} />
+      )}
       {/* 1. New Quote Modal */}
       {isNewQuoteOpen && (
         <NewQuoteModal
