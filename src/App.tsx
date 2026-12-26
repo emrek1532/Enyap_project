@@ -350,7 +350,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [isNewQuoteOpen, setIsNewQuoteOpen] = useState(false);
   const canMikro = allowed(profile, 'others') && can(profile, 'quotes') && can(profile, 'customers');
   // Cumartesi bildirimi (/?mikro-check=1) doğrudan bu pencereyi açar
-  const [mikroCheck, setMikroCheck] = useState(() => canMikro && new URLSearchParams(window.location.search).has('mikro-check'));
+  const [mikroCheck, setMikroCheck] = useState<false | 'liste' | 'ozet'>(() => (canMikro && new URLSearchParams(window.location.search).has('mikro-check') ? 'ozet' : false));
   useEffect(() => { if (new URLSearchParams(window.location.search).has('mikro-check')) window.history.replaceState(window.history.state, '', '/'); }, []);
   const [quoteCustomer, setQuoteCustomer] = useState<Customer | null>(null);
   // Sesli asistanın hazırladığı taslaklar
@@ -1132,7 +1132,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     const p = new URLSearchParams((n.url || '').split('?')[1] || '');
     const ch = p.get('open-chat');
     if (ch) { setNotifOpen(false); setOpenChatId(ch); return; }
-    if (p.has('mikro-check')) { if (canMikro) setMikroCheck(true); return; }
+    if (p.has('mikro-check')) { if (canMikro) setMikroCheck('ozet'); return; }
     const q = p.get('open-quote'), r = p.get('open-request'), nt = p.get('open-note'), po = p.get('open-purchase');
     // Gün sonu raporu (eski bildirimlerde adres yok: başlıktan ve bildirim gününden)
     const dr = p.get('day-report') || (/Bugün ekip/.test(n.title) ? new Date(n.at).toLocaleDateString('sv-SE') : null);
@@ -1412,7 +1412,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             currentRole={currentRole}
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
-            onMikroCheck={canMikro ? () => setMikroCheck(true) : undefined}
+            onMikroCheck={canMikro ? () => setMikroCheck('liste') : undefined}
             onUpdateQuoteStatus={handleUpdateQuoteStatus}
             onDeleteQuote={canRemove ? handleDeleteQuote : noRemove}
             onPrintQuote={printQuote}
@@ -1577,7 +1577,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       {/* MODALS */}
       {/* Mikro teklif listesiyle eksik kontrolü (teklif formu bunun üstünde açılır) */}
       {mikroCheck && (
-        <MikroQuoteCheck meId={profile.id} quotes={data.quotes} customers={data.customers || []} onOpenQuote={showQuote} onClose={() => setMikroCheck(false)}
+        <MikroQuoteCheck key={mikroCheck} brief={mikroCheck === 'ozet'} meId={profile.id} quotes={data.quotes} customers={data.customers || []} onOpenQuote={showQuote} onClose={() => setMikroCheck(false)}
           onNewQuote={toolAllow.quote ? c => { setQuoteCustomer(c); setIsNewQuoteOpen(true); } : undefined} />
       )}
       {/* 1. New Quote Modal */}
