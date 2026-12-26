@@ -228,6 +228,22 @@ export const isUrgentFor = (p: PurchaseOrder, meId: string, today = todayIso()) 
 export const needsLateReason = (p: PurchaseOrder, today = todayIso()) =>
   isOpenPo(p) && !!p.dueDate && p.dueDate < today && p.lateReason?.due !== p.dueDate;
 
+/** Sebep kaydı. Geçmişte bir kez görünsün: yeni termin varsa termin değişikliğinde, yoksa takip notunda */
+export const lateReasonPatch = (o: PurchaseOrder, text: string, due: string, by?: string): PoPatch => {
+  const at = new Date().toISOString();
+  return {
+    lateReason: { due: o.dueDate!, text, at, by },
+    ...(due ? { dueDate: due, dueHistory: [...o.dueHistory, { from: o.dueDate || null, to: due, reason: text, at, by }] }
+      : { followLog: [...o.followLog, { at, by, text: `Gecikme sebebi: ${text}` }] }),
+  };
+};
+/** Sebebini bu kişinin yazması gereken geciken siparişler, en eskisi önce */
+export const lateReasonsOf = (list: PurchaseOrder[], meId: string) => {
+  const today = todayIso();
+  return list.filter(p => !p.deletedAt && (p.assignedTo || p.createdBy) === meId && needsLateReason(p, today))
+    .sort((a, b) => (a.dueDate || '').localeCompare(b.dueDate || ''));
+};
+
 /** Maliyet toplamı para birimine göre (eski kayıtta yalnız "amount" varsa o) */
 export const costTotals = (p: Pick<PurchaseOrder, 'costs' | 'amount' | 'currency'>): Partial<Record<PoCurrency, number>> => {
   const t: Partial<Record<PoCurrency, number>> = {};
@@ -271,6 +287,11 @@ export async function ensurePoSupplier(name: string): Promise<void> {
   if (!n) return;
   // Aynı ad (büyük/küçük harf farkıyla) varsa benzersizlik kuralı reddeder; hata önemsiz
   await supabase.from('po_suppliers').insert({ name: n }).then(() => undefined, () => undefined);
+}
+/** Tek tedarikçinin telefonu (bütün listeyi indirmeden) */
+export async function fetchSupplierPhone(name: string): Promise<string | undefined> {
+  const { data } = await supabase.from('po_suppliers').select('phone').eq('name', name).limit(1);
+  return data?.[0]?.phone || undefined;
 }
 export async function savePoSupplier(s: PoSupplier): Promise<PoSupplier> {
   const row = { ...supToRow(s), updated_at: new Date().toISOString() };
