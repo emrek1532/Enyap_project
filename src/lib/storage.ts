@@ -171,4 +171,5 @@ export function clearLocalCache(): void {
   clearTimeout(reqTimer);
   idbPut(IDB_KEY, undefined).catch(() => undefined);
   localStorage.removeItem(REQ_KEY);
+  if (typeof caches !== 'undefined') caches.open('enyap-share').then(c => c.delete('/pushes')).catch(() => undefined);
 }

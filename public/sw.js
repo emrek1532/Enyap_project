@@ -197,6 +197,15 @@ const chatOnScreen = async (thread) => {
   return (await Promise.all(wins.map(ask))).some(Boolean);
 };
 
+// Düşen bildirimler yazılır (son 30): uygulama kapalıyken gelenler açılışta ağ beklemeden sayılır (lib/firstCounts.ts)
+let logging = Promise.resolve();
+const logPush = (d) => (logging = logging.then(async () => {
+  const c = await caches.open(SHARE_CACHE);
+  const hit = await c.match('/pushes');
+  const old = hit ? await hit.json().catch(() => []) : [];
+  await c.put('/pushes', new Response(JSON.stringify([...old, { url: d.url || '/', title: d.title || '', at: Date.now() }].slice(-30))));
+}).catch(() => undefined));
+
 // Bildirim (teklif hatırlatma): sunucudan gelir, uygulama kapalıyken de gösterilir
 self.addEventListener('push', (event) => {
   let d = {};
@@ -206,6 +215,7 @@ self.addEventListener('push', (event) => {
     ? (d.badge > 0 ? self.navigator.setAppBadge(d.badge) : self.navigator.clearAppBadge()).catch(() => undefined)
     : Promise.resolve();
   // Arka plandaki uygulama veriyi şimdiden yenilesin: açılınca kırmızı işaretler hazır olur (lib/wake.ts)
+  const log = logPush(d);
   const tell = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => l.forEach((w) => w.postMessage({ type: 'push' }))).catch(() => undefined);
   // Sohbette çift tik: mesaj bu telefona ulaştı
   const msg = /[?&]m=([0-9a-f-]{36})/.exec(d.url || '');
@@ -221,7 +231,7 @@ self.addEventListener('push', (event) => {
       ...(quiet ? { silent: true } : { renotify: !!d.tag, vibrate: [120, 60, 120] }),
     });
   })();
-  event.waitUntil(Promise.all([setBadge, tell, ack, show]));
+  event.waitUntil(Promise.all([setBadge, log, tell, ack, show]));
 });
 
 // Süre sınırı: arka planda dondurulmuş sayfa hiç cevap vermeyebilir

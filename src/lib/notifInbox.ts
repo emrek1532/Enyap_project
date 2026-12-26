@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
-import { onRejoin, onWake, refresher, shownNotifications } from './wake';
+import { onRejoin, onWake, recentPushes, refresher } from './wake';
 import type { HomeNotif } from '../components/HomeLauncher';
 
 /**
  * Uygulama içi bildirim kutusu: gönderilen bildirimlerin kaydı (notification_log, kişi yalnız kendininkini okur).
  * Az istek: açılışta ve uygulama öne gelince son 30 kayıt; açıkken yeni bildirim ve başka
  * cihazda okunan canlı bağlantıdan ek sorgusuz gelir; zile dokununca yenilenir.
- * Son liste cihazda da durur; ekranda bekleyen bildirimler liste inmeden sayıya eklenir: kırmızı işaret ağı beklemez.
+ * Son liste cihazda da durur; son listeden sonra düşen bildirimler liste inmeden sayıya eklenir: kırmızı işaret ağı beklemez.
  */
 const kindOf = (tag: string | null): HomeNotif['kind'] => {
   const t = (tag || '').split('-')[0];
@@ -47,7 +47,7 @@ const bare = (url?: string | null) => (url || '').replace(/&m=.*$/, '');
 
 export function useInbox(userId: string | undefined) {
   const [items, setItems] = useState<HomeNotif[]>(() => saved(userId).items);
-  // Listeye henüz inmemiş, ekranda duran bildirimler
+  // Listeye henüz inmemiş, bu cihaza düşmüş bildirimler
   const [extra, setExtra] = useState<string[]>([]);
   const loads = useRef(0);
   const uid = useRef(userId);
@@ -71,8 +71,8 @@ export function useInbox(userId: string | undefined) {
     const load = () => {
       job.run();
       const n = loads.current, { at } = saved(userId);
-      shownNotifications().then(l => {
-        if (at && n === loads.current) setExtra([...new Set(l.filter(x => x.at > at).map(x => bare(x.url)))]);
+      if (at) recentPushes(at).then(l => {
+        if (n === loads.current) setExtra([...new Set(l.map(x => bare(x.url)))]);
       });
     };
     load();
