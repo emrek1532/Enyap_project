@@ -3,11 +3,13 @@ import { AlertCircle, CheckCircle2, Copy, FileUp, Loader2, Plus, X } from 'lucid
 import { Customer, Quote } from '../types';
 import { trMoney } from '../lib/num';
 import { quoteNo, viewStatus } from '../lib/quoteRules';
-import { MikroQuoteRow, compareMikroQuotes, fetchLastMikroCheck, readMikroQuotes, saveMikroCheck } from '../lib/mikroQuotes';
+import { MikroCompare, MikroQuoteRow, compareMikroQuotes, fetchLastMikroCheck, readMikroQuotes, saveMikroCheck } from '../lib/mikroQuotes';
 
 const dmy = (d?: string) => (d ? d.split('-').reverse().join('.') : '');
 const info = (r: MikroQuoteRow) => [dmy(r.date), r.amount != null ? `${trMoney(r.amount)}${r.currency ? ` ${r.currency}` : ''}` : '', r.by].filter(Boolean).join(' · ');
 const stateText = (r: MikroQuoteRow) => (r.closed ? 'Siparişe alınmış' : r.partial ? 'Bir kısmı siparişe alınmış' : r.closed === false ? 'Beklemede' : '');
+/** Kısa özette bölüm başına gösterilen teklif */
+const BRIEF = 5;
 const SYS: Record<string, string> = { gonderildi: 'Beklemede', pasif: 'Pasif', iptal: 'İptal' };
 
 /** Mikro teklif listesini sistemle karşılaştırır: girilmemiş teklifleri gösterir (teklifleri değiştirmez; son liste saklanır) */
@@ -15,13 +17,15 @@ export const MikroQuoteCheck: React.FC<{
   /** Tüm teklifler (kontrol bekleyen ve iptaller dahil) */
   quotes: Quote[];
   customers: Customer[];
-  /** Teklif formunu bu müşteriyle açar (yetki yoksa verilmez) */
+  /** Bildirimden açıldı: bugün kontrol yapıldıysa önce kısa özet gösterilir */
+  brief?: boolean;
   /** Son kontrolü kimin yaptığını yazmak için */
   meId: string;
+  /** Teklif formunu bu müşteriyle açar (yetki yoksa verilmez) */
   onNewQuote?: (c: Customer) => void;
   onOpenQuote: (q: Quote) => void;
   onClose: () => void;
-}> = ({ quotes, customers, meId, onNewQuote, onOpenQuote, onClose }) => {
+}> = ({ quotes, customers, meId, brief, onNewQuote, onOpenQuote, onClose }) => {
   const [rows, setRows] = useState<MikroQuoteRow[] | null>(null);
   const [fileName, setFileName] = useState('');
   const [busy, setBusy] = useState(false);
@@ -31,10 +35,14 @@ export const MikroQuoteCheck: React.FC<{
   const [last, setLast] = useState<{ by: string; at: string } | null>(null);
   const [saveErr, setSaveErr] = useState(false);
   const touched = useRef(false);
+  const [short, setShort] = useState(!!brief);
+  /** Son liste gelene kadar (yalnız bildirimden açılışta beklenir) */
+  const [wait, setWait] = useState(!!brief);
   // Son yüklenen liste bugünkü tekliflerle yeniden karşılaştırılır (kaldığı yerden devam; yönetici de sonucu görür)
   useEffect(() => {
     let on = true;
-    fetchLastMikroCheck().then(c => { if (on && c && !touched.current) { setRows(c.rows); setFileName(c.fileName); setLast(c); } }).catch(() => undefined);
+    fetchLastMikroCheck().then(c => { if (on && c && !touched.current) { setRows(c.rows); setFileName(c.fileName); setLast(c); } if (on && (!c || new Date(c.at).toDateString() !== new Date().toDateString())) setShort(false); })
+      .catch(() => { if (on) setShort(false); }).finally(() => { if (on) setWait(false); });
     return () => { on = false; };
   }, []);
   const save = (name: string, r: MikroQuoteRow[]) => {
@@ -77,20 +85,62 @@ export const MikroQuoteCheck: React.FC<{
     <button onClick={() => onNewQuote(c)} className="shrink-0 inline-flex items-center gap-1 px-3 py-2 rounded-xl bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold"><Plus className="w-3.5 h-3.5" />Teklif gir</button>
   );
   const open = (q: Quote) => <button onClick={() => onOpenQuote(q)} className="shrink-0 px-3 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700">Aç</button>;
+  const loading = short && (wait || !quotes.length);
+  const summary = (r: MikroCompare, total: number) => {
+    const orders = [...r.notApproved, ...r.notProcessed];
+    const clean = !r.missing.length && !orders.length;
+    const cards: [string, number, string][] = [
+      ['Listede', total, 'bg-slate-50 text-slate-700'],
+      ['Sistemde var', r.found, 'bg-emerald-50 text-emerald-700'],
+      ['Eksik', r.missing.length, r.missing.length ? 'bg-rose-50 text-rose-700' : 'bg-emerald-50 text-emerald-700'],
+      ['Siparişe alınmamış', orders.length, orders.length ? 'bg-amber-50 text-amber-800' : 'bg-emerald-50 text-emerald-700'],
+    ];
+    const more = (n: number) => n > BRIEF && <button onClick={() => setShort(false)} className="w-full p-3 text-xs font-bold text-brand-700 text-center">+{n - BRIEF} teklif daha</button>;
+    return (
+      <>
+        <p className={`text-sm font-bold rounded-xl border p-3 flex items-center gap-2 ${clean ? 'text-emerald-800 bg-emerald-50 border-emerald-200' : 'text-rose-800 bg-rose-50 border-rose-200'}`}>
+          {clean ? <CheckCircle2 className="w-5 h-5 shrink-0" /> : <AlertCircle className="w-5 h-5 shrink-0" />}
+          {clean ? 'Eksik teklif yok, Mikro\'da kapalı olanların hepsi siparişe alınmış.'
+            : [r.missing.length ? `${r.missing.length} teklif sisteme girilmemiş` : '', orders.length ? `${orders.length} teklif siparişe alınmamış` : ''].filter(Boolean).join(', ') + '.'}
+        </p>
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+          {cards.map(([t, n, c]) => <div key={t} className={`rounded-xl p-3 ${c}`}><div className="text-2xl font-black tabular-nums leading-tight">{n}</div><div className="text-xs font-bold">{t}</div></div>)}
+        </div>
+        {last && <p className="text-xs text-slate-500">Listeyi yükleyen: <b>{last.by === meId ? 'siz' : 'ekip'}</b> · {new Date(last.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{span ? ` · ${span} teklifleri` : ''} · sonuç şu anki duruma göre</p>}
+        {r.missing.length > 0 && (
+          <section>
+            <h4 className="text-sm font-black text-rose-700 mb-1.5">Sistemde yok · {r.missing.length}</h4>
+            <div className={`${box} border-rose-200`}>{r.missing.slice(0, BRIEF).map(m => line(m.row, m.customer.name, undefined, enter(m.customer)))}{more(r.missing.length)}</div>
+          </section>
+        )}
+        {orders.length > 0 && (
+          <section>
+            <h4 className="text-sm font-black text-amber-800 mb-1.5">Mikro'da kapalı, siparişe alınmamış · {orders.length}</h4>
+            <div className={`${box} border-amber-200`}>{orders.slice(0, BRIEF).map(m => line(m.row, m.quote.customerName, undefined, open(m.quote)))}{more(orders.length)}</div>
+          </section>
+        )}
+        {r.unsure.length > 0 && <p className="text-xs font-semibold text-amber-800">{r.unsure.length} teklifte müşteri kesin değil; tüm listede bakabilirsiniz.</p>}
+        <button onClick={() => setShort(false)} className="w-full rounded-xl border border-brand-200 bg-brand-50 text-brand-700 text-sm font-bold py-3">Tüm listeyi aç / yeni liste yükle</button>
+      </>
+    );
+  };
   const box = 'rounded-xl border divide-y divide-slate-100 bg-white';
 
   return (
     <div className="fixed inset-0 bg-slate-900/60 z-50 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
-      <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-3xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden">
+      <div onClick={e => e.stopPropagation()} className="bg-white w-full sm:max-w-4xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden">
         <div className="px-4 sm:px-6 py-4 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-center gap-3 pt-safe-4">
           <div className="flex-1 min-w-0">
             <div className="text-[11px] text-sky-200/80 font-bold uppercase tracking-wide">Mikro</div>
-            <h3 className="font-black">Eksik teklif kontrolü</h3>
+            <h3 className="font-black">{short ? 'Teklif kontrolü sonucu' : 'Eksik teklif kontrolü'}</h3>
           </div>
           <button onClick={onClose} className="w-9 h-9 rounded-xl bg-white/10 border border-white/15 flex items-center justify-center" aria-label="Kapat"><X className="w-5 h-5" /></button>
         </div>
 
         <div className="p-4 space-y-4 overflow-y-auto flex-1">
+          {loading ? (
+            <div className="py-16 flex items-center justify-center gap-2 text-sm font-semibold text-slate-500"><Loader2 className="w-5 h-5 animate-spin" />Sonuç hazırlanıyor…</div>
+          ) : short && res && rows ? summary(res, rows.length) : (<>
           <label className="cursor-pointer rounded-xl border-2 border-dashed border-brand-200 bg-brand-50/50 hover:bg-brand-50 px-4 py-3 flex items-center gap-2 text-sm font-bold text-brand-700">
             {busy ? <Loader2 className="w-5 h-5 animate-spin shrink-0" /> : <FileUp className="w-5 h-5 shrink-0" />}
             <span className="min-w-0 break-words">{busy ? 'Okunuyor…' : fileName || 'Mikro teklif listesini seçin (Excel veya PDF)'}</span>
@@ -198,6 +248,7 @@ export const MikroQuoteCheck: React.FC<{
               )}
             </>
           )}
+          </>)}
         </div>
       </div>
     </div>
