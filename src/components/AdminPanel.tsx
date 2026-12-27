@@ -451,7 +451,9 @@ const NotifList: React.FC<{ user?: string; names: Map<string, string>; users?: P
 /** Kişinin girişleri (son 30 gün) */
 const VisitList: React.FC<{ userId: string }> = ({ userId }) => {
   const [rows, setRows] = useState<string[] | null>(null);
-  useEffect(() => { fetchVisits(userId).then(setRows).catch(() => setRows([])); }, [userId]);
+  const [err, setErr] = useState(false);
+  useEffect(() => { setErr(false); fetchVisits(userId).then(setRows).catch(() => setErr(true)); }, [userId]);
+  if (err) return <Empty text="Girişler alınamadı; bağlantıyı kontrol edin." />;
   if (!rows) return <div className="py-6 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>;
   if (!rows.length) return <Empty text="Son 30 günde giriş kaydı yok." />;
   const days = byDay(rows.map(at => ({ at })));
@@ -547,7 +549,7 @@ const DeviceList: React.FC<{ users: Profile[]; names: Map<string, string>; onCou
   const [err, setErr] = useState('');
   const [editing, setEditing] = useState<{ id: string; label: string } | null>(null);
   const [confirmDel, setConfirmDel] = useState<string | null>(null);
-  const load = () => demo ? Promise.resolve() : fetchDevices().then(r => { setRows(r); onCount(r.filter(d => d.status === 'pending').length); }).catch(e => { setErr(e?.message || 'Cihazlar alınamadı.'); setRows([]); });
+  const load = () => demo ? Promise.resolve() : fetchDevices().then(r => { setRows(r); onCount(r.filter(d => d.status === 'pending').length); }).catch(e => { setErr(e?.message || 'Cihazlar alınamadı.'); });
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const run = async (id: string, fn: () => Promise<unknown>) => {
     setBusy(id); setErr('');
@@ -574,6 +576,7 @@ const DeviceList: React.FC<{ users: Profile[]; names: Map<string, string>; onCou
       .sort((a, b) => order[a.status] - order[b.status] || b.lastSeen.localeCompare(a.lastSeen));
   }, [list, f, q, names, userById]);
 
+  if (!rows && err) return <div className="py-8 text-center text-sm text-slate-600">Cihazlar alınamadı; bağlantıyı kontrol edin. <button type="button" onClick={() => { setErr(''); load(); }} className="font-bold text-[#006DBB]">Tekrar dene</button></div>;
   if (!rows) return <div className="py-8 flex justify-center"><Loader2 className="w-5 h-5 animate-spin text-slate-500" /></div>;
   const tiles = [
     { l: 'Onay bekleyen', v: count('pending'), c: 'text-amber-600', go: 'pending' as DevFilter },
@@ -714,8 +717,8 @@ export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; ne
   const openPerson = (id: string, t: PTab) => { if (open === id && ptab === t) setOpen(null); else { setOpen(id); setPtab(t); } };
 
   const stats = [
-    { l: 'Aktif kişi', v: active, sub: pending ? `${pending} onay bekliyor` : `${sorted.filter(u => u.isAdmin).length} yönetici`, I: Users, c: 'bg-brand-50 text-brand-600', go: 'people' as MainTab },
-    { l: 'Şu an açık', v: onlineNow, sub: today ? `bugün ${today.visits} giriş` : 'son 15 dk', I: Activity, c: 'bg-emerald-50 text-emerald-600', go: 'people' as MainTab },
+    { l: 'Aktif kişi', v: users ? active : '…', sub: !users ? (err ? 'alınamadı' : 'yükleniyor…') : pending ? `${pending} onay bekliyor` : `${sorted.filter(u => u.isAdmin).length} yönetici`, I: Users, c: 'bg-brand-50 text-brand-600', go: 'people' as MainTab },
+    { l: 'Şu an açık', v: users ? onlineNow : '…', sub: today ? `bugün ${today.visits} giriş` : 'son 15 dk', I: Activity, c: 'bg-emerald-50 text-emerald-600', go: 'people' as MainTab },
     { l: 'Bugün hareket', v: today?.audit ?? '…', sub: 'ekleme · değişiklik', I: History, c: 'bg-sky-50 text-sky-600', go: 'acts' as MainTab },
     { l: 'Bugün bildirim', v: today?.notifs ?? '…', sub: 'gönderilen', I: Bell, c: 'bg-amber-50 text-amber-600', go: 'notifs' as MainTab },
   ];

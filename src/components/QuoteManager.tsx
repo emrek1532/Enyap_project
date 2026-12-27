@@ -141,7 +141,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   /** Kaynak: talepten gelen (bağlı talebi var) / direkt verilen */
   const [srcFilter, setSrcFilter] = useState<SrcKey>('all');
   const [serverReqIds, setServerReqIds] = useState<Set<string> | null>(null);
-  useEffect(() => { let on = true; fetchRequestQuoteIds().then(s => on && setServerReqIds(s), () => on && setServerReqIds(new Set())); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; fetchRequestQuoteIds().then(s => on && setServerReqIds(s), () => undefined); return () => { on = false; }; }, []);
   const reqByQuote = useMemo(() => {
     const m = new Map<string, QuoteRequest>();
     (requests || []).forEach(r => { if (r.quoteId && !r.deletedAt) m.set(r.quoteId, r); });

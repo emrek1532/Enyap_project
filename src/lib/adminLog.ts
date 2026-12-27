@@ -44,7 +44,7 @@ export async function fetchVisits(userId: string, days = 30): Promise<string[]> 
 export async function fetchTodayCounts(): Promise<{ visits: number; audit: number; notifs: number }> {
   const d = new Date(); d.setHours(0, 0, 0, 0);
   const since = d.toISOString();
-  const c = (t: string) => supabase.from(t).select('id', { count: 'exact', head: true }).gte('at', since).then(r => r.count || 0);
+  const c = (t: string) => supabase.from(t).select('id', { count: 'exact', head: true }).gte('at', since).then(r => { if (r.error) throw r.error; return r.count || 0; });
   const [visits, audit, notifs] = await Promise.all([c('profile_visits'), c('audit_log'), c('notification_log')]);
   return { visits, audit, notifs };
 }
