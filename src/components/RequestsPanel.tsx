@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, PencilLine, RotateCcw, ShieldCheck, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, Inbox, Loader2, Paperclip, Send, Trash2, X } from 'lucide-react';
 import { ReviseForm, reviseApprovedHint } from './ReviseForm';
 import type { Customer, Quote } from '../types';
-import { listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
+import { ListWait, listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
@@ -61,6 +61,9 @@ type Tab = 'open' | 'mine' | 'check' | 'done' | 'cancel';
 
 export const RequestsPanel: React.FC<{
   requests: QuoteRequest[];
+  /** Talepler / siparişler indi mi (inene kadar 0 ya da "yok" yazılmaz) */
+  ready?: boolean;
+  poReady?: boolean;
   customers: Customer[];
   quotes: Quote[];
   /** Satın alma siparişleri (teklife bağlı sipariş verildiyse "Siparişe alındı" sayılır) */
@@ -90,7 +93,7 @@ export const RequestsPanel: React.FC<{
   newRequest?: number;
   shared?: SharedRequestInput | null;
   onSharedUsed?: () => void;
-}> = ({ requests, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onReviseApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
+}> = ({ requests, ready = true, poReady = true, customers, quotes, purchases = [], meId, assignees: given, canEdit, canDelete, isAdmin, onEditQuote, onApproved, onReviseApproved, onSaved, onDraft, onOpenQuote, onExcelQuote, openId, onOpenedId, newRequest, shared, onSharedUsed }) => {
   const [tab, setTab] = useState<Tab>('open');
   const [q, setQ] = useState('');
   const [formOpen, setFormOpen] = useState(false);
@@ -126,6 +129,7 @@ export const RequestsPanel: React.FC<{
     done: requests.filter(r => r.status === 'yuklendi').length,
     cancel: requests.filter(r => r.status === 'iptal').length,
   };
+  const num = (n: number) => (ready ? ` (${n})` : '');
   // Özet: dönem + ölçü (kart) + kişi süzgeci; aşama zamanları bellekteki teklif/siparişten
   const [period, setPeriod] = useState<Period>('today');
   const [metric, setMetric] = useState<Metric | null>(null);
@@ -168,7 +172,7 @@ export const RequestsPanel: React.FC<{
         <SearchBox value={q} onChange={setQ} placeholder="Firma ya da talepte ara…" className="flex-1" />
         {canEdit && <NewButton label="Talep gir" onClick={() => setFormOpen(true)} />}
       </div>
-      <RequestsStats rows={rows} names={names} period={period} onPeriod={setPeriod} metric={metric} onMetric={setMetric} person={person} onPerson={setPerson} />
+      <RequestsStats rows={rows} ready={ready} poReady={poReady} names={names} period={period} onPeriod={setPeriod} metric={metric} onMetric={setMetric} person={person} onPerson={setPerson} />
       {metric || person !== null ? (
         <div className="flex items-center gap-2 flex-wrap rounded-xl bg-[#EAF5FC] px-3 py-2 text-xs text-[#173F73]">
           <b className="text-sm">{metric ? METRIC_LABEL[metric] : 'Talepler'}</b>
@@ -181,14 +185,15 @@ export const RequestsPanel: React.FC<{
       ) : null}
       {!metric && (
         <UnderlineTabs<Tab> value={tab} onChange={setTab} items={[
-          { key: 'open', label: tabLabel(`Açık (${counts.open})`, isOpen) },
-          { key: 'mine', label: tabLabel(`Bana atanan (${counts.mine})`, r => isOpen(r) && r.assignedTo === meId) },
+          { key: 'open', label: tabLabel(`Açık${num(counts.open)}`, isOpen) },
+          { key: 'mine', label: tabLabel(`Bana atanan${num(counts.mine)}`, r => isOpen(r) && r.assignedTo === meId) },
           ...(counts.check || tab === 'check' ? [{ key: 'check' as Tab, label: tabLabel(`Kontrol / revize (${counts.check})`, isHeld) }] : []),
-          { key: 'done', label: tabLabel(`Teklifi yüklenen (${counts.done})`, r => r.status === 'yuklendi') },
-          { key: 'cancel', label: `İptal (${counts.cancel})` },
+          { key: 'done', label: tabLabel(`Teklifi yüklenen${num(counts.done)}`, r => r.status === 'yuklendi') },
+          { key: 'cancel', label: `İptal${num(counts.cancel)}` },
         ]} />
       )}
-      {!list.length && (
+      {!list.length && !ready && <ListWait />}
+      {!list.length && ready && (
         <div className="py-10 text-center text-sm text-slate-500">
           <Inbox className="w-8 h-8 mx-auto mb-2 text-slate-300" />
           {metric ? 'Bu dönemde kayıt yok.' : tab === 'open' ? 'Açık talep yok.' : 'Bu bölümde talep yok.'}

@@ -332,7 +332,14 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
   const [quote, setQuote] = useState<JobMessage | null>(null);
   const [err, setErr] = useState('');
   const box = useRef<HTMLDivElement>(null);
-  useEffect(() => { load(job).catch(() => setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.')); }, [job.requestId, job.quoteId, job.purchaseId]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Mesajlar inene kadar "henüz soru yok" yazılmaz
+  const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    let on = true;
+    setLoading(true);
+    load(job).catch(() => { if (on) setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.'); }).finally(() => { if (on) setLoading(false); });
+    return () => { on = false; };
+  }, [job.requestId, job.quoteId, job.purchaseId]); // eslint-disable-line react-hooks/exhaustive-deps
   const thread = list[0]?.thread, unread = list.filter(m => m.toUser === meId && !m.readAt).length;
   useEffect(() => {
     if (!thread || !unread) return;
@@ -347,7 +354,7 @@ const Conversation: React.FC<{ job: JobRef; list: JobMessage[]; item: string; se
   return (
     <>
       <div ref={box} role="log" aria-label="Konuşma" data-chat={thread} className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-3 py-3 flex flex-col gap-2">
-        {!list.length && (
+        {!list.length && !loading && !err && (
           <div className="m-auto text-center text-[13px] text-slate-500 px-6">
             <MessageCircle className="w-8 h-8 mx-auto mb-2 text-slate-300" />
             Bu işte henüz soru yok. Aşağıdan sorun; ilgili kişiye bildirim gider, Mesajlar sayfasında da görünür.
