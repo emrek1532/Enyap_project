@@ -111,10 +111,10 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void; onOpe
       supabase.from('profile_visits').select('user_id, at').gte('at', a).lt('at', b).limit(2000),
     ]).then(([au, vi]) => {
       if (off) return;
-      if (au.error) { setErr('Rapor alınamadı.'); setRows([]); return; }
+      if (au.error) { setErr('Rapor alınamadı; bağlantıyı kontrol edin.'); return; }
       setRows((au.data || []) as Row[]);
       setVisits((vi.data || []) as { user_id: string; at: string }[]);
-    }, () => { if (!off) { setErr('Rapor alınamadı.'); setRows([]); } });
+    }, () => { if (!off) setErr('Rapor alınamadı; bağlantıyı kontrol edin.'); });
     return () => { off = true; };
   }, [day]);
 
@@ -184,8 +184,7 @@ export const DayReportModal: React.FC<{ day?: string; onClose: () => void; onOpe
           <button onClick={onClose} aria-label="Kapat" className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 border border-white/15"><X className="w-4 h-4" /></button>
         </div>
         <div className="flex-1 overflow-y-auto overscroll-contain p-3 sm:p-5 pb-safe space-y-4">
-          {!rep ? <p className="text-sm text-slate-500 text-center py-10">Yükleniyor…</p> : <>
-            {err && <p className="text-sm text-rose-600">{err}</p>}
+          {!rep ? <p className="text-sm text-slate-500 text-center py-10">{err || 'Yükleniyor…'}</p> : <>
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
               {TILES.map(t => (
                 <button key={t.label} onClick={() => setTile(tile === t.label ? null : t.label)} disabled={!rep.count(t.k)}

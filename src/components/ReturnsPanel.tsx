@@ -70,7 +70,7 @@ export const ReturnsPanel: React.FC<{
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
       {!rows && !err ? (
         <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
-      ) : list.length === 0 ? (
+      ) : !rows ? null : list.length === 0 ? (
         <div className={`${card} p-8 text-center text-sm text-slate-500`}>
           <PackageX className="w-8 h-8 mx-auto mb-2 text-slate-300" />
           {q || reason !== 'all' ? 'Bu aramaya uyan iade formu yok.' : 'Henüz iade formu yok. "Yeni iade formu" ile başlayın.'}

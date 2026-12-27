@@ -187,7 +187,7 @@ const OwnMaterials: React.FC<{
             </button>
           );
         })}
-        {!loading && items.length === 0 && <EmptyState />}
+        {!loading && !error && items.length === 0 && <EmptyState />}
       </div></NarrowOnly>
 
       {/* Geniş ekran */}
@@ -223,13 +223,13 @@ const OwnMaterials: React.FC<{
                 </tr>
               );
             })}
-            {!loading && items.length === 0 && <tr><td colSpan={5}><EmptyState /></td></tr>}
+            {!loading && !error && items.length === 0 && <tr><td colSpan={5}><EmptyState /></td></tr>}
           </tbody>
         </table>
       </div></WideOnly>
 
       <Pager page={page} total={total} size={PAGE} onPage={p => { setPage(p); window.scrollTo({ top: 0, behavior: 'smooth' }); }}
-        label={<>Toplam {total.toLocaleString('tr-TR')} kayıt</>} />
+        label={<>{(loading && !items.length) || error ? '' : `Toplam ${total.toLocaleString('tr-TR')} kayıt`}</>} />
     </div>
 
       {importing && <MaterialImport onClose={() => setImporting(false)} onDone={changed} />}

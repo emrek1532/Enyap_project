@@ -1769,7 +1769,7 @@ export const PoSuppliersPanel: React.FC<{
       </div>
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
       {(!cards || !ready) && !err ? <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
-        : rows.length === 0 ? <Empty icon={Factory} text={q ? 'Bu aramaya uyan tedarikçi yok.' : 'Henüz tedarikçi yok. "Tedarikçi ekle" ile ekleyin.'} />
+        : rows.length === 0 && err ? null : rows.length === 0 ? <Empty icon={Factory} text={q ? 'Bu aramaya uyan tedarikçi yok.' : 'Henüz tedarikçi yok. "Tedarikçi ekle" ile ekleyin.'} />
         : (
           <div className={`${card} overflow-hidden`}>
             {wide ? (
