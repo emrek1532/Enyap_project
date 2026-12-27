@@ -20,8 +20,11 @@ import {
   Assignee, QuoteRequest, REQUEST_STATUS, RequestStatus, CheckState, isHeld, createRequest, editRequest, fetchAssignees, fileUrl, patchRequest, removeRequest,
 } from '../lib/requests';
 
-// Listede firma adının ilk iki kelimesi (tam ad detayda)
-const twoWords = (s: string) => s.trim().split(/\s+/).slice(0, 2).join(' ');
+// Listede firma adının ilk iki kelimesi (tam ad detayda); "Doğal Gaz" bölünmez: "Murat Doğal Gaz"
+const twoWords = (s: string) => {
+  const w = s.trim().split(/\s+/);
+  return w.slice(0, /^doğal$/i.test(w[1] || '') && /^gaz$/i.test(w[2] || '') ? 3 : 2).join(' ');
+};
 
 const ago = (iso: string) => {
   const m = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60000));
