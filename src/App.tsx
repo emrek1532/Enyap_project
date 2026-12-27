@@ -1109,7 +1109,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Ayrı kayıt olarak girilmiş eski revizyonlar ("63470" → "63470-R1"): listelerde, bekleyenlerde ve raporlarda sayılmaz
   const superseded = useMemo(() => supersededMap(data.quotes), [data.quotes]);
   // Onay bekleyen / revize istenen talep teklifleri onaylanana dek Teklifler'de ve özetlerde görünmez
-  const heldQuotes = useMemo(() => new Set(requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!)), [requests]);
+  // Talepler inene kadar cihazdaki son bilinenler de gizli kalır (açılışta bir an görünüp kaybolmasın)
+  const hasHeld = useCallback((id: string) => requests.some(r => r.quoteId === id), [requests]);
+  const heldIds = useFirstIds(profile.id, 'held', reqReady, requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!), hasHeld);
+  const heldKey = heldIds.join('|');
+  const heldQuotes = useMemo(() => new Set(heldKey ? heldKey.split('|') : []), [heldKey]);
   const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
   // Bekleyen işler: bana atanan açık talepler, (yöneticiyse) kontrol bekleyen teklifler → menüde ve uygulama simgesinde sayı
   // Talepler rozeti: bana atanan açık talepler + bakılmamış yeni talep / gelen teklif / istenen revize (her talep bir kez)
@@ -1130,7 +1134,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   useEffect(() => { markQuoteSeen(viewed); }, [viewed?.id, viewed?.revisedAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const linkedIds = new Set(requests.map(r => r.quoteId));
   const localIn = data.quotes.length > 0 || !!syncStatus.lastSyncedAt;
-  const reviewCount = useFirstIds(profile.id, 'review', localIn, liveQuotes.filter(q => (profile.isAdmin ? q.reviewPending || (quoteNews.has(q.id) && !linkedIds.has(q.id)) : q.reviewBy === profile.id && isReviseAsked(q))).map(q => q.id), never).length;
+  // Revizenin talebe bağlı olup olmadığı talepler inince belli olur; o ana kadar burada sayılmaz (sayı bir an yanıp Talepler'e geçiyordu)
+  const reqKnown = !canReq || reqReady;
+  const hasReview = useCallback((id: string) => data.quotes.some(q => q.id === id) && !quoteNews.has(id), [data.quotes, quoteNews]);
+  const reviewCount = useFirstIds(profile.id, 'review', localIn && reqKnown, liveQuotes.filter(q => (profile.isAdmin ? q.reviewPending || (reqKnown && quoteNews.has(q.id) && !linkedIds.has(q.id)) : q.reviewBy === profile.id && isReviseAsked(q))).map(q => q.id), hasReview).length;
   const myOpenTasks = useFirstIds(profile.id, 'tasks', localIn, data.notes.filter(n => !n.done && n.assignedTo === profile.id).map(n => n.id), never).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
   const orderWaiting = useFirstIds(profile.id, 'orders', localIn, !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).map(q => q.id) : [], never).length;
@@ -1335,7 +1342,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onSignOut={handleSignOut}
               userEmail={userEmail}
               launcher={{ apps: phoneApps, onOpenApp: openApp, notifs: inbox.items, onOpenNotifs: openNotifs,
-                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [], onDayReport: profile.isAdmin ? () => setDayReport(new Date().toLocaleDateString('sv-SE')) : undefined } }}
+                draft: { notes: data.notes, meId: profile.id, requests, purchases: canPo ? purchases : [], reqReady: reqKnown, poReady: !canPo || poReady, onDayReport: profile.isAdmin ? () => setDayReport(new Date().toLocaleDateString('sv-SE')) : undefined } }}
             />
           </KeepAlive>
           </div>
@@ -1368,6 +1375,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onApproved={id => { const q = data.quotes.find(x => x.id === id); if (q) markReviewed(q); }}
             onReviseApproved={profile.isAdmin ? reviseQuote : undefined}
             requests={requests}
+            ready={reqReady}
+            poReady={!canPo || poReady}
             customers={data.customers || []}
             quotes={data.quotes}
             purchases={purchases}
@@ -1388,6 +1397,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {activeTab === 'purchases' && (
           <PurchasesPanel
             orders={purchases}
+            ready={poReady}
             customers={data.customers || []}
             quotes={data.quotes}
             meId={profile.id}
@@ -1408,6 +1418,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         {activeTab === 'posuppliers' && (
           <PoSuppliersPanel
             orders={purchases}
+            ready={poReady}
             canEdit={can(profile, 'purchases', 'edit')}
             onOpenOrder={id => { setActiveTab('purchases'); setOpenPurchaseId(id); }}
             quotes={data.quotes}
@@ -1548,7 +1559,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
         {/* Malzemeler (fiyat kataloğu) */}
         {activeTab === 'materials' && <MaterialsPanel onBack={goBack} canAdd={can(profile, 'materials')} quotes={liveQuotes} onOpenQuote={can(profile, 'quotes') ? showQuote : undefined}
-          purchases={canPo ? purchases : undefined} onOpenPurchase={setNotifPo} />}
+          purchases={canPo && poReady ? purchases : undefined} onOpenPurchase={setNotifPo} />}
 
         {activeTab === 'admin' && profile.isAdmin && <AdminPanel meId={profile.id} quotes={data.quotes} onOpenQuote={setOpenQuoteId} />}
 
@@ -1575,7 +1586,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         onHome={goHome}
       />
 
-      {notifOpen && <NotificationsModal items={inbox.items} ctx={{ meId: profile.id, isAdmin: profile.isAdmin, requests, quotes: data.quotes, purchases, notes: data.notes }} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
+      {notifOpen && <NotificationsModal items={inbox.items} ctx={{ meId: profile.id, isAdmin: profile.isAdmin, requests, quotes: data.quotes, purchases, notes: data.notes }} ready={reqKnown && (!canPo || poReady)} onRead={inbox.read} onOpen={openNotif} onClose={() => setNotifOpen(false)} />}
       {dayReport && <Suspense fallback={null}><DayReportModal day={dayReport} onClose={() => setDayReport(null)} onOpenRecord={openDayRecord} /></Suspense>}
       {toolMode && (
         <QuickToolsModal

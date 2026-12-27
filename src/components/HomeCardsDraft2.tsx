@@ -22,8 +22,11 @@ const gap = (a: string, b: string) => Math.round((new Date(b).getTime() - new Da
 const trDate = (d: string) => `${d.slice(8, 10)}.${d.slice(5, 7)}`;
 const termDays = (t?: string) => { const m = /(\d+)\s*G[ÜU]N/i.exec(t || ''); return m ? Number(m[1]) : /pe[şs]in|kart/i.test(t || '') ? 0 : null; };
 
-export type DraftData = { notes: QuickNote[]; meId: string; requests: QuoteRequest[]; purchases: PurchaseOrder[]; target: number; onDayReport?: () => void };
+export type DraftData = { notes: QuickNote[]; meId: string; requests: QuoteRequest[]; purchases: PurchaseOrder[]; target: number; /** Talepler / siparişler indi mi */ reqReady?: boolean; poReady?: boolean; onDayReport?: () => void };
 type Common = { quotes: Quote[]; collections: Collection[]; customers: Customer[]; rates: Rates; d: DraftData; onOpen: (where: string) => void };
+
+/** Liste inmeden "yok" ya da 0 yazılmaz */
+const WAIT = 'Yükleniyor…';
 
 /** A. Bugün ne yapmalıyım: tüm modüllerden işler tek listede, önem sırasıyla (gecikmiş > bugün > para) */
 export const SmartTodoCard: React.FC<Common> = ({ quotes, collections, rates, d, onOpen }) => {
@@ -51,7 +54,7 @@ export const SmartTodoCard: React.FC<Common> = ({ quotes, collections, rates, d,
   return (
     <section className={card}>
       <Head icon={Sparkles} title="Bugün ne yapmalıyım?" n={items.length} tone="red" />
-      {items.length ? <ul className="px-2 sm:px-3 pb-2">{items.slice(0, 6).map((x, i) => <Row key={i} onClick={() => onOpen(x.to)} title={x.title} sub={x.sub} chip={x.chip} />)}</ul> : <Empty text="Bugün için bekleyen iş yok." />}
+      {items.length ? <ul className="px-2 sm:px-3 pb-2">{items.slice(0, 6).map((x, i) => <Row key={i} onClick={() => onOpen(x.to)} title={x.title} sub={x.sub} chip={x.chip} />)}</ul> : <Empty text={d.reqReady === false || d.poReady === false ? WAIT : 'Bugün için bekleyen iş yok.'} />}
       {items.length > 6 && <p className="px-5 pb-3 text-[12px] font-bold text-[#006DBB]">+{items.length - 6} iş daha</p>}
     </section>
   );
@@ -137,7 +140,7 @@ export const PipelineCard: React.FC<Common & { open?: PipeOpeners }> = ({ quotes
           <React.Fragment key={l}>
             {i > 0 && <ChevronRight className="w-4 h-4 max-[400px]:w-3 max-[400px]:-mx-0.5 self-center text-[#9FB3CB] shrink-0" />}
             <button onClick={() => (n ? setWin(k) : onOpen(to))} className={`flex-1 min-w-0 rounded-2xl px-1.5 max-[400px]:px-0.5 py-2 text-center ${warn ? 'bg-[#FDECEC]' : 'bg-[#F1F6FC]'}`}>
-              <span className={`block text-[20px] leading-6 font-black tabular-nums ${warn ? 'text-[#B42318]' : 'text-[#173F73]'}`}>{n}</span>
+              <span className={`block text-[20px] leading-6 font-black tabular-nums ${warn ? 'text-[#B42318]' : 'text-[#173F73]'}`}>{(k === 'req' && d.reqReady === false) || (k === 'po' && d.poReady === false) ? '…' : n}</span>
               <span className="block text-[11px] max-[400px]:text-[10px] font-bold text-[#5E7491] truncate">{l}</span>
               {warn && warn !== 'red' && <span className="block text-[11px] max-[400px]:text-[10px] font-black text-[#B42318] truncate">{warn}</span>}
             </button>
@@ -344,7 +347,7 @@ export const LateForCustomerCard: React.FC<Common> = ({ d, onOpen }) => {
       <Head icon={AlertTriangle} title="Müşteriye haber ver" n={list.length} tone="red" />
       {list.length ? <ul className="px-2 sm:px-3 pb-2">{list.map(p => (
         <Row key={p.id} onClick={() => onOpen('purchases')} title={p.customerName!} sub={`${p.supplierName} · ${p.items.length} kalem`} chip={[`${-(daysLeft(p.dueDate, today) || 0)} gün gecikti`, 'red']} />
-      ))}</ul> : <Empty text="Müşteriyi bekleten gecikme yok." />}
+      ))}</ul> : <Empty text={d.poReady === false ? WAIT : 'Müşteriyi bekleten gecikme yok.'} />}
       <p className="px-5 pb-3 text-[11px] text-[#5E7491]">Tedarikçi termini geçti; müşteriyi aramadan önce yeni tarihi öğren</p>
     </section>
   );
@@ -361,7 +364,7 @@ export const RequestSpeedCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
       <Head icon={Timer} title="Talep hızı" onAll={() => onOpen('requests')} />
       <div className="grid grid-cols-2 gap-2 px-4 sm:px-5 pb-2">
         <div className="rounded-2xl bg-[#F1F6FC] px-3 py-2"><span className="block text-[11px] font-bold text-[#5E7491]">Teklife dönüş (ort.)</span><span className="block text-[18px] font-black text-[#173F73]">{avg == null ? '—' : avg < 24 ? `${Math.round(avg)} saat` : `${trNum(avg / 24, { maximumFractionDigits: 1 })} gün`}</span></div>
-        <div className={`rounded-2xl px-3 py-2 ${open.some(r => hrs(r.createdAt) > 24) ? 'bg-[#FDECEC] text-[#B42318]' : 'bg-[#E6F7F4] text-[#008F79]'}`}><span className="block text-[11px] font-bold">Açık talep</span><span className="block text-[18px] font-black">{open.length}</span></div>
+        <div className={`rounded-2xl px-3 py-2 ${open.some(r => hrs(r.createdAt) > 24) ? 'bg-[#FDECEC] text-[#B42318]' : 'bg-[#E6F7F4] text-[#008F79]'}`}><span className="block text-[11px] font-bold">Açık talep</span><span className="block text-[18px] font-black">{d.reqReady === false ? '…' : open.length}</span></div>
       </div>
       <ul className="px-2 sm:px-3 pb-2">{open.slice(0, 3).map(r => <Row key={r.id} onClick={() => onOpen('requests')} title={r.customerName} sub={r.note || undefined} chip={[`${hrs(r.createdAt)} saat`, hrs(r.createdAt) > 24 ? 'red' : 'blue']} />)}</ul>
     </section>
@@ -373,12 +376,12 @@ export const DayReportCard: React.FC<Common> = ({ quotes, collections, rates, d 
   const today = ymd(new Date());
   const on = (iso?: string | null) => !!iso && dayOf(iso) === today;
   const reqs = d.requests.filter(r => on(r.createdAt));
-  const tiles: [string, number][] = [
-    ['Talep', reqs.length],
+  const tiles: [string, number | string][] = [
+    ['Talep', d.reqReady === false ? '…' : reqs.length],
     ['Teklif', quotes.filter(q => on(q.createdAt)).length],
     ['Onay', quotes.filter(q => on(q.approvedAt)).length],
     ['Siparişe alındı', quotes.filter(q => on(q.processedAt)).length],
-    ['Satın alma', d.purchases.filter(p => on(p.createdAt)).length],
+    ['Satın alma', d.poReady === false ? '…' : d.purchases.filter(p => on(p.createdAt)).length],
     ['Tahsilat', collections.filter(c => on(c.createdAt)).length],
   ];
   const tl = collections.filter(c => on(c.createdAt) && !/iade/i.test(c.method || '')).reduce((a, c) => a + quoteTry({ totalAmount: c.amount || 0, currency: (c.currency || 'TRY') as Quote['currency'] } as Quote, rates), 0);

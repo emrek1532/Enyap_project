@@ -16,7 +16,7 @@ import type { Material } from '../lib/materials';
 import { ChoiceInput } from './ChoiceInput';
 import { DateInput } from './DateInput';
 import { DecimalInput } from './DecimalInput';
-import { rowCls, theadCls, useWide } from './ListUI';
+import { ListWait, rowCls, theadCls, useWide } from './ListUI';
 import { addressLine, taxLine } from '../lib/cariInfo';
 import {
   DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoSupplier, PurchaseOrder,
@@ -66,6 +66,8 @@ type View = 'open' | 'done' | 'cancel';
 
 export const PurchasesPanel: React.FC<{
   orders: PurchaseOrder[];
+  /** Siparişler indi mi (inene kadar "yok" yazılmaz) */
+  ready?: boolean;
   customers: Customer[];
   quotes: Quote[];
   meId: string;
@@ -78,7 +80,7 @@ export const PurchasesPanel: React.FC<{
   onOpenedId?: () => void;
   /** Sayfa başlığındaki "Yeni …" sayacı */
   newRequest?: number;
-}> = ({ orders, customers, quotes, meId, people: given, canEdit, canDelete, onSaved, onOpenQuote, openId, onOpenedId, newRequest }) => {
+}> = ({ orders, ready = true, customers, quotes, meId, people: given, canEdit, canDelete, onSaved, onOpenQuote, openId, onOpenedId, newRequest }) => {
   const [view, setView] = useState<View>('open');
   const [mine, setMine] = useState(false);
   const [q, setQ] = useState('');
@@ -129,7 +131,7 @@ export const PurchasesPanel: React.FC<{
 
   const detail = detailId ? orders.find(o => o.id === detailId) || null : null;
   const quickPatch = (o: PurchaseOrder, p: Parameters<typeof patchPurchase>[1]) => patchPurchase(o.id, p).then(onSaved).catch(e => alert((e as Error)?.message || 'Kaydedilemedi'));
-  const tabs: [View, string][] = [['open', `Açık (${open.length})`], ['done', 'Tamamlanan'], ['cancel', 'İptal']];
+  const tabs: [View, string][] = [['open', ready ? `Açık (${open.length})` : 'Açık'], ['done', 'Tamamlanan'], ['cancel', 'İptal']];
   // Sipariş detayı her ekranda pencerede (geniş ekranda büyük); önceki/sonraki okları görünen sırayla gezer
   const seq = view === 'open' ? grouped.flatMap(g => g.items) : view === 'done' ? done : cancelled;
   const at = detail ? seq.findIndex(o => o.id === detail.id) : -1;
@@ -161,8 +163,9 @@ export const PurchasesPanel: React.FC<{
               className={`h-9 px-3 rounded-xl border text-[13px] font-semibold whitespace-nowrap ${mine ? 'bg-sky-50 border-sky-200 text-sky-700' : 'bg-white border-[#E3E9F1] text-slate-500'}`}>Benim takibim</button>
           )}
           {canEdit && (
-            <button type="button" onClick={() => setFormOpen(true)}
-              className={`flex-1 sm:flex-none h-9 px-3.5 rounded-xl ${primary} text-sm font-semibold inline-flex items-center justify-center gap-1.5`}>
+            /* Verilmiş siparişler inmeden form açılmaz: siparişi verilmiş kalem yeniden gelmesin */
+            <button type="button" onClick={() => setFormOpen(true)} disabled={!ready}
+              className={`disabled:opacity-50 flex-1 sm:flex-none h-9 px-3.5 rounded-xl ${primary} text-sm font-semibold inline-flex items-center justify-center gap-1.5`}>
               <Plus className="w-4 h-4" /> Sipariş gir
             </button>
           )}
@@ -171,7 +174,7 @@ export const PurchasesPanel: React.FC<{
 
       {/* Açık siparişler: gruplara ayrılmış liste (bilgisayarda tablo, telefonda satır) */}
       {view === 'open' && (
-        grouped.length === 0 ? (
+        grouped.length === 0 ? !ready ? <ListWait /> : (
           <Empty icon={Truck} text={open.length ? 'Bu aramaya uyan sipariş yok.' : 'Açık sipariş yok. Tedarikçiye sipariş verdiğinizde "Sipariş gir" ile ekleyin; terminine göre hatırlatırız.'} />
         ) : (
           <OrderList groups={grouped} today={today} names={names} canEdit={canEdit} onOpen={setDetailId} selectedId={detailId}
@@ -200,12 +203,12 @@ export const PurchasesPanel: React.FC<{
               </div>
             </div>
           )}
-          <SimpleList items={done} empty="Tamamlanan sipariş yok." onOpen={setDetailId} selectedId={detailId}
+          <SimpleList items={done} empty={ready ? 'Tamamlanan sipariş yok.' : 'Yükleniyor…'} onOpen={setDetailId} selectedId={detailId}
             right={o => { const d = deliveredLate(o); return d == null ? null : d >= 0 ? <Tag cls="bg-emerald-50 text-emerald-700">Zamanında</Tag> : <Tag cls="bg-rose-50 text-rose-700">{-d} gün geç</Tag>; }}
             sub={o => `${o.shipDirect ? 'Müşteriye teslim' : 'Geldi'} ${fmt(o.deliveredAt)}${o.receipt?.waybillNo ? ` · irsaliye ${o.receipt.waybillNo}` : ''}`} />
         </>
       )}
-      {view === 'cancel' && <SimpleList items={cancelled} empty="İptal edilen sipariş yok." onOpen={setDetailId} selectedId={detailId} sub={o => `Sipariş ${fmt(o.orderDate)}`} />}
+      {view === 'cancel' && <SimpleList items={cancelled} empty={ready ? 'İptal edilen sipariş yok.' : 'Yükleniyor…'} onOpen={setDetailId} selectedId={detailId} sub={o => `Sipariş ${fmt(o.orderDate)}`} />}
 
     </div>
 
@@ -1692,10 +1695,10 @@ const Info: React.FC<{ k: string; v: React.ReactNode }> = ({ k, v }) => (
 type SupRow = { key: string; card?: PoSupplier; name: string; open: number; total: number; done: number; onTime: number; last?: string };
 
 export const PoSuppliersPanel: React.FC<{
-  orders: PurchaseOrder[]; canEdit: boolean; onOpenOrder: (id: string) => void; newRequest?: number;
+  orders: PurchaseOrder[]; /** Siparişler indi mi */ ready?: boolean; canEdit: boolean; onOpenOrder: (id: string) => void; newRequest?: number;
   /** Verilirse sipariş, tedarikçi kartının üstünde açılır (kart kapanmaz) */
   quotes?: Quote[]; meId?: string; people?: PoPerson[]; canDelete?: boolean; onSaved?: (p: PurchaseOrder) => void; onOpenQuote?: (quoteId: string) => void;
-}> = ({ orders, canEdit, onOpenOrder, newRequest, quotes, meId, people: given, canDelete, onSaved, onOpenQuote }) => {
+}> = ({ orders, ready = true, canEdit, onOpenOrder, newRequest, quotes, meId, people: given, canDelete, onSaved, onOpenQuote }) => {
   const [orderId, setOrderId] = useState<string | null>(null);
   const inPlace = !!(quotes && meId && onSaved);
   const [fetchedPeople, setFetchedPeople] = useState<PoPerson[] | null>(null);
@@ -1765,7 +1768,7 @@ export const PoSuppliersPanel: React.FC<{
         )}
       </div>
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-      {!cards && !err ? <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
+      {(!cards || !ready) && !err ? <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
         : rows.length === 0 ? <Empty icon={Factory} text={q ? 'Bu aramaya uyan tedarikçi yok.' : 'Henüz tedarikçi yok. "Tedarikçi ekle" ile ekleyin.'} />
         : (
           <div className={`${card} overflow-hidden`}>

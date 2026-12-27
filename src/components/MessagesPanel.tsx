@@ -14,7 +14,7 @@ import { type JobMessage, type JobRef, type Thread, cariId, isGenel, isSettled, 
 import { Bubble, Composer, RemoveAsk, TypingBubble, TypingOr, pill, replyTarget, typingKeys, useWide } from './JobChat';
 import { Ticks, TalkBubble } from './TalkBubble';
 import { foldTr } from './TextSuggest';
-import { listCard } from './ListUI';
+import { ListWait, listCard } from './ListUI';
 import { RequestPill, isWaSent } from './RequestsPanel';
 
 type Kind = 'talep' | 'teklif' | 'siparis' | 'cari';
@@ -104,9 +104,14 @@ export const MessagesPanel: React.FC<{
   const onReply = useCallback((m: JobMessage) => setQuote(m), []);
   const onJobReply = (m: JobMessage) => { const a = replyTarget(m, sel?.t.ask || []); setItem(''); setReply(a?.id || ''); setQuote(a ? null : m); };
   const leave = () => { setQuote(null); setSubject(null); setTalkKey(null); setItem(''); setReply(''); setErr(''); setPick(null); setItemPick(false); };
+  // Açılan konuşmanın mesajları inene kadar "henüz mesaj yok" yazılmaz
+  const [loading, setLoading] = useState(false);
+  const loadNo = useRef(0);
   const choose = (s: Subject) => {
     leave(); setSubject(s);
-    chat.load(s.job).catch(() => setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.'));
+    const n = ++loadNo.current;
+    setLoading(true);
+    chat.load(s.job).catch(() => { if (n === loadNo.current) setErr('Eski mesajlar alınamadı; internet bağlantınızı kontrol edin.'); }).finally(() => { if (n === loadNo.current) setLoading(false); });
   };
   const openTalk = (key: string) => { leave(); setTalkKey(key); };
 
@@ -163,7 +168,7 @@ export const MessagesPanel: React.FC<{
   const canClose = !!sel && !isOld && !openRevise(sel.t.msgs) && !toCheck(sel.s) && !waitsMine;
   const canFix = !!live?.quote && !!openRevise(msgs) && live.req?.checkState === 'revize' && canEdit && (live.req.assignedTo === meId || isAdmin);
   const pane = live ? (
-    <Room key={`${subject!.job.requestId || ''}|${subject!.job.quoteId || ''}|${subject!.job.purchaseId || ''}`} wide={wide} onBack={leave} onError={setErr}
+    <Room key={`${subject!.job.requestId || ''}|${subject!.job.quoteId || ''}|${subject!.job.purchaseId || ''}`} wide={wide} loading={loading || !!err} onBack={leave} onError={setErr}
       typing={typingKeys(live.job)} icon={<KindIcon kind={live.kind} />} title={live.title} sub={live.sub} status={st && statusPill(st, toCheck(live))} msgs={msgs}
       onOpen={openRecord(live)} openLabel={`${KIND[live.kind].label} aç`} onReply={onJobReply} onAnswer={m => (st?.ask.includes(m) ? () => onJobReply(m) : undefined)}
       onClose={canClose ? () => closeTopic(sel!.t) : undefined}
@@ -179,7 +184,7 @@ export const MessagesPanel: React.FC<{
         onSent={() => { if (tab === 'eski') setTab('acik'); }} />
     </Room>
   ) : talkKey ? (
-    <Room key={talkKey} wide={wide} onBack={leave} onError={setErr} plain typing={oldTalk ? NONE : TALK_KEYS} onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
+    <Room key={talkKey} wide={wide} loading={!chat.ready} onBack={leave} onError={setErr} plain typing={oldTalk ? NONE : TALK_KEYS} onReply={oldTalk ? undefined : onReply} icon={TALK_ICON} title="Sohbet" sub={oldTalk ? 'Kapatılmış sohbet' : 'Bir işe bağlı değil'} msgs={talkRoom?.msgs || []}
       onClose={!oldTalk && talkRoom && chat.closeTalk ? () => { chat.closeTalk!(talkRoom.last.createdAt).then(leave, () => setErr('Kapatılamadı, tekrar deneyin.')); } : undefined}
       onRemove={talkRoom && chat.removeTalk ? async () => { await chat.removeTalk!(talkRoom.msgs); leave(); } : undefined}>
       {oldTalk ? <div className="px-3 py-3 text-center text-[13px] text-slate-500">{err ? <span className="text-rose-700">{err}</span> : 'Bu sohbet kapatıldı.'} <button type="button" onClick={() => { setTab('acik'); openTalk(TALK); }} className="font-bold text-[#025295] h-9 px-1">Yeni mesaj yaz</button></div>
@@ -210,7 +215,8 @@ export const MessagesPanel: React.FC<{
                 : <Row key={x!.t.key} icon={<KindIcon kind={x!.s.kind} />} title={x!.s.title} sub={x!.s.sub} last={x!.t.last} msgs={x!.t.msgs} meId={meId} status={statusPill(x!.t, toCheck(x!.s), true)} typing={typingKeys(x!.s.job)} active={st?.key === x!.t.key} onClick={() => choose(x!.s)} />)}
               {tab === 'acik' && !talk && <Row icon={TALK_ICON} title="Sohbet" msgs={[]} meId={meId} typing={TALK_KEYS} active={talkKey === TALK} onClick={() => openTalk(TALK)} />}
             </div>
-            {!flow.length && tab !== 'acik' && (
+            {!chat.ready && !flow.length && <ListWait />}
+            {chat.ready && !flow.length && tab !== 'acik' && (
               <div className="m-auto text-center text-[13px] text-slate-500 px-6 py-8 max-w-sm">
                 <MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />
                 {tab === 'eski' ? (find ? 'Aramanıza uyan konuşma yok.' : 'Biten konuşmalar burada durur.') : 'Sizden cevap bekleyen soru yok.'}
@@ -289,11 +295,11 @@ const Row: React.FC<{ icon: React.ReactNode; title: string; sub?: string; last?:
 
 /** Açık konuşma: telefonda tam ekran (geri tuşu arka plana dokunmuş sayılır, listeye döner), geniş ekranda listenin sağında */
 const Room: React.FC<{
-  wide: boolean; plain?: boolean; typing?: string[]; icon: React.ReactNode; title: string; sub?: string; status?: React.ReactNode; msgs: JobMessage[]; children: React.ReactNode;
+  wide: boolean; plain?: boolean; /** Mesajlar iniyor (ya da alınamadı) */ loading?: boolean; typing?: string[]; icon: React.ReactNode; title: string; sub?: string; status?: React.ReactNode; msgs: JobMessage[]; children: React.ReactNode;
   /** Kaydırarak cevap (kapatılmış sohbette yok) */
   onReply?: (m: JobMessage) => void;
   onBack: () => void; onOpen?: () => void; openLabel?: string; onAnswer?: (m: JobMessage) => (() => void) | undefined; onClose?: () => void; onRemove?: () => Promise<void>; onError: (s: string) => void;
-}> = ({ wide, plain, typing = NONE, onReply, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
+}> = ({ wide, plain, loading, typing = NONE, onReply, icon, title, sub, status, msgs, children, onBack, onOpen, openLabel, onAnswer, onClose, onRemove, onError }) => {
   const { meId, markRead, edit, retry, remove } = useJobChat()!;
   const [n, setN] = useState(30);
   const [menu, setMenu] = useState(false);
@@ -342,7 +348,7 @@ const Room: React.FC<{
         className="flex-1 min-h-0 overflow-y-auto overscroll-contain bg-[#F1F6FC] px-3 py-3 flex flex-col gap-2">
         <div className="mt-auto" />
         {msgs.length > n && <button type="button" onClick={() => setN(n + 100)} className="self-center text-[12px] font-bold text-[#025295] py-1">Önceki {msgs.length - n} mesaj</button>}
-        {!msgs.length && <div className="mb-auto text-center text-[13px] text-slate-500 px-6"><MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />Henüz mesaj yok. Aşağıdan yazın.</div>}
+        {!msgs.length && !loading && <div className="mb-auto text-center text-[13px] text-slate-500 px-6"><MessageCircle className="w-9 h-9 mx-auto mb-2 text-slate-300" />Henüz mesaj yok. Aşağıdan yazın.</div>}
         {shown.map((m, i) => {
           const p = shown[i - 1], day = dayLabel(m.createdAt), newDay = !p || dayLabel(p.createdAt) !== day;
           return (

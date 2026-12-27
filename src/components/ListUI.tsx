@@ -18,6 +18,10 @@ export const useWide = (from: Bp = 'xl') => {
   }, [q]);
   return wide;
 };
+/** Liste sunucudan inene kadar "kayıt yok" ya da 0 yerine bu yazar (olmayan bilgi bir an görünüp değişmesin) */
+export const ListWait: React.FC<{ className?: string }> = ({ className = 'py-10' }) => (
+  <p role="status" className={`${className} text-center text-sm text-slate-500`}>{navigator.onLine ? 'Yükleniyor…' : 'İnternet yok; liste bağlantı gelince yüklenir.'}</p>
+);
 /**
  * Sayfa ilk açılırken yalnız ekrana sığan satırlar çizilir (geçiş takılmasın), kalanlar geçiş bitince eklenir.
  * Sonraki sayfa / süzgeç değişikliklerinde hep tamamı çizilir.

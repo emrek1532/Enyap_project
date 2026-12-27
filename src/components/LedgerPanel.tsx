@@ -245,7 +245,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   useEffect(() => {
     if (isCollection) return;
     let live = true;
-    fetchPersonalPayments().then(p => { if (live) setPayments(p); }, e => { if (live) { setPayments([]); setPayErr(e instanceof Error ? e.message : String(e)); } });
+    // Alınamazsa null kalır: ödemeler bilinmeden borç yazılmaz (ödenmiş borç, borç gibi görünmesin)
+    fetchPersonalPayments().then(p => { if (live) setPayments(p); }, () => { if (live) setPayErr('Ödemeler alınamadı, kalan borç hesaplanamadı; bağlantıyı kontrol edip sayfayı yeniden açın.'); });
     return () => { live = false; };
   }, [isCollection]);
   const personalSum = useMemo(() => {
@@ -255,7 +256,8 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     const tl = (l: Expense[]) => l.filter(e => (e.currency || 'TRY') === 'TRY').reduce((t, e) => t + (e.amount || 0), 0);
     const total = tl(list), marked = tl(list.filter(e => e.personalPaidAt));
     const paidIn = (payments || []).filter(p => !p.cancelledAt).reduce((t, p) => t + p.amount, 0);
-    const open = Math.round((total - marked - paidIn) * 100) / 100;
+    // Ödemeler inmeden borç bilinmez: null (sekme rozeti, şerit ve kutu yalnız kesin borcu gösterir)
+    const open = payments ? Math.round((total - marked - paidIn) * 100) / 100 : null;
     return { count: list.length, markedCount: list.filter(e => e.personalPaidAt).length, total, marked, paidIn, paid: marked + paidIn, open,
       payCount: (payments || []).filter(p => !p.cancelledAt).length, other: list.some(e => (e.currency || 'TRY') !== 'TRY') };
   }, [isCollection, records, payments]);
@@ -611,7 +613,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           {([['company', 'Şirket'], ['personal', 'Şahsi']] as const).map(([v, label]) => (
             <button key={v} type="button" role="tab" aria-selected={scope === v} onClick={() => { setScope(v); setLimit(LIST_PAGE); }}
               className={`h-9 px-4 rounded-xl text-sm font-bold whitespace-nowrap ${scope === v ? (v === 'personal' ? 'bg-amber-600 text-white' : 'bg-[#0b2a4c] text-white') : 'text-slate-600 hover:text-slate-900'}`}>
-              {label}<span className="hidden sm:inline">{v === 'company' ? ' harcamaları' : ' harcamalar'}</span>{v === 'personal' && personalSum && personalSum.open > 0.009 && <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full ${scope === v ? 'bg-white/20' : 'bg-amber-100 text-amber-800'}`}>{trMoney(personalSum.open)}</span>}
+              {label}<span className="hidden sm:inline">{v === 'company' ? ' harcamaları' : ' harcamalar'}</span>{v === 'personal' && personalSum?.open != null && personalSum.open > 0.009 && <span className={`ml-1.5 text-[11px] px-1.5 py-0.5 rounded-full ${scope === v ? 'bg-white/20' : 'bg-amber-100 text-amber-800'}`}>{trMoney(personalSum.open)}</span>}
             </button>
           ))}
         </div>
@@ -643,13 +645,13 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
             </div>
             <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-2.5 sm:p-3 min-w-0">
               <div className="text-[11px] font-bold text-emerald-700 uppercase">Şirkete ödenen</div>
-              <div className="font-black text-emerald-800 tabular-nums text-sm sm:text-lg break-words">{tl(personalSum?.paid || 0)}</div>
+              <div className="font-black text-emerald-800 tabular-nums text-sm sm:text-lg break-words">{payments ? tl(personalSum?.paid || 0) : '…'}</div>
               <div className="text-[11px] text-emerald-700">{[personalSum?.markedCount ? `${personalSum.markedCount} kayıt ödendi` : '', personalSum?.payCount ? `${personalSum.payCount} ödeme` : ''].filter(Boolean).join(' + ') || '—'}</div>
             </div>
             <div className={`rounded-xl border p-2.5 sm:p-3 min-w-0 ${(personalSum?.open || 0) < 0 ? 'bg-sky-50 border-sky-200' : 'bg-amber-50 border-amber-200'}`}>
               <div className={`text-[11px] font-bold uppercase ${(personalSum?.open || 0) < 0 ? 'text-sky-800' : 'text-amber-800'}`}>{(personalSum?.open || 0) < 0 ? 'Fazla ödeme' : 'Kalan borç'}</div>
-              <div className={`font-black tabular-nums text-sm sm:text-lg break-words ${(personalSum?.open || 0) < 0 ? 'text-sky-900' : 'text-amber-900'}`}>{tl(Math.abs(personalSum?.open || 0))}</div>
-              <div className="text-[11px] text-amber-800">{payments === null ? 'ödemeler yükleniyor…' : 'şirkete'}</div>
+              <div className={`font-black tabular-nums text-sm sm:text-lg break-words ${(personalSum?.open || 0) < 0 ? 'text-sky-900' : 'text-amber-900'}`}>{payments ? tl(Math.abs(personalSum?.open || 0)) : '…'}</div>
+              <div className="text-[11px] text-amber-800">{payments ? 'şirkete' : payErr ? 'ödemeler alınamadı' : 'ödemeler yükleniyor…'}</div>
             </div>
           </div>
           {personalSum?.other && <p className="text-[11px] text-slate-500">Döviz şahsi harcamalar bu toplamlara girmez (yalnız TL).</p>}
@@ -663,7 +665,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
                 <DecimalInput placeholder="0,00" value={payForm.amount || 0} onValueChange={v => setPayForm(f => ({ ...f, amount: v }))} className={`${ctrl} w-full h-10 tabular-nums text-right`} /></label>
               <label className="block col-span-2 sm:flex-1 min-w-0"><span className="block text-[11px] font-bold text-slate-600 mb-1">Not</span>
                 <input value={payForm.note} onChange={e => setPayForm(f => ({ ...f, note: e.target.value }))} placeholder="Örn: havale, maaştan kesinti" className={`${ctrl} w-full h-10`} /></label>
-              <button type="submit" disabled={paySaving} className="col-span-2 sm:col-span-1 h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
+              <button type="submit" disabled={paySaving || !payments} className="col-span-2 sm:col-span-1 h-10 px-4 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-bold disabled:opacity-60 inline-flex items-center justify-center gap-1.5">
                 {paySaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Plus className="w-4 h-4" />} Ödeme ekle
               </button>
             </form>
@@ -694,7 +696,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
           )}
         </div>
       )}
-      {scope === 'company' && personalSum && personalSum.open > 0.009 && (
+      {scope === 'company' && personalSum?.open != null && personalSum.open > 0.009 && (
         <button type="button" onClick={() => { setScope('personal'); setLimit(LIST_PAGE); }}
           className="w-full sm:w-auto flex flex-wrap items-center gap-x-2 gap-y-0.5 px-3 py-2 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 hover:bg-amber-100 text-left">
           <span className="font-bold whitespace-nowrap">Şahsi harcama borcu:</span> <b className="tabular-nums whitespace-nowrap">{tl(personalSum.open)}</b>

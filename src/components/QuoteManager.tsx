@@ -141,7 +141,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
   /** Kaynak: talepten gelen (bağlı talebi var) / direkt verilen */
   const [srcFilter, setSrcFilter] = useState<SrcKey>('all');
   const [serverReqIds, setServerReqIds] = useState<Set<string> | null>(null);
-  useEffect(() => { let on = true; fetchRequestQuoteIds().then(s => on && setServerReqIds(s)).catch(() => undefined); return () => { on = false; }; }, []);
+  useEffect(() => { let on = true; fetchRequestQuoteIds().then(s => on && setServerReqIds(s), () => on && setServerReqIds(new Set())); return () => { on = false; }; }, []);
   const reqByQuote = useMemo(() => {
     const m = new Map<string, QuoteRequest>();
     (requests || []).forEach(r => { if (r.quoteId && !r.deletedAt) m.set(r.quoteId, r); });
@@ -478,7 +478,7 @@ export const QuoteManager: React.FC<QuoteManagerProps> = ({
               <button key={k} type="button" onClick={() => { setSrcFilter(on ? 'all' : k); setPage(0); }} aria-pressed={on}
                 className={`shrink-0 inline-flex items-center gap-1 px-3 py-1.5 rounded-full border text-xs font-bold whitespace-nowrap ${on ? 'bg-[#006DBB] border-[#006DBB] text-white' : 'bg-white border-slate-200 text-slate-600 hover:border-[#006DBB]/40'}`}>
                 {on && <Check className="w-3.5 h-3.5" />}{label}
-                <span className={`tabular-nums font-semibold ${on ? 'text-sky-100' : 'text-slate-400'}`}>{srcCount[k]}</span>
+                <span className={`tabular-nums font-semibold ${on ? 'text-sky-100' : 'text-slate-400'}`}>{serverReqIds ? srcCount[k] : '…'}</span>
               </button>
             );
           })}

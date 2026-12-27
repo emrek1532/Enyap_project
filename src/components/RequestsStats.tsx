@@ -84,7 +84,9 @@ export const RequestsStats: React.FC<{
   metric: Metric | null; onMetric: (m: Metric | null) => void;
   person: string | null; onPerson: (id: string | null) => void;
   names: Map<string, string>;
-}> = ({ rows, period, onPeriod, metric, onMetric, person, onPerson, names }) => {
+  /** Talepler / siparişler indi mi */
+  ready?: boolean; poReady?: boolean;
+}> = ({ rows, ready = true, poReady = true, period, onPeriod, metric, onMetric, person, onPerson, names }) => {
   const range = periodRange(period);
   const scoped = person ? rows.filter(x => (x.r.assignedTo || '') === person) : rows;
   const count = (m: Metric, list = scoped) => list.filter(x => hitMetric(m, x.r, x.f, range)).length;
@@ -116,7 +118,7 @@ export const RequestsStats: React.FC<{
               className={`text-left rounded-2xl border px-2.5 sm:px-3 py-2 sm:py-2.5 min-w-0 ${on ? 'border-[#006DBB] ring-2 ring-[#006DBB]/20 bg-[#F4FAFE]' : 'border-slate-200 bg-white hover:border-[#006DBB]/40'}`}>
               <span className="flex items-center gap-2">
                 <span className={`w-6 h-6 sm:w-7 sm:h-7 rounded-lg sm:rounded-xl flex items-center justify-center shrink-0 ${cls}`}><Icon className="w-4 h-4" /></span>
-                <span className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums leading-none">{count(m)}</span>
+                <span className="text-xl sm:text-2xl font-black text-slate-900 tabular-nums leading-none">{ready && (m !== 'ordered' || poReady) ? count(m) : '…'}</span>
               </span>
               <span className="block text-[11px] font-bold text-slate-600 mt-1.5 leading-tight">{SHORT[m]}</span>
               <span className="block text-[10px] text-slate-500 leading-tight">

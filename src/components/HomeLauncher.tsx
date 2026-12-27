@@ -169,7 +169,7 @@ const NotifRow: React.FC<{ n: HomeNotif; onClick: () => void; todo?: boolean }> 
 };
 
 /** Bildirim kutusu: gönderilen bildirimlerin uygulama içi kopyası (Tümü / Okunmamış). Üstte işi bitmemiş olanlar ("Senden bekleyen"), altta "Bilgi" */
-export const NotificationsModal: React.FC<{ items: HomeNotif[]; ctx?: PendingCtx; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, ctx, onRead, onClose, onOpen }) => {
+export const NotificationsModal: React.FC<{ items: HomeNotif[]; ctx?: PendingCtx; /** Talepler ve siparişler indi mi */ ready?: boolean; onRead: (id?: string) => void; onClose: () => void; onOpen?: (n: HomeNotif) => void }> = ({ items, ctx, ready = true, onRead, onClose, onOpen }) => {
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const unread = items.filter(n => !n.read).length;
   const list = tab === 'all' ? items : items.filter(n => !n.read);
@@ -187,6 +187,7 @@ export const NotificationsModal: React.FC<{ items: HomeNotif[]; ctx?: PendingCtx
             className={`px-3.5 py-1.5 rounded-full text-[13px] font-semibold ${tab === k ? 'bg-[#006DBB] text-white shadow-[0_6px_14px_-6px_rgba(0,114,206,0.8)]' : 'bg-white text-[#17365D] border border-[#E2EAF3]'}`}>{l}</button>
         ))}
       </div>
+      {!ready && !!list.length && <p role="status" className="px-1 text-[13px] text-[#5E7491]">Senden bekleyen işlere bakılıyor…</p>}
       {groups.filter(([, l]) => l.length).map(([g, l]) => (
         <section key={g}>
           <h4 className="px-1 mb-1.5 text-[13px] font-black text-[#173F73]">{g}</h4>
