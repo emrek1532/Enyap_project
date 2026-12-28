@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { forShare } from '../lib/shareName';
 import { createPortal } from 'react-dom';
-import { Loader2, Share2, X } from 'lucide-react';
+import { Download, Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
 import { printDiscs, printName } from '../lib/mikroNames';
 import { spacing } from '../lib/mikroType';
@@ -278,6 +278,20 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     return () => { cancelled = true; };
   }, [quote]);
 
+  const savePdf = (file: File) => {
+    const url = URL.createObjectURL(file);
+    const a = document.createElement('a');
+    a.href = url; a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  };
+
+  // Yalnız indirir; "gönderildi" sayılmaz
+  const downloadPdf = () => {
+    if (!pdfFile) return;
+    savePdf(pdfFile);
+    setShareMsg(`PDF indirildi (${pdfFile.name}).`);
+  };
+
   const sendPdf = async () => {
     if (!pdfFile || !quote) return;
     setShareMsg('');
@@ -292,10 +306,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
       if ((e as Error)?.name === 'AbortError') return; // paylaşım penceresi kapatıldı
     }
     // Paylaşım yoksa (ör. bazı bilgisayarlar): PDF indirilir
-    const url = URL.createObjectURL(pdfFile);
-    const a = document.createElement('a');
-    a.href = url; a.download = pdfFile.name; a.click();
-    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    savePdf(pdfFile);
     onSent?.();
     setShareMsg(`PDF indirildi (${pdfFile.name}); WhatsApp ya da e-postaya ek olarak ekleyebilirsiniz.`);
   };
@@ -433,7 +444,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
       <style>{PAGE_CSS}</style>
 
       <div className="no-print px-4 py-3 bg-gradient-to-br from-[#173F73] to-[#204D84] text-white flex items-center justify-between gap-2 shrink-0">
-        <span className="font-black text-base sm:text-lg tracking-tight truncate">Fiyat Teklifi · {quote.quoteNumber}</span>
+        <span className="font-black text-base sm:text-lg tracking-tight truncate"><span className="hidden sm:inline">Fiyat Teklifi · </span>{quote.quoteNumber}</span>
         <div className="flex items-center gap-2 shrink-0">
           <button
             onClick={sendPdf}
@@ -443,6 +454,15 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
           >
             {pdfState === 'busy' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Share2 className="w-4 h-4" />}
             <span>{pdfState === 'busy' ? 'PDF hazırlanıyor' : pdfState === 'error' ? 'PDF hatası' : 'Gönder'}</span>
+          </button>
+          <button
+            onClick={downloadPdf}
+            disabled={pdfState !== 'ready'}
+            title="PDF olarak indir"
+            aria-label="PDF olarak indir"
+            className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0 disabled:opacity-60"
+          >
+            <Download className="w-5 h-5" />
           </button>
           <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0">
             <X className="w-5 h-5" />
