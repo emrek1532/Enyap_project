@@ -1248,6 +1248,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   useEffect(() => { syncPushOwner(userEmail).catch(() => {}); }, [userEmail]);
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
   const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';
+  // Cari kartı bulunulan sayfanın üstünde açar (kapanınca sayfa yerinde kalır); kayıtlı müşteri değilse Müşteriler'e gider
+  const openCustomerOver = (name: string) => {
+    const c = findCustomer(data.customers, name);
+    if (c) setOverCustomer(c.name); else { setFocusCustomer(name); setActiveTab('customers'); }
+  };
   const toolAllow = { quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') };
   const tools = toolList(tabAllowed('quotes'));
   const canRemove = allowed(profile, 'remove');
@@ -1595,7 +1600,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             expenses={companyExp}
             customers={data.customers || []}
             onOpenQuote={showQuote}
-            onOpenCustomer={tabAllowed('customers') ? name => { setFocusCustomer(name); setActiveTab('customers'); } : undefined}
+            onOpenCustomer={tabAllowed('customers') ? openCustomerOver : undefined}
           />
         )}
 
@@ -1745,7 +1750,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         <NoteOverlay notes={data.notes} currentRole={currentRole} onSaveNote={handleSaveNote} onDeleteNote={canRemove ? handleDeleteNote : noRemove}
           highlightId={notifNote} meId={profile.id} onClose={() => setNotifNote(null)} />
       )}
-      {/* Cari kartı, Teklifler'in üstünde (kapanınca liste yerinde kalır) */}
+      {/* Cari kartı, Teklifler ve Rapor'un üstünde (kapanınca liste yerinde kalır) */}
       {overCustomer && (
         <Suspense fallback={null}>
           <CustomersPanel key={overCustomer} focusName={overCustomer} onCardClose={() => setOverCustomer(null)}
@@ -1776,7 +1781,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onUndoReview={undoReview}
           onResubmit={resubmit}
           onMarkProcessed={markProcessed}
-          onOpenCustomer={name => { setDetailQuote(null); setOverCustomer(null); setFocusCustomer(name); setActiveTab('customers'); }}
+          onOpenCustomer={name => { setDetailQuote(null); if (activeTab === 'reports') { openCustomerOver(name); return; } setOverCustomer(null); setFocusCustomer(name); setActiveTab('customers'); }}
         />
       )}
 
