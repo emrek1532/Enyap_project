@@ -20,7 +20,7 @@ const { BottomNav, notifApp } = await import('../src/components/BottomNav');
 const { NotificationsModal } = await import('../src/components/HomeLauncher');
 const { QuickToolsModal, toolList } = await import('../src/components/QuickTools');
 const { Plus } = await import('lucide-react');
-const { navTransition, navDir } = await import('../src/lib/navTransition');
+const { navTransition, navDir, keepHomeScroll, manualScroll, popTo } = await import('../src/lib/navTransition');
 const { KeepAlive } = await import('../src/components/KeepAlive');
 if (/Android/i.test(navigator.userAgent)) document.documentElement.classList.add('is-android');
 (await import('../src/lib/modalClose')).installCloseAnimations();
@@ -171,13 +171,14 @@ const App = () => {
   const patch = (id: string, p: any) => setQs(l => l.map(x => (x.id === id ? { ...x, ...p, updatedAt: new Date().toISOString() } : x)));
   const [p, setP0] = React.useState<any>(q.get('p') || 'home');
   const pRef = React.useRef(p); pRef.current = p;
-  const setP = (t: any) => { if (t === pRef.current) return; const from = pRef.current; pRef.current = t;
+  const setP = (t: any) => { if (t === pRef.current) return; const from = pRef.current; if (from === 'home') keepHomeScroll(); pRef.current = t;
     leaveModalEntry(() => { const cur = window.history.state?.tab; if (t === 'home') { if (cur && cur !== 'home') window.history.back(); } else if (cur && cur !== 'home') window.history.replaceState({ tab: t }, ''); else window.history.pushState({ tab: t }, ''); });
     navTransition(navDir(from, t), () => { setP0(t); window.scrollTo({ top: 0 }); }); };
   // Sayfa geçmişi (uygulamadaki gibi): telefonun geri tuşu önceki sayfaya döner
   React.useEffect(() => {
+    manualScroll();
     window.history.replaceState({ tab: pRef.current }, '');
-    const onPop = (e: PopStateEvent) => { const t = e.state?.tab || 'home'; if (t === pRef.current) return; pRef.current = t; setP0(t); };
+    const onPop = (e: PopStateEvent) => { const t = e.state?.tab || 'home'; if (t === pRef.current) return; if (pRef.current === 'home') keepHomeScroll(); pRef.current = t; popTo(t, () => setP0(t)); };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
   }, []);

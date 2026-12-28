@@ -1,3 +1,5 @@
+import { flushSync } from 'react-dom';
+
 /**
  * Hafif sayfa geçişi (iPhone hissi): sayfa HEMEN değişir, yeni içerik kısa bir kayma + belirme ile gelir.
  * push: sağdan, pop (ana sayfaya dönüş): soldan, fade: menüden sayfalar arası hafif yükselerek belirme.
@@ -22,4 +24,21 @@ export function navTransition(dir: NavDir, update: () => void) {
     [{ opacity: 0, transform: x ? `translateX(${x}px)` : 'translateY(8px)' }, { opacity: 1, transform: 'none' }],
     { duration: 240, easing: 'cubic-bezier(.16, 1, .3, 1)' },
   );
+}
+
+/**
+ * Kaydırma konumunu tarayıcı değil uygulama yönetir. Tarayıcı `history.back()` bitince ana sayfanın eski
+ * konumunu kendisi geri yüklüyordu; logoya basınca ana sayfa yukarıda değil aşağı kaymış açılıyordu.
+ * Logo / Ana Sayfa hep en üste gider; geri tuşu ana sayfada kalınan yere döner.
+ */
+let homeY = 0;
+export function manualScroll() {
+  if ('scrollRestoration' in window.history) window.history.scrollRestoration = 'manual';
+}
+/** Ana sayfadan çıkarken kalınan yer */
+export const keepHomeScroll = () => { homeY = window.scrollY; };
+/** Geri/ileri tuşu: sayfa hemen çizilir (kaydırılacak yükseklik oluşsun), sonra konum verilir */
+export function popTo(tab: string, update: () => void) {
+  flushSync(update);
+  window.scrollTo({ top: tab === 'home' ? homeY : 0 });
 }

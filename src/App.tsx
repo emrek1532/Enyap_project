@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback, useRef, useMemo, Suspense } from 'react';
-import { navTransition, navDir } from './lib/navTransition';
+import { navTransition, navDir, keepHomeScroll, manualScroll, popTo } from './lib/navTransition';
 import { KeepAlive } from './components/KeepAlive';
 import { NotifCover } from './components/NotifCover';
 import { page, preloadPages } from './lib/page';
@@ -277,15 +277,18 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
   // Sayfa geçişleri tarayıcı geçmişine yazılır: telefonun geri tuşu pencereyi kapatır, sayfadan ana sayfaya döner
   useEffect(() => {
+    manualScroll();
     window.history.replaceState({ tab: 'home' }, '');
     const onPop = (e: PopStateEvent) => {
       const tab = (e.state?.tab as ActiveTab) || 'home';
       const from = activeTabRef.current;
       if (tab === from) return; // ana sayfa düğmesi sayfayı önceden değiştirdi
+      if (from === 'home') keepHomeScroll();
       activeTabRef.current = tab;
+      const show = () => popTo(tab, () => setActiveTabState(tab));
       // Safari kaydırarak geri gidişte kendi animasyonunu yaptıysa ikinci kez oynatma
-      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) setActiveTabState(tab);
-      else navTransition(navDir(from, tab), () => setActiveTabState(tab));
+      if ((e as PopStateEvent & { hasUAVisualTransition?: boolean }).hasUAVisualTransition) show();
+      else navTransition(navDir(from, tab), show);
     };
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -299,6 +302,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     if (activeTabRef.current === tab || !tabAllowedRef.current(tab)) return;
     const from = activeTabRef.current;
     if (tab === 'home') { goHomeRef.current(); return; }
+    if (from === 'home') keepHomeScroll();
     activeTabRef.current = tab;
     // Geçmiş hep ana sayfa → sayfa (→ pencere): sayfadan sayfaya geçiş üstüne yazılır,
     // böylece geri tuşu her sayfadan ana sayfaya döner (önceki sayfalara değil)
