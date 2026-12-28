@@ -93,7 +93,7 @@ export const DueChecksCard: React.FC<{ collections: Collection[]; onOpen: () => 
 /** 4. Bugün: bugün verilen / onaylanan teklif, tahsilat (cihazdaki veriden) */
 export const TodayCard: React.FC<{ quotes: Quote[]; collections: Collection[]; rates: Rates }> = ({ quotes, collections, rates }) => {
   const today = ymd(new Date());
-  const given = quotes.filter(q => dayOf(q.createdAt) === today);
+  const given = quotes.filter(q => q.status !== 'iptal' && dayOf(q.createdAt) === today);
   const won = quotes.filter(q => q.status === 'onaylandi' && dayOf(q.approvedAt || q.updatedAt) === today);
   const col = collections.filter(c => c.date === today);
   const cells: [string, string, string][] = [

@@ -73,6 +73,22 @@ describe('teklif kuralları', () => {
   it('otomatik numara', () => expect(nextQuoteNumber([{ quoteNumber: 'EK-2026-0007' }], new Date(2026, 5, 1))).toBe('EK-2026-0008'));
 });
 
+describe('rapor', () => {
+  const q = (id: string, status: Quote['status'], createdAt: string, amountTry: number) => quote({ id, status, createdAt, amountTry, customerName: 'Deneme Isı' });
+  const run = (period: Parameters<typeof buildSalesReport>[0]['period']) => buildSalesReport({ collections: [], expenses: [], rates: { USD: 40, EUR: 45 }, today: '2026-12-28', period,
+    quotes: [q('a', 'onaylandi', '2025-09-03T06:00:00Z', 50), q('b', 'onaylandi', '2026-05-01T06:00:00Z', 100), q('c', 'gonderildi', '2026-05-02T06:00:00Z', 30), q('d', 'iptal', '2026-05-03T06:00:00Z', 7)] });
+  it('iptal edilen teklif verilene sayılmaz, dipnotta yazılır', () => {
+    const r = run({ kind: 'year', year: 2026 });
+    expect([r.cur.n, r.cur.amt, r.cur.okN, r.cur.okAmt]).toEqual([2, 130, 1, 100]);
+    expect([r.firms[0].n, r.lists.quotes.length]).toEqual([2, 2]);
+    expect(r.notes.some(n => n.startsWith('İptal edilen 1 teklif (7,00 TL)'))).toBe(true);
+  });
+  it('yıl raporu yalnız o yılı, Tümü bütün yılları toplar', () => {
+    expect(run({ kind: 'year', year: 2026 }).firms[0].okAmt).toBe(100);
+    expect(run({ kind: 'all' }).firms[0].okAmt).toBe(150);
+  });
+});
+
 describe('ad ve tarih', () => {
   it('yalnız tarih olan değer kaymaz', () => expect(dayOf('2026-12-28')).toBe('2026-12-28'));
   it('PDF adında firma', () => { expect(fileFirm('Bağcı Ticaret Mehmet Bağcı')).toBe('Bağcı Ticaret'); expect(fileFirm('Umut32 Müh.D.Gaz')).toBe('Umut32 Mühendislik'); });

@@ -277,7 +277,7 @@ export const CustomerAccount: React.FC<{
             </p>
           )}
           <div className="grid grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.4fr_1fr] gap-2 sm:gap-3">
-            {stat(FileText, 'Toplam teklif', trNum(quotes.length), `${cancelled.length} iptal/arşiv`, 'bg-sky-50 text-sky-700', 'text-slate-900', () => { setTab('quotes'); setQFilter('all'); })}
+            {stat(FileText, 'Toplam teklif', trNum(quotes.length - cancelled.length), cancelled.length ? `ayrıca ${cancelled.length} iptal` : 'iptal yok', 'bg-sky-50 text-sky-700', 'text-slate-900', () => { setTab('quotes'); setQFilter('all'); })}
             {stat(CircleCheck, 'Onaylanan', trNum(approved.length), tl(sumTry(approved)), 'bg-emerald-50 text-emerald-600', 'text-slate-900', () => { setTab('quotes'); setQFilter('approved'); })}
             <div className="hidden sm:block">{stat(Clock3, 'Beklemede', trNum(pending.length), tl(sumTry(pending)), 'bg-amber-50 text-amber-600', 'text-slate-900', () => { setTab('quotes'); setQFilter('pending'); })}</div>
             <div className="max-sm:col-span-2">{showCollections && balance

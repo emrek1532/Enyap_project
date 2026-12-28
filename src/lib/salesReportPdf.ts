@@ -522,7 +522,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   // ---- Teklif durumu ----
   if (on('lost') && cur.n) {
     let y = page('Tekliflerin Durumu');
-    const parts = [{ label: 'Satışa döndü', sub: 'Müşteri onayladı', n: cur.okN, v: cur.okAmt, c: TEAL }, { label: 'Karar bekliyor', sub: 'Müşteri karar verecek', n: op.pendingN, v: op.pendingAmt, c: BLUE }, { label: 'Beklenmiyor', sub: 'Takipten çıkan teklifler', n: op.passiveN, v: op.passiveAmt, c: GREY }, { label: 'İptal', sub: 'Siparişten sonra iptal', n: op.cancelledN, v: op.cancelledAmt, c: NAVY }].filter(p => p.n);
+    const parts = [{ label: 'Satışa döndü', sub: 'Müşteri onayladı', n: cur.okN, v: cur.okAmt, c: TEAL }, { label: 'Karar bekliyor', sub: 'Müşteri karar verecek', n: op.pendingN, v: op.pendingAmt, c: BLUE }, { label: 'Beklenmiyor', sub: 'Takipten çıkan teklifler', n: op.passiveN, v: op.passiveAmt, c: GREY }].filter(p => p.n);
     const reasons = [...op.reasons].slice(0, 7), a1 = r.ages.length, a2 = reasons.length, sz = 50;
     const fixed = 68 + (a1 ? 17 + 5.5 + 3.5 + GAP : 0) + (a2 ? 17 + 5.5 + 3.5 + GAP : 0) + (sz ? sz + GAP : 0), rh = Math.min(13.5, (BOT - y - fixed) / Math.max(1, (a1 ? a1 + 1 : 0) + (a2 ? a2 + 1 : 0)));
     k.card(L, y, CW, 68);

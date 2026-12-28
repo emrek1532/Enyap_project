@@ -177,7 +177,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
     const list = quotesOf(c);
     const approved = list.filter(isApproved);
     return {
-      total: list.length,
+      total: list.filter(q => q.status !== 'iptal').length,
       approved: approved.length,
       pending: list.filter(q => isPendingQuote(q)).length,
       approvedTotal: approved.reduce((sum, q) => sum + quoteTry(q, rates), 0),
@@ -198,7 +198,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
         quoteFilter === 'all' ||
         (quoteFilter === 'approved' && st.approved > 0) ||
         (quoteFilter === 'pending' && st.pending > 0) ||
-        (quoteFilter === 'none' && st.total === 0)
+        (quoteFilter === 'none' && !st.lastDate)
       )
       // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [customers, statsCache, deferredSearch, cityFilter, quoteFilter, statusFilter]);
