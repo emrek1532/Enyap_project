@@ -1,4 +1,5 @@
 import { trMoney } from '../lib/num';
+import { forShare } from '../lib/shareName';
 import { fitText } from '../lib/fitText';
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -519,7 +520,7 @@ export async function buildReportPdf(doc: PrintDoc): Promise<BuiltReport> {
 export async function sendReportFile(r: BuiltReport, download = false): Promise<string> {
   if (!download && navigator.canShare?.({ files: [r.file] })) {
     // Yalnızca dosya paylaşılır: yanına yazı eklenince WhatsApp dosya adını "DOC-…-WA0001" yapıyor
-    try { await navigator.share({ files: [r.file] }); return ''; } catch (e) { if ((e as Error)?.name === 'AbortError') return ''; }
+    try { await navigator.share({ files: [forShare(r.file)] }); return ''; } catch (e) { if ((e as Error)?.name === 'AbortError') return ''; }
   }
   const url = URL.createObjectURL(r.file);
   const a = document.createElement('a');

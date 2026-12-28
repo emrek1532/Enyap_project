@@ -1,4 +1,5 @@
 import { listCard, ctrl, theadCls, SearchBox, FilterBar, WideOnly, NarrowOnly, LastEdit, NewButton } from './ListUI';
+import { rangeName } from '../lib/shareName';
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Plus, Pencil, Trash2, X, Wallet, Receipt, ReceiptText, Send, Loader2, Camera, PackageX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, UserRole } from '../types';
@@ -362,7 +363,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
       const period = dateFrom || dateTo ? `Vade ${dateFrom ? fmtDate(dateFrom) : '…'} – ${dateTo ? fmtDate(dateTo) : '…'}` : `Vade ${fmtDate(todayStr)} ve sonrası`;
       return {
         title: 'Çek / Senet Vade Listesi', period, hideFooter: true,
-        fileName: `Cek vadeleri ${period.replace(/[^\d.–… a-zA-ZçğıöşüÇĞİÖŞÜ]/g, '').trim()}`,
+        fileName: `Cek vadeleri ${dateFrom || dateTo ? rangeName(dateFrom && fmtDate(dateFrom), dateTo && fmtDate(dateTo)) : rangeName(fmtDate(todayStr), '')}`,
         sections: [{
           heading: 'Vadesine göre', compact: true,
           columns: [{ label: 'Vade', width: 64, nowrap: true }, { label: 'Firma', width: 270, clip: true }, { label: 'Ödeme', width: 56, clip: true }, { label: 'Banka / No', width: 162, clip: true }, { label: 'Alım', width: 64, nowrap: true }, { label: 'Tutar', align: 'right' as const }],
@@ -389,7 +390,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
     return {
       title: isCollection ? 'Tahsilat Dökümü' : 'Harcama Dökümü',
       period,
-      fileName: `${isCollection ? 'Tahsilatlar' : 'Harcamalar'} ${period.replace(/[^\d.–… a-zA-ZçğıöşüÇĞİÖŞÜ]/g, '').trim()}`,
+      fileName: `${isCollection ? 'Tahsilatlar' : 'Harcamalar'} ${dateFrom || dateTo ? rangeName(dateFrom && fmtDate(dateFrom), dateTo && fmtDate(dateTo)) : 'Tüm kayıtlar'}`,
       hideFooter: true,
       sections: [
         detail,

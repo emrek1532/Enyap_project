@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { forShare } from '../lib/shareName';
 import { createPortal } from 'react-dom';
 import { Download, Eraser, FileText, Loader2, Paperclip, Plus, Send, Signature, X } from 'lucide-react';
 import { Collection, Customer, Quote, UserRole } from '../types';
@@ -290,7 +291,7 @@ export const ReturnFormModal: React.FC<{
       const safe = f.customerName.replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
       const file = await buildPdf(sheetRef.current, `Iade Formu ${no} - ${safe}`);
       if (!download && navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); return; } catch (e) { if ((e as Error)?.name === 'AbortError') return; }
+        try { await navigator.share({ files: [forShare(file)] }); return; } catch (e) { if ((e as Error)?.name === 'AbortError') return; }
       }
       const url = URL.createObjectURL(file);
       const a = document.createElement('a'); a.href = url; a.download = file.name; a.click();

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { forShare } from '../lib/shareName';
 import { createPortal } from 'react-dom';
 import { Loader2, Share2, X } from 'lucide-react';
 import { Customer, Quote } from '../types';
@@ -283,7 +284,7 @@ export const PrintableQuoteModal: React.FC<PrintableQuoteModalProps> = ({ quote,
     try {
       // Yalnızca dosya paylaşılır: yanına yazı eklenince WhatsApp dosya adını "DOC-…-WA0001" yapıyor
       if (navigator.canShare?.({ files: [pdfFile] })) {
-        await navigator.share({ files: [pdfFile] });
+        await navigator.share({ files: [forShare(pdfFile)] });
         onSent?.();
         return;
       }
