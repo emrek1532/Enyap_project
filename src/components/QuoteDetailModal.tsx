@@ -18,7 +18,7 @@ import { Cur, Totals, lineAmounts, sumLines } from '../lib/quoteTotals';
 import { ChatSplit } from './JobChat';
 import { markQuoteSeen } from '../lib/quoteNews';
 import { isHeld, type QuoteRequest } from '../lib/requests';
-import { formatTl, quoteTry, useRates, Rates } from '../lib/rates';
+import { formatTl, quoteTry, ratesOf, useRates, Rates } from '../lib/rates';
 import { usePriceChanges, PriceChange } from '../lib/priceWatch';
 
 const STATUS_LABEL: Record<QuoteStatus, string> = { gonderildi: 'Beklemede', onaylandi: 'Onaylandı', iptal: 'İptal' } as Record<QuoteStatus, string>;
@@ -252,7 +252,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
           <QuoteItems q={q} />
 
-          <RevisionsBox quote={q} rates={rates} older={older} onPrint={onPrintQuote} />
+          <RevisionsBox quote={q} rates={ratesOf(q, rates)} older={older} onPrint={onPrintQuote} />
 
           <QuoteFiles quote={q} requests={requests} />
 
@@ -270,7 +270,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
           {/* Danger zone delete */}
           <div className="flex justify-between items-center pt-2 text-xs text-slate-500">
-            <span>{q.fxUsd && q.fxEur ? `Onay günü kuru: 1 USD = ${q.fxUsd.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} TL · 1 EUR = ${q.fxEur.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} TL (TCMB)` : rates.date ? `Kur: 1 USD = ${rates.USD.toLocaleString('tr-TR')} TL · 1 EUR = ${rates.EUR.toLocaleString('tr-TR')} TL (TCMB ${rates.date})` : ''}</span>
+            <span>{q.fxUsd && q.fxEur ? `${q.status === 'gonderildi' ? 'Teklif günü kuru' : 'Onay günü kuru'}: 1 USD = ${q.fxUsd.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} TL · 1 EUR = ${q.fxEur.toLocaleString('tr-TR', { maximumFractionDigits: 4 })} TL (TCMB)` : rates.date ? `Kur: 1 USD = ${rates.USD.toLocaleString('tr-TR')} TL · 1 EUR = ${rates.EUR.toLocaleString('tr-TR')} TL (TCMB ${rates.date})` : ''}</span>
             <button
               hidden={readOnly}
               onClick={() => {

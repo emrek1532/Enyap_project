@@ -327,7 +327,7 @@ export function buildSalesReport(input: {
   const late = prev ? ([['tahsilat', minDate(cols)], ['harcama', minDate(exps)]] as [string, string][]).filter(([, d]) => d < '9999' && d > prev!.from && d <= prev!.to && prev!.from <= first) : [];
   const notes = [
     'Satış, bu dönemde verilip müşterinin onayladığı tekliflerin KDV dahil tutarıdır; teklifin veriliş tarihine göre aylara yazılır.',
-    `Onaylanan dövizli teklifler onaylandıkları günün TCMB kuruyla TL'ye çevrilir ve sonradan değişmez; onaylanmayanlarda güncel kur kullanılır (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}).`,
+    "Dövizli teklifler onaylandıkları günün, onaylanmayanlar verildikleri günün TCMB kuruyla TL'ye çevrilir; sonradan değişmez.",
     `Satış oranı, verilen tekliflerin satışa dönen yüzdesidir (teklif sayısına göre); tutara göre bu oran ${pct(winAmt)}.`,
     'Tahsilat, dönemde müşterilerden alınan bütün ödemelerdir (iade hariç); önceki dönemin alacağını ve teklifsiz satışları da içerebilir, bu yüzden satışla birebir karşılaştırılmaz.',
     ...(prev ? [`Geçen yılla karşılaştırma uygulamadaki ilk teklifin tarihinden başlar: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}.${late.length ? ` Geçen yılın ${late.map(([n, d]) => `ilk ${n} kaydı ${trDate(d)}`).join(', ')}.` : ''}`] : []),

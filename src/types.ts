@@ -79,7 +79,7 @@ export interface Quote {
   /** Onaylandı yapan kişi ve zaman (sunucu yazar) */
   approvedAt?: string | null;
   approvedBy?: string | null;
-  /** Onay gününün TCMB kuru (sunucu yazar, sonradan değişmez); boşsa güncel kur kullanılır */
+  /** Onay gününün, onaylanmadıysa verildiği günün TCMB kuru (sunucu yazar, sonradan değişmez); boşsa güncel kur kullanılır */
   fxUsd?: number | null;
   fxEur?: number | null;
   /** Ekip "Siparişe aldım" dedi (sunucu yazar) */

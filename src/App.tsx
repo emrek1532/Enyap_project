@@ -441,7 +441,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         saveOutbox(queue);
       }
 
-      const FULL_KEY = 'enyap-last-full-sync';
+      // Sondaki sayı artınca her cihaz veriyi bir kez baştan indirir. v1.71.2: eski sürüm açıkken inen tekliflerde kur
+      // alanı atılmış oluyor, o teklifler bugünün kuruyla görünüyordu
+      const FULL_KEY = 'enyap-last-full-sync-2';
       let lastFull = 0;
       try { lastFull = Number(localStorage.getItem(FULL_KEY)) || 0; } catch { /* yok */ }
       const cursor = dataRef.current.syncCursor;
