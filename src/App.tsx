@@ -67,7 +67,8 @@ import { markNotifOpened, useInbox } from './lib/notifInbox';
 import { markRequestSeen, useRequestNews } from './lib/requestNews';
 import { markQuoteSeen, useQuoteNews } from './lib/quoteNews';
 import { loadMarks, useSeenSync } from './lib/seenMarks';
-import { useFirstIds } from './lib/firstCounts';
+import { isFresh, listLoaded, useFirstIds } from './lib/firstCounts';
+import { lastShown, onWake, type PushSeen } from './lib/wake';
 import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, cachedProfile, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
@@ -232,10 +233,8 @@ const ENTITY_MODULE: Record<string, Module | undefined> = {
   quotes: 'quotes', collections: 'collections', expenses: 'expenses', notes: 'notes',
 };
 
-/** Kapalıyken düşen talep bildirimi (iptal hariç): talep sayısına girer */
-const requestOfPush = (p: { url: string; title?: string }) => (/^🚫/.test(p.title || '') ? null : new URLSearchParams(p.url.split('?')[1] || '').get('open-request'));
-
-const never = () => false;
+/** Bildirimin açtığı kayıt: yalnız başlığı `re`ye uyanlar */
+const idOfPush = (p: PushSeen, key: 'open-request' | 'open-quote' | 'open-note' | 'open-purchase', re: RegExp) => (re.test(p.title || '') ? new URLSearchParams(p.url.split('?')[1] || '').get(key) : null);
 
 function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Çevrimdışı katalog kaldırıldı: cihazda kalan eski kopya bir kez silinir (yer açılsın)
@@ -400,10 +399,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     if (d && !dataRef.current.syncCursor) { dataRef.current = d; setData(d); }
   }, () => undefined);
   const fullRef = useRef(false);
+  const runRef = useRef(0);
+  const readingRef = useRef(0); // okumanın başladığı an (0: okuma yok, gönderme sürüyor olabilir)
   const performSync = useCallback(async (full = false): Promise<void> => {
     if (full) fullRef.current = true;
     await localReady.current;
-    if (syncingRef.current) {
+    // Arka planda donmuş okuma, öne gelince yenisini bekletmez: sonucu atılır (gönderme sürüyorsa beklenir)
+    const frozen = syncingRef.current && readingRef.current > 0 && readingRef.current < lastShown();
+    if (syncingRef.current && !frozen) {
       rerunRef.current = true;
       return;
     }
@@ -412,6 +415,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       return;
     }
 
+    const run = ++runRef.current;
+    readingRef.current = 0;
     syncingRef.current = true;
     setSyncStatus(prev => ({ ...prev, isSyncing: true, error: null }));
     let lastError: string | null = null;
@@ -441,10 +446,13 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       let lastFull = 0;
       try { lastFull = Number(localStorage.getItem(FULL_KEY)) || 0; } catch { /* yok */ }
       const cursor = dataRef.current.syncCursor;
+      const startedAt = Date.now();
+      readingRef.current = startedAt;
       const needFull = fullRef.current || !cursor || Date.now() - lastFull > 24 * 3600 * 1000;
-      fullRef.current = false;
       if (needFull) {
         const fresh = await fetchAllData();
+        if (run !== runRef.current) return;
+        fullRef.current = false; // yarıda kalan tam indirme unutulmasın diye ancak bitince
         if (loadOutbox().length === 0) {
           setData(fresh);
           saveLocalData(fresh);
@@ -454,6 +462,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         }
       } else {
         const ch = await fetchChanges(cursor!);
+        if (run !== runRef.current) return;
         if (loadOutbox().length === 0) {
           setData(prev => {
             const next = mergeChanges(prev, ch);
@@ -464,6 +473,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           rerunRef.current = true;
         }
       }
+      if (loadOutbox().length === 0) listLoaded('data', startedAt);
       setSyncStatus({
         isOnline: true,
         isSyncing: false,
@@ -472,6 +482,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         error: lastError,
       });
     } catch (err: any) {
+      if (run !== runRef.current) return;
       console.warn('Sync failed:', err);
       setSyncStatus(prev => ({
         ...prev,
@@ -480,8 +491,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         error: err?.message || 'Senkronizasyon hatası',
       }));
     } finally {
-      syncingRef.current = false;
-      if (rerunRef.current) {
+      if (run === runRef.current) { syncingRef.current = false; readingRef.current = 0; }
+      if (run === runRef.current && rerunRef.current) {
         rerunRef.current = false;
         setTimeout(() => performSync(), 0);
       }
@@ -555,7 +566,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   useEffect(() => {
     const handleOnline = () => {
       setSyncStatus(prev => ({ ...prev, isOnline: true }));
-      performSync();
+      if (document.visibilityState !== 'visible') performSync(); // öndeyken onWake eşitler
     };
 
     const handleOffline = () => {
@@ -563,8 +574,10 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     };
 
     const handleVisible = () => {
-      if (document.visibilityState === 'visible') { performSync(); touchSeen(); }
+      if (document.visibilityState === 'visible') touchSeen();
     };
+    // Öne gelince; arka plandayken yalnız teklif/not bildirimi düşünce (veri açılmadan insin)
+    const offWake = onWake(url => { if (url === undefined || /open-(quote|note)=/.test(url)) performSync(); });
 
     window.addEventListener('online', handleOnline);
     window.addEventListener('offline', handleOffline);
@@ -579,6 +592,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       window.removeEventListener('online', handleOnline);
       window.removeEventListener('offline', handleOffline);
       document.removeEventListener('visibilitychange', handleVisible);
+      offWake();
       clearInterval(interval);
     };
   }, [performSync]);
@@ -765,7 +779,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [reqReady, setReqReady] = useState(false);
   const linkReqRef = useRef<string | null>(null);
   const upsertReq = useCallback((r: QuoteRequest) => setRequests(list => [...(r.deletedAt ? [] : [r]), ...list.filter(x => x.id !== r.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
-  const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq, done: () => setReqReady(true) });
+  const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq, done: at => { setReqReady(true); listLoaded('requests', at); } });
   useEffect(() => { if (requests.length > 1) saveLocalRequests(profile.id, requests); }, [requests, profile.id]);
   useEffect(() => {
     if (canReq) fetchAssignees().then(setAssignees).catch(() => undefined);
@@ -784,7 +798,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [poPeople, setPoPeople] = useState<PoPerson[]>([]);
   const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(null);
   const upsertPo = useCallback((p: PurchaseOrder) => setPurchases(list => [...(p.deletedAt ? [] : [p]), ...list.filter(x => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
-  const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo, done: () => setPoReady(true) });
+  const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo, done: at => { setPoReady(true); listLoaded('purchases', at); } });
   useEffect(() => {
     if (canPo) fetchPurchaseAssignees().then(setPoPeople).catch(() => undefined);
   }, [canPo]);
@@ -1111,7 +1125,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Onay bekleyen / revize istenen talep teklifleri onaylanana dek Teklifler'de ve özetlerde görünmez
   // Talepler inene kadar cihazdaki son bilinenler de gizli kalır (açılışta bir an görünüp kaybolmasın)
   const hasHeld = useCallback((id: string) => requests.some(r => r.quoteId === id), [requests]);
-  const heldIds = useFirstIds(profile.id, 'held', reqReady, requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!), hasHeld);
+  const heldIds = useFirstIds(profile.id, 'held', 'requests', reqReady, requests.filter(r => r.quoteId && isHeld(r)).map(r => r.quoteId!), hasHeld);
   const heldKey = heldIds.join('|');
   const heldQuotes = useMemo(() => new Set(heldKey ? heldKey.split('|') : []), [heldKey]);
   const liveQuotes = useMemo(() => (superseded.size || heldQuotes.size ? data.quotes.filter(q => !superseded.has(q.id) && !heldQuotes.has(q.id)) : data.quotes), [data.quotes, superseded, heldQuotes]);
@@ -1122,9 +1136,14 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   // Bakılmamış revize: talebe bağlıysa Talepler'de, değilse Teklifler'de sayılır
   const quoteNews = useQuoteNews(data.quotes, profile.id, profile.isAdmin);
   // Sayılar açılışta son bilinen hâliyle hemen yanar, listeler inince gerçeği yerine geçer (lib/firstCounts.ts)
-  const hasReq = useCallback((id: string) => requests.some(r => r.id === id), [requests]);
+  const hasReq = (id: string, at?: number) => isFresh(requests.find(r => r.id === id)?.updatedAt, at);
+  // Kapalıyken/arka planda düşen bildirimin sayısı liste inmeden yanar; bilgi bildirimleri (iptal, hazırlanıyor…) sayılmaz
+  const requestOfPush = (p: PushSeen) => {
+    const q = profile.isAdmin && idOfPush(p, 'open-quote', /Revize yüklendi|Teklif yüklendi/);
+    return q ? requests.find(r => r.quoteId === q)?.id : idOfPush(p, 'open-request', /Yeni müşteri talebi|bekliyor|Bekleyen talep|Revize/);
+  };
   const reqCounted = reqReady && !!loadMarks(profile.id);
-  const myOpenRequests = useFirstIds(profile.id, 'requests', reqCounted, requests.filter(r => reqNews.has(r.id) || (r.status !== 'iptal' && !!r.quoteId && quoteNews.has(r.quoteId)) || (r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))).map(r => r.id), hasReq, requestOfPush).length;
+  const myOpenRequests = useFirstIds(profile.id, 'requests', 'requests', reqCounted, requests.filter(r => reqNews.has(r.id) || (r.status !== 'iptal' && !!r.quoteId && quoteNews.has(r.quoteId)) || (r.assignedTo === profile.id && (r.status === 'yeni' || r.status === 'hazirlaniyor'))).map(r => r.id), hasReq, requestOfPush).length;
   // Talebin teklifi teklif penceresinden açıldıysa (ör. bildirimden) talebe de bakılmış sayılır
   const seenByQuote = detailQuote ? requests.find(r => r.quoteId === detailQuote.id) : undefined;
   useEffect(() => { if (seenByQuote) markRequestSeen(seenByQuote, profile.id, profile.isAdmin); }, [seenByQuote, profile.id, profile.isAdmin]);
@@ -1136,14 +1155,18 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const localIn = data.quotes.length > 0 || !!syncStatus.lastSyncedAt;
   // Revizenin talebe bağlı olup olmadığı talepler inince belli olur; o ana kadar burada sayılmaz (sayı bir an yanıp Talepler'e geçiyordu)
   const reqKnown = !canReq || reqReady;
-  const hasReview = useCallback((id: string) => data.quotes.some(q => q.id === id) && !quoteNews.has(id), [data.quotes, quoteNews]);
-  const reviewCount = useFirstIds(profile.id, 'review', localIn && reqKnown, liveQuotes.filter(q => (profile.isAdmin ? q.reviewPending || (reqKnown && quoteNews.has(q.id) && !linkedIds.has(q.id)) : q.reviewBy === profile.id && isReviseAsked(q))).map(q => q.id), hasReview).length;
-  const myOpenTasks = useFirstIds(profile.id, 'tasks', localIn, data.notes.filter(n => !n.done && n.assignedTo === profile.id).map(n => n.id), never).length;
+  const hasReview = (id: string, at?: number) => (at || !quoteNews.has(id)) && isFresh(data.quotes.find(q => q.id === id)?.updatedAt, at);
+  const reviewOfPush = (p: PushSeen) => { const q = idOfPush(p, 'open-quote', /Kontrol bekleyen|Revize (yüklendi|istendi)/); return q && reqKnown && !linkedIds.has(q) ? q : null; };
+  const reviewCount = useFirstIds(profile.id, 'review', 'data', localIn && reqKnown, liveQuotes.filter(q => (profile.isAdmin ? q.reviewPending || (reqKnown && quoteNews.has(q.id) && !linkedIds.has(q.id)) : q.reviewBy === profile.id && isReviseAsked(q))).map(q => q.id), hasReview, reviewOfPush).length;
+  const hasNote = (id: string, at?: number) => isFresh(data.notes.find(n => n.id === id)?.updatedAt, at);
+  const myOpenTasks = useFirstIds(profile.id, 'tasks', 'data', localIn, data.notes.filter(n => !n.done && n.assignedTo === profile.id).map(n => n.id), hasNote, p => idOfPush(p, 'open-note', /Yeni görev/)).length;
   // Sipariş bekleyen: onaylanmış, henüz "Siparişe aldım" denmemiş (ekipte menü/simge sayısına eklenir)
-  const orderWaiting = useFirstIds(profile.id, 'orders', localIn, !profile.isAdmin && can(profile, 'quotes', 'edit') ? liveQuotes.filter(isOrderWaiting).map(q => q.id) : [], never).length;
+  const takesOrders = !profile.isAdmin && can(profile, 'quotes', 'edit');
+  const hasQuote = (id: string, at?: number) => isFresh(data.quotes.find(q => q.id === id)?.updatedAt, at);
+  const orderWaiting = useFirstIds(profile.id, 'orders', 'data', localIn, takesOrders ? liveQuotes.filter(isOrderWaiting).map(q => q.id) : [], hasQuote, p => (takesOrders ? idOfPush(p, 'open-quote', /işleme al/) : null)).length;
   // Satın alma: takibi bende olan, termini bugün ya da geçmiş açık siparişler
-  const hasPo = useCallback((id: string) => purchases.some(p => p.id === id), [purchases]);
-  const myUrgentPo = useFirstIds(profile.id, 'purchases', poReady, purchases.filter(p => isUrgentFor(p, profile.id)).map(p => p.id), hasPo).length;
+  const hasPo = (id: string, at?: number) => isFresh(purchases.find(p => p.id === id)?.updatedAt, at);
+  const myUrgentPo = useFirstIds(profile.id, 'purchases', 'purchases', poReady, purchases.filter(p => isUrgentFor(p, profile.id)).map(p => p.id), hasPo, p => idOfPush(p, 'open-purchase', /Gecikme sebebi/)).length;
   const navBadge: Partial<Record<ActiveTab, number>> = { requests: myOpenRequests, quotes: reviewCount + orderWaiting, notes: myOpenTasks, purchases: myUrgentPo, messages: chatCounts.badge };
   const navSections = MENU_ORDER.filter(tabAllowed).map(id => ({ id, ...SECTION_META[id], title: MENU_TITLE[id] || SECTION_META[id].title, badge: navBadge[id] || 0 }));
   // Bildirim kutusu: gönderilen bildirimlerin kaydı; dokununca bildirimdeki adres uygulama içinde açılır

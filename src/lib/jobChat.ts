@@ -10,7 +10,7 @@ import { closeChatNotification } from './push';
 import { typingDone } from './typing';
 import { useLiveList } from './liveList';
 import { onRejoin, onWake, shownNotifications } from './wake';
-import { useFirstIds } from './firstCounts';
+import { isFresh, listLoaded, useFirstIds } from './firstCounts';
 import { uploadFile, type ReqFile } from './requests';
 
 export type JobSrc = 'talep' | 'teklif' | 'siparis';
@@ -183,7 +183,7 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
       if (again) { loaded.current.clear(); oldest.current = null; setMap(m => new Map([...m].filter(([, x]) => x.local))); }
       if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt;
       put(rows);
-    }, upsert: r => put([r]), done: () => { reads.current++; setReady(true); readAt.current = Date.now(); sweepSoon(); setShown(s => (s.length ? [] : s)); } });
+    }, upsert: r => put([r]), done: at => { listLoaded('messages', at); reads.current++; setReady(true); readAt.current = Date.now(); sweepSoon(); setShown(s => (s.length ? [] : s)); } });
   // Ekranda bildirimi duran ama mesajı henüz inmemiş konuşmalar: kırmızı sayı ağı beklemez.
   // Yalnız son indirmeden sonra gelen ya da o an okunmamış olan sayılır (okunmuş mesajın asılı kalan bildirimi sayılmaz)
   useEffect(() => {
@@ -345,8 +345,8 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   const clearFocus = useCallback(() => setFocus(null), []);
   const waiting = threads.reduce((t, x) => t + x.ask.length, 0);
   // Açılışta mesajlar inene kadar son bilinen + kapalıyken bildirimi düşen konuşmalar
-  const inMemory = useMemo(() => { const s = new Set(threads.map(t => t.key)); return (k: string) => s.has(k); }, [threads]);
-  const red = new Set(useFirstIds(meId, 'messages', ready && enabled, threads.filter(t => t.ask.length || t.unread).map(t => t.key), inMemory, chatOfPush));
+  const inMemory = useMemo(() => { const s = new Map(threads.map(t => [t.key, t.last.createdAt])); return (k: string, at?: number) => isFresh(s.get(k), at); }, [threads]);
+  const red = new Set(useFirstIds(meId, 'messages', 'messages', ready && enabled, threads.filter(t => t.ask.length || t.unread).map(t => t.key), inMemory, chatOfPush));
   shown.forEach(x => { if (!map.has(x.id)) red.add(x.thread); });
   const badge = red.size;
   return useMemo(() => ({ meId, of, threads, badge, waiting, ready, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus, setFocus }), [meId, of, threads, badge, waiting, ready, load, loadOlder, send, say, retry, edit, markRead, close, closeThread, remove, removeTalk, closeTalk, refresh, focus, clearFocus]);

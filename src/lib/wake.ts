@@ -7,12 +7,16 @@ import { supabase } from './supabase';
 const GAP = 3000;                 // peş peşe isteklerin arası (atlanan istek kaybolmaz, süre dolunca çalışır)
 const RETRY = [1500, 4000, 10_000]; // telefon uyanınca ağ birkaç saniye geç gelebilir
 let shownAt = Date.now();
+let hiddenAt = 0;
+/** Uygulama en son ne zaman öne geldi / arka plana geçti */
+export const lastShown = () => shownAt;
+export const lastHidden = () => hiddenAt;
 
-/** Öne gelince, internet dönünce ve arka plandayken bildirim düşünce (public/sw.js `push`) çağrılır */
-export function onWake(cb: () => void): () => void {
+/** Öne gelince, internet dönünce ve arka plandayken bildirim düşünce (public/sw.js `push`; yalnız o zaman `url` = bildirimin adresi) çağrılır */
+export function onWake(cb: (url?: string) => void): () => void {
   const vis = () => { if (document.visibilityState === 'visible') cb(); };
   // Ekran açıkken gelen bildirimi canlı bağlantı zaten getirir; yalnız arka planda ya da yeni öne gelmişken okunur
-  const msg = (e: MessageEvent) => { if (e.data?.type === 'push' && (document.visibilityState !== 'visible' || Date.now() - shownAt < 10_000)) cb(); };
+  const msg = (e: MessageEvent) => { if (e.data?.type === 'push' && (document.visibilityState !== 'visible' || Date.now() - shownAt < 10_000)) cb(String(e.data.url || '')); };
   const sw = 'serviceWorker' in navigator ? navigator.serviceWorker : null;
   document.addEventListener('visibilitychange', vis);
   window.addEventListener('online', vis);
@@ -75,7 +79,7 @@ export async function recentPushes(since: number): Promise<PushSeen[]> {
 let beatOk = 0;
 supabase.realtime.onHeartbeat(s => { if (s === 'ok') beatOk = Date.now(); });
 document.addEventListener('visibilitychange', () => {
-  if (document.visibilityState !== 'visible') return;
+  if (document.visibilityState !== 'visible') { hiddenAt = Date.now(); return; }
   shownAt = Date.now();
   const at = shownAt;
   if (!supabase.realtime.isConnected()) return; // kopuk olduğu biliniyorsa kütüphane kendisi bağlanır
