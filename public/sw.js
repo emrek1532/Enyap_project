@@ -216,7 +216,7 @@ self.addEventListener('push', (event) => {
     : Promise.resolve();
   // Arka plandaki uygulama veriyi şimdiden yenilesin: açılınca kırmızı işaretler hazır olur (lib/wake.ts)
   const log = logPush(d);
-  const tell = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => l.forEach((w) => w.postMessage({ type: 'push' }))).catch(() => undefined);
+  const tell = self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((l) => l.forEach((w) => w.postMessage({ type: 'push', url: d.url || '/' }))).catch(() => undefined);
   // Sohbette çift tik: mesaj bu telefona ulaştı
   const msg = /[?&]m=([0-9a-f-]{36})/.exec(d.url || '');
   const ack = msg ? fetch('/api/chat/delivered', { signal: AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined, method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ id: msg[1] }) }).catch(() => undefined) : undefined;

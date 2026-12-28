@@ -15,15 +15,15 @@ export function useLiveList<T extends { updatedAt: string }>(enabled: boolean, s
   one: (id: string) => Promise<T | null>; setAll: (rows: T[], again?: boolean) => void; upsert: (row: T) => void;
   /** Silinen satırları bir gün sonra tümüyle kaldırılan liste (sohbet): uzun aradan sonra değişenler yetmez, tam liste alınır */
   reloadAfterGap?: boolean;
-  /** Her başarılı okumadan sonra */
-  done?: () => void;
+  /** Her başarılı okumadan sonra (okumanın başladığı an) */
+  done?: (startedAt: number) => void;
 }): () => void {
   const ref = useRef(src);
   ref.current = src;
   const cursor = useRef<number | null>(null);
   const last = useRef(0);
   const [job] = useState(() => refresher(async live => {
-    const s = ref.current;
+    const s = ref.current, startedAt = Date.now();
     const again = !!s.reloadAfterGap && last.current > 0 && Date.now() - last.current > LONG_GAP;
     const from = again ? null : cursor.current;
     const rows = from === null ? await s.all() : await s.since(new Date(from - OVERLAP).toISOString());
@@ -31,7 +31,7 @@ export function useLiveList<T extends { updatedAt: string }>(enabled: boolean, s
     if (from === null) s.setAll(rows, again); else rows.forEach(s.upsert);
     if (rows.length) cursor.current = Math.max(from ?? 0, ...rows.map(r => Date.parse(r.updatedAt)));
     last.current = Date.now();
-    s.done?.();
+    s.done?.(startedAt);
   }));
   const refresh = useCallback(() => { if (enabled) job.run(); }, [enabled, job]);
 
