@@ -320,7 +320,14 @@ export function buildSalesReport(input: {
   if (won.length >= 3) plan.push({ title: 'Yeni müşterileri kalıcı yapmak', text: `Bu dönem ${trNum(won.length)} yeni firmaya ${tl(sum(won, f => f.okAmt))} satış yaptım. En büyükleri: ${won.slice(0, 3).map(f => `${f.short} ${tl(f.okAmt)}`).join(', ')}. Bu firmalarla düzenli çalışarak satışımı daha geniş tabana yaymak istiyorum.` });
   const main = new Set(cities.slice(0, 2).map(c => c.label));
   const chance = cities.filter(c => !main.has(c.label) && !(depot && foldName(c.label) === foldName('Antalya')) && c.label !== 'Belirtilmemiş' && c.n >= 10 && ratio(c.okAmt, c.amt) < winAmt).sort((a, b) => (b.amt - b.okAmt) - (a.amt - a.okAmt)).slice(0, 2);
-  if (chance.length) plan.push({ title: chance.length > 1 ? 'Büyüme fırsatı olan şehirler' : `Büyüme fırsatı: ${chance[0].label}`, text: `${chance.map(c => `${c.label}: ${trNum(c.n)} teklif, ${tl(c.amt)} talep; tutarın ${pct(ratio(c.okAmt, c.amt))} kadarı satışa döndü`).join('. ')}. Talep var ama tutara göre satışım genel ortalamamın (${pct(winAmt)}) altında; ${chance.length > 1 ? 'bu şehirlere' : 'bu şehre'} daha çok ağırlık vereceğim.` });
+  // Küçük işlerde ortalamanın üstünde olan şehirde oranı büyük projeler düşürür: sorun şehir değil, büyük iş
+  const cityText = (c: GroupRow) => {
+    const s = smallBy.get(foldName(c.label)), b = { n: c.n - (s?.n || 0), amt: c.amt - (s?.amt || 0), okAmt: c.okAmt - (s?.okAmt || 0) };
+    if (s && b.n > 0 && winRate(s) >= winRate(small) && winRate(b) < winRate(s))
+      return `${c.label}: ${trNum(c.n)} teklifimin ${trNum(c.okN)} tanesi satışa döndü. 1 milyon TL altındaki işlerde tutarın ${pctOf(winRate(s))} satış oldu, üstündeki ${trNum(b.n)} ${b.okAmt > 0 ? `teklifte bu oran ${pct(winRate(b))}` : 'teklifin hiçbiri satışa dönmedi'}. Burada büyük projelere ağırlık vereceğim.`;
+    return `${c.label}: ${trNum(c.n)} teklifte ${tl(c.amt)} talep var, tutarın ${pctOf(winRate(c))} satışa döndü; bu şehre daha çok ağırlık vereceğim.`;
+  };
+  if (chance.length) plan.push({ title: chance.length > 1 ? 'Büyüme fırsatı olan şehirler' : `Büyüme fırsatı: ${chance[0].label}`, text: chance.map(cityText).join(' ') });
   const later = reasons.find(g => g.label === 'Proje ertelendi');
   if (later && later.n >= 5) plan.push({ title: 'Ertelenen projeleri geri kazanmak', text: `Ertelenen ${trNum(later.n)} teklifin toplamı ${tl(later.value)}. Müşterileri tek tek arayıp tekliflerimi güncel fiyatla yenileyeceğim.` });
   const single = buyers.filter(f => f.okN === 1);
