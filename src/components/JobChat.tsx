@@ -5,7 +5,7 @@
  */
 import React, { createContext, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Check, Clock, FileSpreadsheet, Loader2, MessageCircle, Paperclip, RotateCcw, Send, X } from 'lucide-react';
-import { JobMessage, JobRef, canEditMsg, cariId, isGenel, isAnswered, isOpenQ, isRevise, lastReply, lastTermin, openAsk, openGot, openWait, srcLabel, useJobChat } from '../lib/jobChat';
+import { JobMessage, JobRef, asksSomething, canEditMsg, cariId, isGenel, isAnswered, isOpenQ, isRevise, lastReply, lastTermin, openAsk, openGot, openWait, srcLabel, useJobChat } from '../lib/jobChat';
 import { fileUrl } from '../lib/requests';
 import { localDay } from '../lib/dates';
 import { TalkBubble } from './TalkBubble';
@@ -261,9 +261,9 @@ export const Composer: React.FC<{
     const b = body.trim();
     if (busy || (!b && !extra.file)) return;
     // Açık soruya yazılan cevaptır; başka mesaj alıntılanıp soru da sorulabilir
-    const isAsk = !plain && !target && !isOpenQ(quote) && (!!extra.qkind || b.includes('?'));
-    // Cevabı yazılmış ama soranın henüz kapatmadığı soru: sonradan yazılan da o soruya cevaptır
-    const to = target || quote || (plain || isAsk || item || reply === 'yeni' ? null : [...list].reverse().find(q => isOpenQ(q) && q.toUser === chat.meId) || null);
+    const isAsk = !plain && !target && !isOpenQ(quote) && (!!extra.qkind || asksSomething(b));
+    // Soruya bir kez cevap yazılınca sonraki mesajlar düz mesajdır (her satır aynı soruyu alıntılıyordu); yalnız termine sonradan yazılan süre o soruya bağlanır
+    const to = target || quote || (plain || isAsk || item || reply === 'yeni' || !dueOf(b) ? null : [...list].reverse().find(q => isOpenQ(q) && q.qkind === 'termin' && q.toUser === chat.meId) || null);
     const msg = { body: b || extra.file?.name || '', item: target ? undefined : item || undefined, replyTo: to?.id, isQuestion: isAsk, qkind: extra.qkind, due: to?.qkind === 'termin' ? dueOf(b) : undefined };
     // Yazı beklemeden ekrana düşer, kutu hemen boşalır (hazır soruda yazılmakta olan metin kalır)
     if (!extra.file && !rev) { setErr(''); const m = chat.say(job, msg); done(extra.qkind ? '' : body); onQuoteClear?.(); onSent?.(m); return; }

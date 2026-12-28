@@ -113,6 +113,8 @@ export interface Thread { key: string; title: string; msgs: JobMessage[]; last: 
 /** Revize kaydı (veritabanı yazar): cevapla değil, teklif düzeltilince kapanır; soru sayılarına girmez */
 export const isRevise = (m: JobMessage) => m.qkind === 'revize';
 export const openRevise = (l: JobMessage[]) => l.find(m => isRevise(m) && m.isQuestion && !m.doneAt);
+/** Yazılan takipli soru mu: "?" geçer ve yanında yazı vardır (tek başına "?" dürtmedir, düz mesaj gider) */
+export const asksSomething = (b: string) => b.includes('?') && /[\p{L}\p{N}]/u.test(b);
 /** Açık soru: buna yazılan cevaptır (revize hariç) */
 export const isOpenQ = (m?: JobMessage | null) => !!m && m.isQuestion && !m.doneAt && !isRevise(m);
 /** Kendi mesajım düzenlenebilir mi (kuralı sunucu da denetler): hazır soru, revize, kapanmış soru ve onaylanmış termin düzenlenmez */
