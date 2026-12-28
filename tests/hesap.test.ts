@@ -7,7 +7,6 @@ import { quoteTry } from '../src/lib/rates';
 import { buildSalesReport, winRate } from '../src/lib/salesReport';
 import { dayOf } from '../src/lib/dates';
 import { fileFirm } from '../src/lib/fileFirm';
-import { buildSalesReport } from '../src/lib/salesReport';
 import { plainName } from '../src/lib/shareName';
 import type { Quote, QuoteItem } from '../src/types';
 
