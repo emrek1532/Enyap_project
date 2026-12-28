@@ -51,7 +51,7 @@ export function useRates(quotes: Quote[]): Rates {
   return rates;
 }
 
-/** Teklifin kuru: onaylanmışsa onay gününün kuru (sunucu sabitler, `fx_usd/fx_eur`), değilse güncel kur */
+/** Teklifin kuru: onaylanmışsa onay gününün, değilse verildiği günün kuru (sunucu sabitler, `fx_usd/fx_eur`); henüz yazılmadıysa güncel kur */
 export function ratesOf(q: Quote, r: Rates): Rates {
   return q.fxUsd && q.fxEur ? { USD: q.fxUsd, EUR: q.fxEur } : r;
 }

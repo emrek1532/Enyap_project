@@ -32,7 +32,10 @@ describe('döviz kuru', () => {
   it('onaylanan teklif onay gününün kuruyla kalır', () => {
     expect(quoteTry(quote({ status: 'onaylandi', amountUsd: 100, amountEur: 10, amountTry: 5, fxUsd: 40, fxEur: 45 }), now)).toBe(4455);
   });
-  it('onaylanmayan teklif güncel kurla çevrilir', () => {
+  it('verilen teklif kendi gününün kuruyla kalır', () => {
+    expect(quoteTry(quote({ currency: 'USD', totalAmount: 100, fxUsd: 42, fxEur: 47 }), now)).toBe(4200);
+  });
+  it('kuru henüz yazılmamış teklif güncel kurla çevrilir', () => {
     expect(quoteTry(quote({ currency: 'USD', totalAmount: 100, fxUsd: null, fxEur: null }), now)).toBe(5000);
   });
 });
