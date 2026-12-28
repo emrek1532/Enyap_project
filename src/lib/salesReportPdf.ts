@@ -11,7 +11,7 @@ import { addArimo } from './pdfPageText';
 import { openPdf } from './pdfQuote';
 import { trMoney, trNum } from './num';
 import { REPORT_ICONS, ReportIcon } from './reportIcons';
-import { MONTHS, MonthRow, PartRow, PdfPart, SalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate } from './salesReport';
+import { MONTHS, MonthRow, PartRow, PdfPart, SalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate, winRate } from './salesReport';
 
 const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', PALE = '#BBD5EA';
 const TEXT = '#33496A', MUTE = '#63768F', EDGE = '#DCE7F2', LINE = '#E8EEF5', SOFT = '#F3F8FD', TRACK = '#E9EFF5';
@@ -247,7 +247,7 @@ function tiles(k: Kit, y: number, h: number, list: { label: string; value: strin
   });
 }
 
-const rateColor = (r: number) => (r >= 0.7 ? TEAL : r >= 0.5 ? BLUE : SKY);
+const rateColor = (r: number) => (r >= 0.5 ? TEAL : r >= 0.25 ? BLUE : SKY);
 
 /** Hedef satırları: çubuk hedefi geçince çizgi hedefin yerini gösterir */
 function goals(k: Kit, x: number, y: number, w: number, h: number, r: SalesReport) {
@@ -280,7 +280,7 @@ function cover(k: Kit, r: SalesReport, o: ReportPdfOptions, banner?: string) {
     ['check', 'Onaylanan satış', tl(cur.okAmt), `${trNum(cur.okN)} teklif satışa döndü`, TEAL],
     ['wallet', 'Tahsilat', tl(cur.col), `${trNum(cur.colN)} tahsilat`, NAVY],
     ['file', 'Verilen teklif', tl(cur.amt), `${trNum(cur.n)} teklif`, BLUE],
-    ['trend', 'Satış oranı', pct(r.winN), 'tekliflerin satışa dönme yüzdesi', TEAL],
+    ['trend', 'Satış oranı', pct(r.winAmt), 'teklif tutarının satışa dönen kısmı', TEAL],
     ['clock', 'Karar bekleyen', tl(r.open.pendingAmt), `${trNum(r.open.pendingN)} teklif`, BLUE],
     ['receipt', 'Saha harcaması', tl(cur.exp), cur.exp > 0 && cur.okAmt > 0 ? `her 100 TL satışta ${trNum(ratio(cur.exp, cur.okAmt) * 100, { minimumFractionDigits: 2, maximumFractionDigits: 2 })} TL` : `${trNum(cur.expN)} kayıt`, NAVY],
   ];
@@ -382,14 +382,14 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   const on = (p: PdfPart) => !o.parts || o.parts.includes(p);
   cover(k, r, o, banner);
 
-  /** Yeni sayfa: üst bant + sayfanın konusunu söyleyen büyük başlık */
+  /** Yeni sayfa: üst bant; sayfanın konusu logo ile rapor adının ortasında */
   const page = (title: string) => {
     pdf.addPage();
     if (logo) pdf.addImage(logo, 'JPEG', L, 5.2, 27.7, 8.4);
     k.text(r.title, R, 8.6, { size: 9.6, w: 'bold', align: 'right' }); k.text(r.text, R, 12.8, { size: 7.6, color: MUTE, align: 'right' });
     k.fade(L, 15.4, CW, 0.8, BLUE, TEAL);
-    k.rect(L, TOP - 0.4, 1.1, 6.2, TEAL, 0.5); k.text(title, L + 4, TOP + 4.7, { size: 16, w: 'bold' });
-    return TOP + 9;
+    k.text(title, W / 2, 11.2, { size: 13, w: 'bold', color: BLUE, align: 'center' });
+    return TOP;
   };
   const { cur, prev, goal, open: op } = r, IX = L + 4.5, IW = CW - 9;
   const many = r.months.length;
@@ -400,7 +400,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     k.card(L, y, CW, h);
     const y0 = head(k, 'target', IX, y + 4, r.headline.sizes, `Teklif tutarı büyüdükçe satışa dönme oranı nasıl değişiyor?${noAmount > 0 ? ` Tutarı girilmemiş ${trNum(noAmount)} teklif hariç.` : ''}`, true) + 1, rh = (h - (y0 - y) - 3) / r.sizes.length;
     r.sizes.forEach((s, i) => {
-      const cy = y0 + rh * (i + 0.5), rr = ratio(s.okN, s.n);
+      const cy = y0 + rh * (i + 0.5), rr = winRate(s);
       k.mid(s.label, IX, cy, { size: 8.4, w: 'semi' }); k.bar(IX + 42, cy, 60, rr, TEAL, 3);
       k.mid(s.n ? pct(rr) : '–', IX + 117, cy, { size: 10, w: 'bold', align: 'right' });
       k.mid(`${trNum(s.n)} teklifte`, IX + 145, cy, { size: 7.8, color: MUTE, align: 'right' });
@@ -424,8 +424,8 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     }
     const rows = r.months.slice(-30), h = BOT - y, y0 = y + 15.5, rh = Math.min(9.4, (h - 15.5 - 6.6 - 4) / (rows.length + 1));
     k.card(L, y, CW, 15.5 + 6.6 + rh * (rows.length + 1) + 4);
-    head(k, 'calendar', IX, y + 4, 'Aylık özet', `Her ay kaç teklif verildi, kaçı satışa döndü, ne kadar tahsil edildi ve harcandı? Tutarlar TL${many > rows.length ? `. Son ${rows.length} ay` : ''}`, true);
-    const line = (label: string, m: { n: number; okN: number; amt: number; okAmt: number; col: number; exp: number }) => [label, trNum(m.n), trNum(m.okN), m.n ? pct(ratio(m.okN, m.n)) : '–', trMoney(m.amt), trMoney(m.okAmt), trMoney(m.col), trMoney(m.exp)];
+    head(k, 'calendar', IX, y + 4, 'Aylık özet', `Oran: onaylanan satışın verilen teklif tutarına oranı. Tutarlar TL${many > rows.length ? `. Son ${rows.length} ay` : ''}`, true);
+    const line = (label: string, m: { n: number; okN: number; amt: number; okAmt: number; col: number; exp: number }) => [label, trNum(m.n), trNum(m.okN), m.amt > 0 ? pct(winRate(m)) : '–', trMoney(m.amt), trMoney(m.okAmt), trMoney(m.col), trMoney(m.exp)];
     table(k, IX, y0, IW, [{ label: 'Ay', x: IX + 2.5, w: 'semi' }, { label: 'Teklif', x: IX + 36, right: true, color: TEXT }, { label: 'Satış', x: IX + 47, right: true, color: TEXT }, { label: 'Oran', x: IX + 59, right: true, w: 'bold' }, { label: 'Teklif tutarı', x: IX + 91, right: true, color: TEXT }, { label: 'Onaylanan satış', x: IX + 122, right: true, w: 'bold' }, { label: 'Tahsilat', x: IX + 153, right: true, color: TEXT }, { label: 'Harcama', x: IX + IW - 2.5, right: true, color: TEXT }],
       rows.map(m => line(m.label, m)), { rh, size: 8.6, foot: line('Toplam', cur) });
   }
@@ -458,9 +458,9 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     r.buyers.forEach(f => seen.set(f.short, (seen.get(f.short) || 0) + 1));
     const y0 = head(k, 'users', L, y, r.headline.firms, `${rest.length ? `Öne çıkan ${list.length} firma, satışa` : 'Satışa'} göre sıralı. Pay: toplam satıştaki yüzdesi. "Yeni": bu dönemde kazanılan firma. Tutarlar TL.`, false, CW) + 0.5;
     // Listede olmayanların toplamı tek satırda: tablo dönem toplamına ulaşsın (neden listede olmadıkları yazılmaz)
-    const left = { n: cur.n - list.reduce((a, f) => a + f.n, 0), okN: cur.okN - list.reduce((a, f) => a + f.okN, 0), okAmt: cur.okAmt - list.reduce((a, f) => a + f.okAmt, 0) };
+    const left = { n: cur.n - list.reduce((a, f) => a + f.n, 0), amt: cur.amt - list.reduce((a, f) => a + f.amt, 0), okN: cur.okN - list.reduce((a, f) => a + f.okN, 0), okAmt: cur.okAmt - list.reduce((a, f) => a + f.okAmt, 0) };
     const extra = left.n > 0, rh = Math.min(8.6, (BOT - y0 - 6.6 - 0.6) / (list.length + (extra ? 2 : 1)));
-    const line = (a: string, b: string, c: string, v: { n: number; okN: number; okAmt: number }, col: string) => [a, b, c, trNum(v.n), trNum(v.okN), v.n ? pct(ratio(v.okN, v.n)) : '–', trMoney(v.okAmt), pct(ratio(v.okAmt, cur.okAmt)), col];
+    const line = (a: string, b: string, c: string, v: { n: number; amt: number; okN: number; okAmt: number }, col: string) => [a, b, c, trNum(v.n), trNum(v.okN), v.amt > 0 ? pct(winRate(v)) : '–', trMoney(v.okAmt), pct(ratio(v.okAmt, cur.okAmt)), col];
     table(k, L, y0, CW, [{ label: '#', x: L + 4, w: 'semi', color: MUTE }, { label: 'Firma', x: L + 10, w: 'semi' }, { label: 'Şehir', x: L + 61, color: TEXT, max: 26 }, { label: 'Teklif', x: L + 98, right: true, color: TEXT }, { label: 'Satış', x: L + 109, right: true, color: TEXT }, { label: 'Oran', x: L + 121, right: true }, { label: 'Onaylanan satış', x: L + 151, right: true, w: 'bold' }, { label: 'Pay', x: L + 163, right: true, color: TEXT }, { label: 'Tahsilat', x: R - 1.5, right: true, color: TEXT }],
       [...list.map((f, i) => line(String(i + 1), f.name, f.city || '–', f, f.col > 0 ? trMoney(f.col) : '–')), ...(extra ? [line('', 'Listede olmayan diğer firmalar', '', left, '')] : [])], { rh, size: 8.7, foot: line('', 'Toplam', '', cur, ''), cell: (ri, c, cx, ty) => {
         const f = list[ri]; if (!f) return false;
@@ -485,13 +485,13 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
       list.map(c => ['', c.label, trNum(c.n), trNum(c.okN), trMoney(c.amt), trMoney(c.okAmt), '']), { rh, size: 9, cell: (ri, c, cx, ty) => {
         if (c === 0) { k.mid(String(ri + 1), cx, ty, { size: 7.4, w: 'semi', color: MUTE, align: 'center' }); return true; }
         if (c !== 6) return false;
-        const v = ratio(list[ri].okN, list[ri].n); k.mid(pct(v), L + 167, ty, { size: 9, w: 'bold', align: 'right' }); k.bar(L + 169.5, ty, 20, v, rateColor(v), 2); return true;
+        const v = winRate(list[ri]); k.mid(pct(v), L + 167, ty, { size: 9, w: 'bold', align: 'right' }); k.bar(L + 169.5, ty, 20, v, rateColor(v), 2); return true;
       } });
     if (ch) {
       y += GAP + 0.5; const ch2 = Math.min(BOT - y, 18 + rr2 * 9); k.card(L, y, CW, ch2);
       const y0 = head(k, 'target', IX, y + 4, 'Küçük ve orta boy işlerde satış oranı', 'Büyük projeler oranı bozmasın diye yalnız 1 milyon TL altındaki teklifler; en az 10 teklif verilen şehirler.', true) + 0.5, h2 = (ch2 - (y0 - y) - 2.5) / rr2, cw = (IW - 8) / 2;
       rates.forEach((c, i) => {
-        const x = IX + (i % 2) * (cw + 8), cy = y0 + h2 * (Math.floor(i / 2) + 0.5), v = ratio(c.okN, c.n);
+        const x = IX + (i % 2) * (cw + 8), cy = y0 + h2 * (Math.floor(i / 2) + 0.5), v = winRate(c);
         k.mid(c.label, x, cy, { size: 8.2, w: 'semi', max: 26 }); k.bar(x + 28, cy, 24, v, TEAL, 2.4); k.mid(pct(v), x + 62, cy, { size: 8.4, w: 'bold', align: 'right' });
         k.mid(`${trNum(c.n)} teklifte`, x + cw, cy, { size: 7.2, color: MUTE, align: 'right' });
       });

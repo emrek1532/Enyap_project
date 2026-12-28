@@ -8,7 +8,7 @@ import { trMoney, trNum } from '../lib/num';
 import { quoteNo, splitReason, viewStatus } from '../lib/quoteRules';
 import { STATUS_LABEL } from '../lib/constants';
 import { useRates } from '../lib/rates';
-import { MONTHS, MonthRow, PDF_PARTS, PdfPart, ReportPeriod, SalesReport, buildSalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate } from '../lib/salesReport';
+import { MONTHS, MonthRow, PDF_PARTS, PdfPart, ReportPeriod, SalesReport, buildSalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate, winRate } from '../lib/salesReport';
 import { Targets, useSetting } from '../lib/settings';
 import type { CardRange } from './CustomerAccount';
 import { DateInput } from './DateInput';
@@ -237,7 +237,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
   const facts: { label: string; value: string; sub: string; list: ListKey }[] = [
     { label: 'Verilen teklif', value: tl(cur.amt), sub: `${trNum(cur.n)} teklif, ${trNum(cur.firms)} firma`, list: 'quotes' },
-    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · satış oranı ${pct(r.winN)}`, list: 'approved' },
+    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · satış oranı ${pct(r.winAmt)}`, list: 'approved' },
     { label: 'Tahsilat', value: tl(cur.col), sub: `${trNum(cur.colN)} kayıt`, list: 'collections' },
     { label: 'Karar bekleyen', value: tl(open.pendingAmt), sub: `${trNum(open.pendingN)} teklif`, list: 'pending' },
     { label: 'Saha harcaması', value: tl(cur.exp), sub: `${trNum(cur.expN)} kayıt`, list: 'expenses' },
@@ -388,7 +388,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
         <div className="grid gap-3 lg:gap-4 lg:grid-cols-2">
           <Section name="Şehirler" title={r.headline.cities}>
-            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, oran ${pct(ratio(c.okN, c.n))}` }))} />
+            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, oran ${pct(winRate(c))}` }))} />
           </Section>
           <Section name="Ürünler" title="En çok satan 10 ürün" right={
             <div className="flex rounded-xl border border-[#DCE6F0] p-0.5 text-sm font-bold">{[false, true].map(v => <button key={String(v)} type="button" aria-pressed={byQty === v} onClick={() => setByQty(v)} className={`h-9 px-3 rounded-[10px] ${byQty === v ? 'bg-[#0B2343] text-white' : 'text-[#17365D]'}`}>{v ? 'Adet' : 'Tutar'}</button>)}</div>}>
@@ -400,7 +400,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           <div className="grid gap-8 lg:grid-cols-2">
             <div className="min-w-0">
               <h4 className="mb-3 text-sm font-bold text-[#0B2343]">İş büyüklüğüne göre satış oranı</h4>
-              <Bars full={1} rows={r.sizes.map(s => ({ key: s.label, label: s.label, value: ratio(s.okN, s.n), right: s.n ? pct(ratio(s.okN, s.n)) : '–', sub: `${trNum(s.n)} teklif, ${trNum(s.okN)} satış · ${tl(s.okAmt)}` }))} />
+              <Bars full={1} rows={r.sizes.map(s => ({ key: s.label, label: s.label, value: winRate(s), right: s.n ? pct(winRate(s)) : '–', sub: `${trNum(s.n)} teklif, ${trNum(s.okN)} satış · ${tl(s.okAmt)}` }))} />
             </div>
             <div className="min-w-0">
               <h4 className="mb-3 text-sm font-bold text-[#0B2343]">Teklifler şu an ne durumda? <span className="font-normal text-[#5E7491]">(tutara göre)</span></h4>
