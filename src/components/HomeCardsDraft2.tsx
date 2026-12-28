@@ -7,7 +7,7 @@ import type { PurchaseOrder } from '../lib/purchases';
 import { isOpenPo, daysLeft, STAGES, stageOf } from '../lib/purchases';
 import { REQUEST_STATUS, type QuoteRequest } from '../lib/requests';
 import { isOrderWaiting, isPendingQuote, quoteNo } from '../lib/quoteRules';
-import { workMs } from '../lib/workTime';
+import { workDur, workMs } from '../lib/workTime';
 import { quoteTry, type Rates } from '../lib/rates';
 import { estimatedBalance } from '../lib/mikroBalance';
 import { dayOf } from '../lib/dates';
@@ -364,7 +364,7 @@ export const RequestSpeedCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
     <section className={card}>
       <Head icon={Timer} title="Talep hızı" onAll={() => onOpen('requests')} />
       <div className="grid grid-cols-2 gap-2 px-4 sm:px-5 pb-2">
-        <div className="rounded-2xl bg-[#F1F6FC] px-3 py-2"><span className="block text-[11px] font-bold text-[#5E7491]">Teklife dönüş (ort.)</span><span className="block text-[18px] font-black text-[#173F73]">{avg == null ? '—' : avg < 24 ? `${Math.round(avg)} saat` : `${trNum(avg / 24, { maximumFractionDigits: 1 })} gün`}</span></div>
+        <div className="rounded-2xl bg-[#F1F6FC] px-3 py-2"><span className="block text-[11px] font-bold text-[#5E7491]">Teklife dönüş (ort.)</span><span className="block text-[18px] font-black text-[#173F73]">{avg == null ? '—' : workDur(avg * 3600000)}</span></div>
         <div className={`rounded-2xl px-3 py-2 ${open.some(r => hrs(r.createdAt) > 24) ? 'bg-[#FDECEC] text-[#B42318]' : 'bg-[#E6F7F4] text-[#008F79]'}`}><span className="block text-[11px] font-bold">Açık talep</span><span className="block text-[18px] font-black">{d.reqReady === false ? '…' : open.length}</span></div>
       </div>
       <ul className="px-2 sm:px-3 pb-2">{open.slice(0, 3).map(r => <Row key={r.id} onClick={() => onOpen('requests')} title={r.customerName} sub={r.note || undefined} chip={[`${hrs(r.createdAt)} saat`, hrs(r.createdAt) > 24 ? 'red' : 'blue']} />)}</ul>

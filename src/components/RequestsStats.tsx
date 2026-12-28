@@ -9,7 +9,7 @@ import type { Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
 import { ChipRow } from './ListUI';
 import { quoteNo } from '../lib/quoteRules';
-import { workMs } from '../lib/workTime';
+import { workDur, workMs } from '../lib/workTime';
 
 export type Period = 'today' | 'yesterday' | 'week' | 'month';
 export const PERIODS: { key: Period; label: string }[] = [
@@ -30,7 +30,7 @@ export const METRIC_LABEL: Record<Metric, string> = {
 };
 
 /** Talebin aşama zamanları (ms; olmamışsa undefined) */
-export interface ReqFlow { created: number; done?: number; /** Hazırlama süresi (ms): talepten teklifin hazırlanmasına; kontrol beklemesi ve hafta sonu tatili sayılmaz */ prep?: number; approved?: number; ordered?: number; cancelled?: number; quote?: Quote; poCount: number }
+export interface ReqFlow { created: number; done?: number; /** Hazırlama süresi (ms): talepten teklifin hazırlanmasına; yalnız mesai saatleri, kontrol beklemesi sayılmaz */ prep?: number; approved?: number; ordered?: number; cancelled?: number; quote?: Quote; poCount: number }
 
 export const buildFlow = (r: QuoteRequest, quotes: Map<string, Quote>, po: Map<string, number[]>): ReqFlow => {
   const created = Date.parse(r.createdAt);
@@ -123,7 +123,7 @@ export const RequestsStats: React.FC<{
               </span>
               <span className="block text-[11px] font-bold text-slate-600 mt-1.5 leading-tight">{SHORT[m]}</span>
               <span className="block text-[10px] text-slate-500 leading-tight">
-                {m === 'done' ? (doneRows.length ? `ort. ${dur(prep)}` : '—')
+                {m === 'done' ? (doneRows.length ? `ort. ${workDur(prep)}` : '—')
                   : m === 'in' ? (came ? `%${Math.round((cameDone / came) * 100)} teklife döndü` : '—')
                   : m === 'open' ? (oldOpen ? `${oldOpen} tanesi 1 günden eski` : 'şu an açık')
                   : m === 'checking' ? 'içeride kontrol edilecek'
@@ -156,7 +156,7 @@ export const RequestsStats: React.FC<{
                     <td className="text-indigo-700">{p.approved || '·'}</td>
                     <td className="text-violet-700">{p.ordered || '·'}</td>
                     <td className={p.open ? 'text-amber-700 font-bold' : ''}>{p.open || '·'}</td>
-                    <td className="whitespace-nowrap text-slate-600">{p.done ? dur(p.prep) : '—'}</td>
+                    <td className="whitespace-nowrap text-slate-600">{p.done ? workDur(p.prep) : '—'}</td>
                   </tr>
                 );
               })}
@@ -172,7 +172,7 @@ export const RequestsStats: React.FC<{
 export const FlowBar: React.FC<{ r: QuoteRequest; f: ReqFlow }> = ({ r, f }) => {
   const steps: { label: string; on: boolean; cls: string }[] = [
     { label: 'Talep', on: true, cls: 'bg-sky-500' },
-    { label: f.done ? `Teklif · ${dur(f.prep!)}` : r.checkState === 'bekliyor' ? 'Kontrolde' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
+    { label: f.done ? `Teklif · ${workDur(f.prep!)}` : r.checkState === 'bekliyor' ? 'Kontrolde' : r.checkState === 'revize' ? 'Revize' : r.status === 'hazirlaniyor' ? 'Hazırlanıyor' : 'Teklif', on: !!f.done, cls: 'bg-emerald-500' },
     { label: 'Onay', on: !!f.approved, cls: 'bg-indigo-500' },
     { label: 'Sipariş', on: !!f.ordered, cls: 'bg-violet-500' },
   ];
@@ -197,7 +197,7 @@ export const FlowTimeline: React.FC<{ r: QuoteRequest; f: ReqFlow; names: Map<st
   const who = (id?: string | null) => (id ? names.get(id) : undefined);
   const items: { label: string; t?: number; sub?: string; dot: string }[] = [
     { label: 'Talep girildi', t: f.created, sub: who(r.createdBy), dot: 'bg-sky-500' },
-    { label: 'Teklif yüklendi', t: f.done, sub: [q?.quoteNumber && q.quoteNumber !== '-' ? `No ${quoteNo(q)}` : '', f.done ? `${dur(f.prep!)} içinde hazırlandı` : '', who(r.assignedTo)].filter(Boolean).join(' · '), dot: 'bg-emerald-500' },
+    { label: 'Teklif yüklendi', t: f.done, sub: [q?.quoteNumber && q.quoteNumber !== '-' ? `No ${quoteNo(q)}` : '', f.done ? `${workDur(f.prep!)} içinde hazırlandı` : '', who(r.assignedTo)].filter(Boolean).join(' · '), dot: 'bg-emerald-500' },
     { label: 'Müşteri onayladı', t: f.approved, sub: f.approved && f.done ? `tekliften ${dur(f.approved - f.done)} sonra${who(q?.approvedBy) ? ` · ${who(q?.approvedBy)}` : ''}` : undefined, dot: 'bg-indigo-500' },
     { label: 'Siparişe alındı', t: f.ordered, sub: [who(q?.processedBy), f.poCount ? `${f.poCount} satın alma siparişi` : ''].filter(Boolean).join(' · ') || undefined, dot: 'bg-violet-500' },
   ];
