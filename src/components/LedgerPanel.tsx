@@ -108,6 +108,20 @@ const withExisting = (base: string[], values: (string | undefined)[]) => {
   return [...set];
 };
 
+/** Kayıtlardaki banka şubeleri (öneri için) */
+const branchesOf = (records: LedgerRecord[]) => {
+  const out: { bank: string; branch: string }[] = [];
+  const seen = new Set<string>();
+  records.forEach(r => {
+    if (!isCollectionRec(r) || !r.bankBranch?.trim()) return;
+    const k = fold(`${r.bankName || ''}|${r.bankBranch}`);
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ bank: r.bankName || '', branch: r.bankBranch.trim() });
+  });
+  return out;
+};
+
 export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, customers = [], currentRole, onSave, onDelete, startNew, canNew, onStartNewHandled, onViewChange, userName = '', quotes = [], onLocalAdd }) => {
   const isCollection = kind === 'collections';
   const t = isCollection
@@ -180,18 +194,7 @@ export const LedgerPanel: React.FC<LedgerPanelProps> = ({ kind, records, custome
   const methods = useMemo(() => withExisting(isCollection ? COLLECTION_METHODS : EXPENSE_METHODS, records.map(r => r.method)), [records, isCollection]);
   const categories = useMemo(() => (isCollection ? [] : withExisting(EXPENSE_CATEGORIES, records.map(r => partyOf(r)))), [records, isCollection]);
   // Kayıtlardaki şubeler, bankaya göre (öneri için)
-  const branches = useMemo(() => {
-    const out: { bank: string; branch: string }[] = [];
-    const seen = new Set<string>();
-    records.forEach(r => {
-      if (!isCollectionRec(r) || !r.bankBranch?.trim()) return;
-      const k = fold(`${r.bankName || ''}|${r.bankBranch}`);
-      if (seen.has(k)) return;
-      seen.add(k);
-      out.push({ bank: r.bankName || '', branch: r.bankBranch.trim() });
-    });
-    return out;
-  }, [records]);
+  const branches = useMemo(() => branchesOf(records), [records]);
   const regions = useMemo(() => (isCollection ? [] : withExisting([], records.map(r => (r as Expense).region)).sort((a, b) => a.localeCompare(b, 'tr'))), [records, isCollection]);
 
   // Aranacak yazılar bir kez sadeleştirilir; liste yazarken bir adım geriden gelir (kutu takılmaz)
@@ -1315,6 +1318,23 @@ const MultiCollectionForm: React.FC<{
       </form>
     </div>
   );
+};
+
+/** Cari karttan yeni tahsilat: aynı form, firma ve şehir dolu gelir */
+export const NewCollection: React.FC<{
+  customer: Customer; customers: Customer[]; records: Collection[]; currentRole: UserRole;
+  onSave: (r: Collection) => void; onClose: () => void; onSaved: () => void;
+}> = ({ customer, customers, records, currentRole, onSave, onClose, onSaved }) => {
+  const [record] = useState<Collection>(() => {
+    const now = new Date().toISOString();
+    return {
+      id: `thl-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, date: today(), customerName: customer.name, city: customer.city,
+      amount: 0, currency: 'TRY', method: COLLECTION_METHODS[0], description: '', createdBy: currentRole, createdAt: now, updatedAt: now,
+    };
+  });
+  const methods = useMemo(() => withExisting(COLLECTION_METHODS, records.map(r => r.method)), [records]);
+  const branches = useMemo(() => branchesOf(records), [records]);
+  return <MultiCollectionForm record={record} methods={methods} customers={customers} branches={branches} onCancel={onClose} onSave={r => { onSave(r); onSaved(); }} />;
 };
 
 type ExpRow = { key: string; date: string; category: string; region: string; method: string; amount: number; currency: Currency; description: string };

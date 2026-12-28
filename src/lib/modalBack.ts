@@ -48,11 +48,23 @@ export function leaveModalEntry(fn: () => void) {
   window.history.back();
 }
 
+/**
+ * Pencere açıkken arkadaki sayfa kaymasın (index.css `html.modal-open`). Masaüstünde kaybolan kaydırma çubuğunun
+ * yeri boşlukla doldurulur, sayfa yana oynamaz. İçi boş dokunma yakalayıcılar (açılır menü) sayılmaz.
+ */
+function lockPage() {
+  const root = document.documentElement;
+  const lock = openModals().some(el => el.firstElementChild);
+  if (lock === root.classList.contains('modal-open')) return;
+  if (lock) root.style.setProperty('--scrollbar', `${window.innerWidth - root.clientWidth}px`);
+  root.classList.toggle('modal-open', lock);
+}
+
 let queued = false;
 function schedule() {
   if (queued) return;
   queued = true;
-  requestAnimationFrame(() => { queued = false; sync(); });
+  requestAnimationFrame(() => { queued = false; lockPage(); sync(); });
 }
 
 export function installModalBack() {
