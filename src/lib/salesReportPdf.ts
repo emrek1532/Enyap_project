@@ -13,7 +13,7 @@ import { trMoney, trNum } from './num';
 import { REPORT_ICONS, ReportIcon } from './reportIcons';
 import { MONTHS, MonthRow, PartRow, PdfPart, SalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate, winRate } from './salesReport';
 
-const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', PALE = '#BBD5EA';
+const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', RED = '#D3222A', PALE = '#BBD5EA';
 const TEXT = '#33496A', MUTE = '#63768F', EDGE = '#DCE7F2', LINE = '#E8EEF5', SOFT = '#F3F8FD', TRACK = '#E9EFF5';
 const GOOD = '#00806C', BAD = '#C2410C', WHITE = '#FFFFFF';
 const W = 210, H = 297, L = 9, R = W - 9, CW = R - L, TOP = 20, BOT = 283.5, GAP = 3.2;
@@ -459,9 +459,11 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     const y0 = head(k, 'users', L, y, r.headline.firms, `${rest.length ? `Öne çıkan ${list.length} firma, satışa` : 'Satışa'} göre sıralı. Pay: toplam satıştaki yüzdesi. "Yeni": bu dönemde kazanılan firma. Tutarlar TL.`, false, CW) + 0.5;
     // Listede olmayanların toplamı tek satırda: tablo dönem toplamına ulaşsın (neden listede olmadıkları yazılmaz)
     const left = { n: cur.n - list.reduce((a, f) => a + f.n, 0), amt: cur.amt - list.reduce((a, f) => a + f.amt, 0), okN: cur.okN - list.reduce((a, f) => a + f.okN, 0), okAmt: cur.okAmt - list.reduce((a, f) => a + f.okAmt, 0) };
-    const extra = left.n > 0, rh = Math.min(8.6, (BOT - y0 - 6.6 - 0.6) / (list.length + (extra ? 2 : 1)));
+    // Kullanıcı istedi: satış ile tahsilatın neden tutmadığı sayfanın sonunda kırmızı yıldızla yazılır
+    const why = "* Onaylanan satış ile tahsilat arasında kur farkı olabilir. Fatura tarihleri sistemde bilinmediği için dövizli teklifler, onaylandıkları günün kuruyla TL'ye çevrilir; fatura ise kesildiği günün kuruyla düzenlenir. Bu nedenle iki tutar birebir tutmayabilir.";
+    const extra = left.n > 0, rh = Math.min(8.6, (BOT - y0 - 6.6 - 0.6 - 11) / (list.length + (extra ? 2 : 1)));
     const line = (a: string, b: string, c: string, v: { n: number; amt: number; okN: number; okAmt: number }, col: string) => [a, b, c, trNum(v.n), trNum(v.okN), v.amt > 0 ? pct(winRate(v)) : '–', trMoney(v.okAmt), pct(ratio(v.okAmt, cur.okAmt)), col];
-    table(k, L, y0, CW, [{ label: '#', x: L + 4, w: 'semi', color: MUTE }, { label: 'Firma', x: L + 10, w: 'semi' }, { label: 'Şehir', x: L + 61, color: TEXT, max: 26 }, { label: 'Teklif', x: L + 98, right: true, color: TEXT }, { label: 'Satış', x: L + 109, right: true, color: TEXT }, { label: 'Oran', x: L + 121, right: true }, { label: 'Onaylanan satış', x: L + 151, right: true, w: 'bold' }, { label: 'Pay', x: L + 163, right: true, color: TEXT }, { label: 'Tahsilat', x: R - 1.5, right: true, color: TEXT }],
+    table(k, L, y0, CW, [{ label: '#', x: L + 4, w: 'semi', color: MUTE }, { label: 'Firma', x: L + 10, w: 'semi' }, { label: 'Şehir', x: L + 61, color: TEXT, max: 26 }, { label: 'Teklif', x: L + 98, right: true, color: TEXT }, { label: 'Satış', x: L + 109, right: true, color: TEXT }, { label: 'Oran', x: L + 121, right: true }, { label: 'Onaylanan satış *', x: L + 151, right: true, w: 'bold' }, { label: 'Pay', x: L + 163, right: true, color: TEXT }, { label: 'Tahsilat *', x: R - 1.5, right: true, color: TEXT }],
       [...list.map((f, i) => line(String(i + 1), f.name, f.city || '–', f, f.col > 0 ? trMoney(f.col) : '–')), ...(extra ? [line('', 'Listede olmayan diğer firmalar', '', left, '')] : [])], { rh, size: 8.7, foot: line('', 'Toplam', '', cur, ''), cell: (ri, c, cx, ty) => {
         const f = list[ri]; if (!f) return false;
         if (c === 0) { if (ri < 3) k.rect(cx - 2.4, ty - 2.4, 4.8, 4.8, BLUE, 1.2); k.mid(String(ri + 1), cx, ty, { size: 7.4, w: 'semi', color: ri < 3 ? WHITE : MUTE, align: 'center' }); return true; }
@@ -471,6 +473,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
         if (f.isNew) { const nx = cx + k.width(s, 9, 'semi') + 1.8; k.rect(nx, ty - 1.9, 7.8, 3.8, '#E5F6F2', 1.2); k.mid('Yeni', nx + 3.9, ty, { size: 6.8, w: 'bold', color: GOOD, align: 'center' }); }
         return true;
       } });
+    k.para(why, L, BOT - 4.6, CW, { size: 8, w: 'semi', color: RED });
   }
 
   // ---- Şehirler ----
