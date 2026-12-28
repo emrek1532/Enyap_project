@@ -382,12 +382,14 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   const on = (p: PdfPart) => !o.parts || o.parts.includes(p);
   cover(k, r, o, banner);
 
-  const page = () => {
+  /** Yeni sayfa: üst bant + sayfanın konusunu söyleyen büyük başlık */
+  const page = (title: string) => {
     pdf.addPage();
     if (logo) pdf.addImage(logo, 'JPEG', L, 5.2, 27.7, 8.4);
     k.text(r.title, R, 8.6, { size: 9.6, w: 'bold', align: 'right' }); k.text(r.text, R, 12.8, { size: 7.6, color: MUTE, align: 'right' });
     k.fade(L, 15.4, CW, 0.8, BLUE, TEAL);
-    return TOP;
+    k.rect(L, TOP - 0.4, 1.1, 6.2, TEAL, 0.5); k.text(title, L + 4, TOP + 4.7, { size: 16, w: 'bold' });
+    return TOP + 9;
   };
   const { cur, prev, goal, open: op } = r, IX = L + 4.5, IW = CW - 9;
   const many = r.months.length;
@@ -408,7 +410,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Aylar ----
   if (on('months') && many > 1) {
-    let y = page();
+    let y = page('Aylara Göre Satış');
     const best = r.months.indexOf(r.best!), hq = r.period.kind === 'year' ? 20 : 0, ch = many > 14 ? 76 : 88;
     k.card(L, y, CW, ch);
     let cy = head(k, 'chart', IX, y + 4, r.headline.months, `Her sütun, o ay verilen tekliflerin satışa dönen tutarını gösterir (milyon TL).${goal?.monthly ? ' Kesik çizgi aylık hedeftir.' : ''}`);
@@ -430,7 +432,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Geçen yıl ----
   if (on('compare') && prev) {
-    let y = page();
+    let y = page('Geçen Yılla Karşılaştırma');
     const ya = prev.from.slice(0, 4), yb = prev.curFrom.slice(0, 4), rows = compareRows(prev), sh = goal ? 36 : 0, h = BOT - y - (sh ? sh + GAP : 0), rh = 8.4, th = 6.6 + rows.length * rh;
     k.card(L, y, CW, h);
     let cy = head(k, 'swap', IX, y + 4, r.headline.compare, `İki yılın aynı günleri yan yana: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}. Grafik milyon TL.`);
@@ -452,7 +454,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Müşteriler ----
   if (on('firms') && r.buyers.length) {
-    const y = page(), list = r.buyers.slice(0, 30), rest = r.buyers.slice(30), seen = new Map<string, number>();
+    const y = page('Müşterilere Göre Satış'), list = r.buyers.slice(0, 30), rest = r.buyers.slice(30), seen = new Map<string, number>();
     r.buyers.forEach(f => seen.set(f.short, (seen.get(f.short) || 0) + 1));
     const y0 = head(k, 'users', L, y, r.headline.firms, `${rest.length ? `Öne çıkan ${list.length} firma, satışa` : 'Satışa'} göre sıralı. Pay: toplam satıştaki yüzdesi. "Yeni": bu dönemde kazanılan firma. Tutarlar TL.`, false, CW) + 0.5;
     // Listede olmayanların toplamı tek satırda: tablo dönem toplamına ulaşsın (neden listede olmadıkları yazılmaz)
@@ -473,7 +475,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Şehirler ----
   if (on('places') && r.cities.length) {
-    let y = page();
+    let y = page('Şehirlere Göre Satış');
     y = head(k, 'pin', L, y, r.headline.cities, 'Hangi şehre ne kadar teklif verildi, ne kadarı satışa döndü? Satışa göre sıralı, tutarlar TL.', false, CW) + 0.5;
     const top3 = r.cities.filter(c => c.okAmt > 0).slice(0, 3);
     if (top3.length === 3) { tiles(k, y, 21, top3.map((c, i) => ({ label: `${i + 1}. şehir: ${c.label}`, value: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, satıştaki payı ${pct(ratio(c.okAmt, cur.okAmt))}`, color: [TEAL, BLUE, SKY][i] })), { bottom: true }); y += 21 + GAP; }
@@ -498,7 +500,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Ürünler ----
   if (on('products') && r.products.byValue.length) {
-    let y = page();
+    let y = page('Ürünlere Göre Satış');
     const sets = ([[r.products.byValue, 'En çok satan ürünler (tutar bazında)', 'En çok ciro getiren 10 ürün; onaylanan tekliflerin kalemlerinden, KDV dahil.', TEAL, false], [r.products.byQty, 'En çok satan ürünler (miktar bazında)', 'En çok adet satılan 10 ürün; yalnız birimi adet olan kalemler sayılır.', BLUE, true]] as [typeof r.products.byValue, string, string, string, boolean][]).filter(s => s[0].length);
     const avail = (BOT - y - GAP * (sets.length - 1) - 17.5 * sets.length) / sets.reduce((a, s) => a + s[0].length, 0), rh = Math.min(11.6, avail);
     sets.forEach(([list, title, sub, color, qty]) => {
@@ -519,7 +521,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Teklif durumu ----
   if (on('lost') && cur.n) {
-    let y = page();
+    let y = page('Tekliflerin Durumu');
     const parts = [{ label: 'Satışa döndü', sub: 'Müşteri onayladı', n: cur.okN, v: cur.okAmt, c: TEAL }, { label: 'Karar bekliyor', sub: 'Müşteri karar verecek', n: op.pendingN, v: op.pendingAmt, c: BLUE }, { label: 'Beklenmiyor', sub: 'Takipten çıkan teklifler', n: op.passiveN, v: op.passiveAmt, c: GREY }, { label: 'İptal', sub: 'Siparişten sonra iptal', n: op.cancelledN, v: op.cancelledAmt, c: NAVY }].filter(p => p.n);
     const reasons = [...op.reasons].slice(0, 7), a1 = r.ages.length, a2 = reasons.length, sz = 50;
     const fixed = 68 + (a1 ? 17 + 5.5 + 3.5 + GAP : 0) + (a2 ? 17 + 5.5 + 3.5 + GAP : 0) + (sz ? sz + GAP : 0), rh = Math.min(13.5, (BOT - y - fixed) / Math.max(1, (a1 ? a1 + 1 : 0) + (a2 ? a2 + 1 : 0)));
@@ -550,7 +552,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Tahsilat ve harcama ----
   if (on('money') && (cur.col > 0 || cur.exp > 0)) {
-    let y = page();
+    let y = page('Tahsilat ve Saha Harcaması');
     const pay = r.methods.slice(0, 7), cat = r.categories.slice(0, 9), chart = many > 1 && cur.col > 0;
     const block = (n: number) => (n ? 17 + 5.5 + 3.5 + GAP : 0), chH = chart ? 72 : 0, tH = chart ? 20 : 0;
     const rh = Math.min(9.5, (BOT + GAP - y - (chart ? chH + tH + 2 * GAP : 0) - block(pay.length) - block(cat.length)) / Math.max(1, (pay.length ? pay.length + 1 : 0) + (cat.length ? cat.length + 1 : 0)));
@@ -578,13 +580,13 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
 
   // ---- Gelecek dönem ----
   if (on('plan') && r.plan.length) {
-    let y = page();
-    const ICONS: [RegExp, ReportIcon][] = [[/toplu alım/i, 'box'], [/depo/i, 'store'], [/nakliye/i, 'truck'], [/bekleyen/i, 'clock'], [/büyük iş/i, 'target'], [/müşteri/i, 'users'], [/ertelenen/i, 'calendar'], [/şehir|fırsat/i, 'pin'], [/hedef/i, 'trend']];
+    let y = page(r.period.kind === 'year' ? `${r.period.year + 1} Hedef ve Önerilerim` : 'Önümüzdeki Dönem');
+    const ICONS: [RegExp, ReportIcon][] = [[/tek sipariş/i, 'swap'], [/depo/i, 'store'], [/nakliye/i, 'truck'], [/bekleyen/i, 'clock'], [/büyük iş/i, 'target'], [/müşteri/i, 'users'], [/ertelenen/i, 'calendar'], [/şehir|fırsat/i, 'pin'], [/hedef/i, 'trend']];
     const main = r.base ? r.plan.filter(p => !/^Satış hedefi/.test(p.title)) : r.plan;
     if (r.base) {
       k.fade(L, y, CW, 21, NAVY, BLUE);
       k.icon('trend', L + 6, y + 6.7, 7.6, WHITE);
-      k.text(r.period.kind === 'year' ? `${r.period.year + 1} satış hedefi` : 'Yeni satış hedefi', L + 18, y + 10, { size: 14.5, w: 'bold', color: WHITE }); k.text('Hedef bu ortalamalara göre seçilebilir.', L + 18, y + 15, { size: 7.8, color: '#D5E6F5' });
+      k.text(r.period.kind === 'year' ? `${r.period.year + 1} satış hedefi` : 'Yeni satış hedefi', L + 18, y + 10, { size: 14.5, w: 'bold', color: WHITE }); k.text('Hedefimi bu ortalamalara göre belirleyeceğim.', L + 18, y + 15, { size: 7.8, color: '#D5E6F5' });
       ([['Tamamlanan ayların ortalaması', r.base.avg], ['Son 6 ayın ortalaması', r.base.last6]] as [string, number][]).forEach(([a, v], i) => { const x = L + 98 + i * 49; k.rect(x - 4, y + 5, 0.5, 11, '#5FD9C6'); k.text(a, x, y + 8.6, { size: 7.4, color: '#D5E6F5' }); k.text(tl(v), x, y + 14.6, { size: 12, w: 'bold', color: WHITE }); });
       y += 21 + GAP;
     }
@@ -593,7 +595,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     const rowH = Array.from({ length: rowsN }, (_, i) => Math.max(need[i * 2], need[i * 2 + 1] || 0)), sum = rowH.reduce((a, b) => a + b, 0);
     const spare = Math.max(0, BOT - y - noteH - 4 - 17 - 3.5 - 3 * (rowsN - 1) - sum), add = Math.min(9, spare / Math.max(1, rowsN));
     const h = 17 + sum + add * rowsN + 3 * (rowsN - 1) + 4; k.card(L, y, CW, h, { fill: '#F8FBFE' });
-    let ty = head(k, 'bulb', IX, y + 4, r.planTitle, 'Bu raporun rakamlarından ve sahadaki tespitlerden çıkan, öncelik verilebilecek işler.') + 1.5;
+    let ty = head(k, 'bulb', IX, y + 4, r.planTitle, 'Bu raporun rakamlarından ve sahadaki tespitlerimden çıkan önceliklerim.') + 1.5;
     main.forEach((p, i) => {
       const rowI = Math.floor(i / 2), bh = rowH[rowI] + add, x = IX + (i % 2) * (cw + 3);
       k.card(x, ty, wide(i), bh, { r: 2.4 }); k.badge(ICONS.find(([re]) => re.test(p.title))?.[1] || 'star', x + 4, ty + 4.2, 8.6, i % 4 === 1 || i % 4 === 2);

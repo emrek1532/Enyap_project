@@ -105,6 +105,11 @@ const PROVINCE = new Map([[foldName('Bucak'), 'Burdur']]);
 const cityOf = (q: Quote) => { const c = (q.city || '').trim(); return PROVINCE.get(foldName(c)) || c; };
 
 const SIZES: [string, number][] = [['50 bin TL altı', 5e4], ['50 – 250 bin TL', 25e4], ['250 bin – 1 milyon TL', 1e6], ['1 milyon TL üstü', Infinity]];
+/** Raporda "Diğer" altında toplanan küçük harcama türleri (kullanıcı istedi) */
+const SMALL_EXPENSE = new Set(['Adblue', 'İkramlık', 'Araç Camsuyu'].map(foldName));
+/** İlk iki kelimesi firmayı anlatmayanların rapordaki adı */
+const SHORT_NAMES = new Map([[foldName('Konaklı Es'), 'Konaklı Es Yapı']]);
+const shortFirm = (name: string) => { const s = fileFirm(name); return SHORT_NAMES.get(foldName(s)) || s; };
 const isTry = (x: { currency?: string }) => (x.currency || 'TRY') === 'TRY';
 const sum = <T,>(l: T[], f: (x: T) => number) => l.reduce((a, x) => a + f(x), 0);
 
@@ -184,7 +189,7 @@ export function buildSalesReport(input: {
   const canNew = from > first;
   const allFirms: FirmRow[] = group(q => q.customerName).map(({ label, city, ...g }) => {
     const k = foldName(label);
-    return { ...g, name: label, short: fileFirm(label), city, col: colBy.get(k) || 0, isNew: canNew && !OLD_FIRMS.has(k) && firstOf.get(k)! >= from };
+    return { ...g, name: label, short: shortFirm(label), city, col: colBy.get(k) || 0, isNew: canNew && !OLD_FIRMS.has(k) && firstOf.get(k)! >= from };
   });
   const firms = allFirms.filter(f => !blocked.has(foldName(f.name)));
   const buyers = firms.filter(f => f.okAmt > 0);
@@ -254,7 +259,7 @@ export function buildSalesReport(input: {
     return [...m.values()].sort((a, b) => b.value - a.value);
   };
   const methods = parts(cs, c => c.method, c => c.amount || 0);
-  const categories = parts(es, e => e.category, e => e.amount || 0);
+  const categories = parts(es, e => (SMALL_EXPENSE.has(foldName(e.category || '')) ? 'Diğer' : e.category), e => e.amount || 0);
 
   // Hedef: ayarlardaki aylık hedef × dönemdeki ay sayısı (tam ay olmayan özel aralıkta gösterilmez)
   const goal = targets && period.kind !== 'custom' && period.kind !== 'all' && (targets.sales > 0 || targets.collection > 0)
@@ -287,42 +292,42 @@ export function buildSalesReport(input: {
   if (won[0]) summary.push(`Yeni müşterilerin en büyüğü ${won[0].short}: ${tl(won[0].okAmt)} (${trNum(won[0].okN)} teklif).`);
   if (cur.col > 0) summary.push(`${trNum(cur.colN)} tahsilatla ${tl(cur.col)} tahsil edildi${cur.exp > 0 ? `; saha harcaması ${tl(cur.exp)}` : ''}.`);
 
-  // Önümüzdeki dönem: yalnız rakamın gösterdiği fırsatlar
+  // Önümüzdeki dönem: yalnız rakamın gösterdiği fırsatlar; raporu hazırlayanın ağzından (kullanıcı istedi)
   const plan: PlanItem[] = [];
   const doneMonths = months.filter(m => m.ym < today.slice(0, 7) || to >= `${m.ym}-${lastDay(Number(m.ym.slice(0, 4)), Number(m.ym.slice(5, 7)))}`);
   let base: { avg: number; last6: number } | null = null;
   if (doneMonths.length >= 6) {
     const avg = ratio(sum(doneMonths, m => m.okAmt), doneMonths.length), l6 = ratio(sum(doneMonths.slice(-6), m => m.okAmt), 6);
     base = { avg, last6: l6 };
-    plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Tamamlanan aylarda ortalama satış ${tl(avg)}, son 6 ayda ${tl(l6)}. Yeni hedef bu iki rakama göre belirlenebilir.` });
+    plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Tamamlanan aylarda ortalama satış ${tl(avg)}, son 6 ayda ${tl(l6)}. Yeni hedefimi bu iki rakama göre belirleyeceğim.` });
   }
   // Kullanıcının sahadaki tespiti (nakliye, depo); Antalya'nın oranı genelin altındayken rakamıyla yazılır
   const ant = smallBy.get(foldName('Antalya')), others = { n: small.n - (ant?.n || 0), okN: small.okN - (ant?.okN || 0) };
   const depot = !!ant && ant.n >= 10 && others.n > 0 && ratio(ant.okN, ant.n) < ratio(others.okN, others.n);
   if (depot) {
-    plan.push({ title: "Antalya'da depo talebi", text: `Müşterilerden, Antalya'da depomuzun olması yönünde talep geliyor. 1 milyon TL altındaki işlerde Antalya'da verilen ${trNum(ant!.n)} teklifin ${pctOf(ratio(ant!.okN, ant!.n))} satışa döndü, diğer şehirlerde bu oran ${pct(ratio(others.okN, others.n))}.` });
-    plan.push({ title: 'Küçük müşteride nakliye farkı', text: 'Küçük çaplı müşteriler genelde nakliye dahil fiyat veren firmaları tercih ediyor. Bu firmaların yanında fiyatımız yüksek kalıyor.' });
+    plan.push({ title: "Antalya'da depo talebi", text: `Müşterilerim Antalya'da depomuzun olmasını istiyor. 1 milyon TL altındaki işlerde Antalya'ya verdiğim ${trNum(ant!.n)} teklifin ${pctOf(ratio(ant!.okN, ant!.n))} satışa döndü, diğer şehirlerde bu oran ${pct(ratio(others.okN, others.n))}. Antalya'da depo açılmasını öneriyorum.` });
+    plan.push({ title: 'Küçük müşteride nakliye farkı', text: 'Sahada gördüğüm, küçük çaplı müşterilerin genelde nakliye dahil fiyat veren firmaları tercih ettiği. Bu firmaların yanında fiyatımız yüksek kalıyor. Küçük siparişte nakliyeyi yeniden değerlendirmemizi öneriyorum.' });
   }
-  if (open.pendingN) plan.push({ title: 'Karar bekleyen teklifler', text: `${trNum(open.pendingN)} teklif (${tl(open.pendingAmt)}) hâlâ müşteride karar bekliyor. Öncelik bu tekliflerin sonuçlandırılması.` });
+  if (open.pendingN) plan.push({ title: 'Karar bekleyen teklifler', text: `${trNum(open.pendingN)} teklifim (${tl(open.pendingAmt)}) hâlâ müşteride karar bekliyor. Önceliğim bu teklifleri sonuçlandırmak.` });
   if (big.n >= 5 && big.okN < big.n) {
     const lost = big.amt - big.okAmt;
-    plan.push({ title: 'Büyük işlere ayrı takip', text: `1 milyon TL üstü ${trNum(big.n)} tekliften ${trNum(big.okN)} tanesi alındı; satışa dönmeyenlerin toplamı ${tl(lost)}. Bunun onda biri bile ${tl(lost / 10)} ek satış demek.` });
+    plan.push({ title: 'Büyük işlere ayrı takip', text: `1 milyon TL üstü ${trNum(big.n)} teklifimin ${trNum(big.okN)} tanesi satışa döndü; dönmeyenlerin toplamı ${tl(lost)}. Bunun onda biri bile ${tl(lost / 10)} ek satış demek, bu yüzden büyük işleri ayrıca takip edeceğim.` });
   }
-  if (won.length >= 3) plan.push({ title: 'Yeni müşterileri kalıcı yapmak', text: `Bu dönem ${trNum(won.length)} yeni firmaya ${tl(sum(won, f => f.okAmt))} satış yapıldı. En büyükleri: ${won.slice(0, 3).map(f => `${f.short} ${tl(f.okAmt)}`).join(', ')}. Bu firmalarla düzenli çalışmak satışı daha geniş tabana yayar.` });
+  if (won.length >= 3) plan.push({ title: 'Yeni müşterileri kalıcı yapmak', text: `Bu dönem ${trNum(won.length)} yeni firmaya ${tl(sum(won, f => f.okAmt))} satış yaptım. En büyükleri: ${won.slice(0, 3).map(f => `${f.short} ${tl(f.okAmt)}`).join(', ')}. Bu firmalarla düzenli çalışarak satışımı daha geniş tabana yaymak istiyorum.` });
   const main = new Set(cities.slice(0, 2).map(c => c.label));
   const chance = cities.filter(c => !main.has(c.label) && !(depot && foldName(c.label) === foldName('Antalya')) && c.label !== 'Belirtilmemiş' && c.n >= 10 && ratio(c.okAmt, c.amt) < winAmt).sort((a, b) => (b.amt - b.okAmt) - (a.amt - a.okAmt)).slice(0, 2);
-  if (chance.length) plan.push({ title: chance.length > 1 ? 'Büyüme fırsatı olan şehirler' : `Büyüme fırsatı: ${chance[0].label}`, text: `${chance.map(c => `${c.label}: ${trNum(c.n)} teklif, ${tl(c.amt)} talep; tutarın ${pct(ratio(c.okAmt, c.amt))} kadarı satışa döndü`).join('. ')}. Talep var, tutara göre satış genel ortalamanın (${pct(winAmt)}) altında.` });
+  if (chance.length) plan.push({ title: chance.length > 1 ? 'Büyüme fırsatı olan şehirler' : `Büyüme fırsatı: ${chance[0].label}`, text: `${chance.map(c => `${c.label}: ${trNum(c.n)} teklif, ${tl(c.amt)} talep; tutarın ${pct(ratio(c.okAmt, c.amt))} kadarı satışa döndü`).join('. ')}. Talep var ama tutara göre satışım genel ortalamamın (${pct(winAmt)}) altında; ${chance.length > 1 ? 'bu şehirlere' : 'bu şehre'} daha çok ağırlık vereceğim.` });
   const later = reasons.find(g => g.label === 'Proje ertelendi');
-  if (later && later.n >= 5) plan.push({ title: 'Ertelenen projeleri geri kazanmak', text: `Ertelenen ${trNum(later.n)} teklifin toplamı ${tl(later.value)}. Müşteriler tek tek aranıp teklifler güncel fiyatla yenilenebilir.` });
-  const clamps = products.byQty.filter(p => foldName(p.label).includes('kelepce'));
-  if (clamps.length > 1) plan.push({ title: 'Çok satan üründe toplu alım', text: `En çok satan 10 ürünün ${trNum(clamps.length)} tanesi kelepçe: ${trNum(sum(clamps, p => p.qty))} adet. Yıllık alım anlaşması fiyat ve termin avantajı sağlayabilir.` });
+  if (later && later.n >= 5) plan.push({ title: 'Ertelenen projeleri geri kazanmak', text: `Ertelenen ${trNum(later.n)} teklifin toplamı ${tl(later.value)}. Müşterileri tek tek arayıp tekliflerimi güncel fiyatla yenileyeceğim.` });
+  const single = buyers.filter(f => f.okN === 1);
+  if (single.length >= 5) plan.push({ title: 'Tek siparişte kalan müşteriler', text: `${trNum(single.length)} müşterim bu dönemde yalnız bir kez sipariş verdi, toplamı ${tl(sum(single, f => f.okAmt))}. Bizi tanıyan bu firmaları düzenli arayıp ikinci siparişi almayı hedefliyorum.` });
 
   // Sıradaki yıl: yıl raporunda "2027 için"
-  const planTitle = period.kind === 'year' ? `${period.year + 1} önerileri` : 'Önümüzdeki dönem için öneriler';
+  const planTitle = period.kind === 'year' ? `${period.year + 1} önerilerim` : 'Önümüzdeki dönem için önerilerim';
   const late = prev ? ([['tahsilat', minDate(cols)], ['harcama', minDate(exps)]] as [string, string][]).filter(([, d]) => d < '9999' && d > prev!.from && d <= prev!.to && prev!.from <= first) : [];
   const notes = [
     'Satış, bu dönemde verilip müşterinin onayladığı tekliflerin KDV dahil tutarıdır; teklifin veriliş tarihine göre aylara yazılır.',
-    `Dövizli teklifler güncel kurla TL'ye çevrilir (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}); kur değişince eski ayların TL tutarı da değişir.`,
+    `Dövizli teklifler güncel kurla TL'ye çevrilir (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}); kur değişince eski ayların TL tutarı da değişir. Tahsilat ise alındığı günün TL tutarıdır; dövizli satışta satış bu yüzden tahsilattan yüksek görünebilir.`,
     `Satış oranı, verilen tekliflerin satışa dönen yüzdesidir (teklif sayısına göre); tutara göre bu oran ${pct(winAmt)}.`,
     'Tahsilat, dönemde müşterilerden alınan bütün ödemelerdir (iade hariç); önceki dönemin alacağını ve teklifsiz satışları da içerebilir, bu yüzden satışla birebir karşılaştırılmaz.',
     ...(prev ? [`Geçen yılla karşılaştırma uygulamadaki ilk teklifin tarihinden başlar: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}.${late.length ? ` Geçen yılın ${late.map(([n, d]) => `ilk ${n} kaydı ${trDate(d)}`).join(', ')}.` : ''}`] : []),
