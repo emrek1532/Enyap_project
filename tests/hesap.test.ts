@@ -4,6 +4,7 @@ import { trMoney } from '../src/lib/num';
 import { lineAmounts, round2, sumLines } from '../src/lib/quoteTotals';
 import { isPassive, isPendingQuote, nextQuoteNumber, nextRev, quoteNo, revBase, revOf, supersededMap } from '../src/lib/quoteRules';
 import { quoteTry } from '../src/lib/rates';
+import { buildSalesReport, winRate } from '../src/lib/salesReport';
 import { dayOf } from '../src/lib/dates';
 import { fileFirm } from '../src/lib/fileFirm';
 import { buildSalesReport } from '../src/lib/salesReport';
@@ -38,6 +39,14 @@ describe('döviz kuru', () => {
   });
   it('kuru henüz yazılmamış teklif güncel kurla çevrilir', () => {
     expect(quoteTry(quote({ currency: 'USD', totalAmount: 100, fxUsd: null, fxEur: null }), now)).toBe(5000);
+  });
+});
+
+describe('rapor', () => {
+  it('satış oranı teklif sayısına değil tutara göredir', () => {
+    const quotes = [quote({ id: '1', status: 'onaylandi', totalAmount: 100 }), quote({ id: '2', quoteNumber: '70001', status: 'onaylandi', totalAmount: 200 }), quote({ id: '3', quoteNumber: '70002', totalAmount: 700 })];
+    const r = buildSalesReport({ quotes: quotes.map(q => ({ ...q, customerName: 'Deneme Mekanik' })), collections: [], expenses: [], rates: { USD: 1, EUR: 1 }, period: { kind: 'year', year: 2026 } as any, today: '2026-12-28' });
+    expect(r.winAmt).toBe(0.3); expect(winRate(r.months[0])).toBe(0.3); expect(r.summary[0]).toContain('%30');
   });
 });
 
