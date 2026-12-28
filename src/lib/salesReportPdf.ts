@@ -7,19 +7,20 @@ import type { jsPDF } from 'jspdf';
 import regularUrl from '@expo-google-fonts/plus-jakarta-sans/400Regular/PlusJakartaSans_400Regular.ttf?url';
 import semiUrl from '@expo-google-fonts/plus-jakarta-sans/600SemiBold/PlusJakartaSans_600SemiBold.ttf?url';
 import boldUrl from '@expo-google-fonts/plus-jakarta-sans/800ExtraBold/PlusJakartaSans_800ExtraBold.ttf?url';
+import thinItalicUrl from '@expo-google-fonts/plus-jakarta-sans/300Light_Italic/PlusJakartaSans_300Light_Italic.ttf?url';
 import { addArimo } from './pdfPageText';
 import { openPdf } from './pdfQuote';
 import { trMoney, trNum } from './num';
 import { REPORT_ICONS, ReportIcon } from './reportIcons';
 import { MONTHS, MonthRow, PartRow, PdfPart, SalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate, winRate } from './salesReport';
 
-const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', RED = '#D3222A', PALE = '#BBD5EA';
+const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', RED = '#DC5F65', PALE = '#BBD5EA';
 const TEXT = '#33496A', MUTE = '#63768F', EDGE = '#DCE7F2', LINE = '#E8EEF5', SOFT = '#F3F8FD', TRACK = '#E9EFF5';
 const GOOD = '#00806C', BAD = '#C2410C', WHITE = '#FFFFFF';
 const W = 210, H = 297, L = 9, R = W - 9, CW = R - L, TOP = 20, BOT = 283.5, GAP = 3.2;
 const PT = 0.3528; // 1 punto = 0,3528 mm
 
-type Weight = 'normal' | 'semi' | 'bold';
+type Weight = 'normal' | 'semi' | 'bold' | 'thinItalic';
 type Opt = { size?: number; w?: Weight; color?: string; align?: 'left' | 'right' | 'center'; max?: number };
 
 /** jsPDF üstünde küçük çizim takımı */
@@ -33,7 +34,7 @@ class Kit {
   }
   missing(list: string[]) { return list.some(s => !this.has(s)); }
   font(s: string, size: number, w: Weight = 'normal') {
-    if (this.has(s)) this.pdf.setFont('Jakarta', w); else this.pdf.setFont('Arimo', w === 'normal' ? 'normal' : 'bold');
+    if (this.has(s)) this.pdf.setFont('Jakarta', w); else this.pdf.setFont('Arimo', w === 'normal' || w === 'thinItalic' ? 'normal' : 'bold');
     this.pdf.setFontSize(size);
   }
   width(s: string, size: number, w: Weight = 'normal') { this.font(s, size, w); return this.pdf.getTextWidth(s); }
@@ -364,7 +365,7 @@ async function crop(url: string, sx: number, sy: number, sw: number, aspect: num
 }
 
 async function addJakarta(pdf: jsPDF) {
-  await Promise.all(([['normal', regularUrl], ['semi', semiUrl], ['bold', boldUrl]] as const).map(async ([style, url]) => {
+  await Promise.all(([['normal', regularUrl], ['semi', semiUrl], ['bold', boldUrl], ['thinItalic', thinItalicUrl]] as const).map(async ([style, url]) => {
     const res = await fetch(url); if (!res.ok) throw new Error(`${url} ${res.status}`);
     const b = new Uint8Array(await res.arrayBuffer()); let bin = '';
     for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode(...b.subarray(i, i + 0x8000));
@@ -473,7 +474,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
         if (f.isNew) { const nx = cx + k.width(s, 9, 'semi') + 1.8; k.rect(nx, ty - 1.9, 7.8, 3.8, '#E5F6F2', 1.2); k.mid('Yeni', nx + 3.9, ty, { size: 6.8, w: 'bold', color: GOOD, align: 'center' }); }
         return true;
       } });
-    k.para(why, L, BOT - 4.6, CW, { size: 8, w: 'semi', color: RED });
+    k.para(why, L, BOT - 4.6, CW, { size: 8, w: 'thinItalic', color: RED });
   }
 
   // ---- Şehirler ----
