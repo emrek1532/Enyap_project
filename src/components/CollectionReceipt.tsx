@@ -1,4 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { forShare } from '../lib/shareName';
 import { createPortal } from 'react-dom';
 import { Download, Eraser, Loader2, Send, Signature, X } from 'lucide-react';
 import { Collection } from '../types';
@@ -356,7 +357,7 @@ export const CollectionReceipt: React.FC<{
       const safe = items[0].customerName.replace(/[\\/:*?"<>|]/g, '').slice(0, 60);
       const file = await buildPdf(sheetRef.current, `Tahsilat Makbuzu ${no} - ${safe}`);
       if (!download && navigator.canShare?.({ files: [file] })) {
-        try { await navigator.share({ files: [file] }); return; } catch (e) { if ((e as Error)?.name === 'AbortError') return; }
+        try { await navigator.share({ files: [forShare(file)] }); return; } catch (e) { if ((e as Error)?.name === 'AbortError') return; }
       }
       const url = URL.createObjectURL(file);
       const a = document.createElement('a'); a.href = url; a.download = file.name; a.click();
