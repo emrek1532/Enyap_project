@@ -4,6 +4,7 @@
  */
 import { useEffect, useSyncExternalStore } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
+import { joinLive } from './wake';
 import { supabase } from './supabase';
 
 const GAP = 2500, LIFE = 5000;
@@ -35,10 +36,8 @@ export function useTypingChannel(id: string, name: string, enabled: boolean): vo
     const ch = supabase.channel('enyap-typing', { config: { private: true, broadcast: { self: false } } })
       .on('broadcast', { event: 'typing' }, m => receiveTyping(m.payload));
     channel = ch;
-    let off = false;
-    // Özel kanal: katılmadan önce oturum anahtarı bağlantıya verilir
-    supabase.realtime.setAuth().then(() => { if (!off) ch.subscribe(s => { if (channel === ch) joined = s === 'SUBSCRIBED'; }); }, () => undefined);
-    return () => { off = true; if (channel === ch) { channel = null; joined = false; } [...typists.keys()].forEach(clear); supabase.removeChannel(ch); };
+    const leave = joinLive(ch, s => { if (channel === ch) joined = s === 'SUBSCRIBED'; });
+    return () => { if (channel === ch) { channel = null; joined = false; } [...typists.keys()].forEach(clear); leave(); };
   }, [id, name, enabled]);
 }
 

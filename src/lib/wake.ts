@@ -2,6 +2,7 @@
  * Uygulama öne gelince hızlı yenileme. Arka planda telefon canlı bağlantıyı dondurur; dönüşte kopuk bağlantı
  * kendiliğinden ancak yarım dakikada fark ediliyor, o arada gelen değişiklik ekrana düşmüyordu.
  */
+import type { RealtimeChannel } from '@supabase/supabase-js';
 import { supabase } from './supabase';
 
 const GAP = 3000;                 // peş peşe isteklerin arası (atlanan istek kaybolmaz, süre dolunca çalışır)
@@ -57,6 +58,28 @@ export function refresher(task: (live: () => boolean) => Promise<void>): { run: 
 export function onRejoin(cb?: () => void): (status: string) => void {
   let first = true;
   return s => { if (s !== 'SUBSCRIBED') return; if (first) first = false; else if (cb) setTimeout(cb, 1000); };
+}
+
+/**
+ * Kanala oturum anahtarı hazır olunca katılır; dönen işlev kanalı kapatır.
+ * Beklemeden katılınca bağlantı oturumsuz açılıyor, sunucu "invalid column for filter user_id" deyip
+ * bakıldı işaretlerini canlı göndermiyordu. Oturum yenilenemezse (ağ yok) yenilenince katılır.
+ */
+export function joinLive(ch: RealtimeChannel, onStatus?: (status: string) => void): () => void {
+  let off = false, joined = false;
+  const join = async () => {
+    const { data } = await supabase.auth.getSession();
+    if (off || joined || !data.session) return;
+    await supabase.realtime.setAuth();
+    if (off || joined) return;
+    joined = true;
+    ch.subscribe(onStatus);
+  };
+  const go = () => { join().catch(() => undefined); };
+  // Olay işlevinin içinden oturum sorulmaz (kütüphane kilitlenir), bu yüzden bir tur sonra
+  const { data: sub } = supabase.auth.onAuthStateChange((_e, s) => { if (s && !joined) setTimeout(go, 0); });
+  go();
+  return () => { off = true; sub.subscription.unsubscribe(); supabase.removeChannel(ch); };
 }
 
 /** Ekranda duran bildirimler (ağ beklenmez): kırmızı işaret veri inmeden yanabilsin */

@@ -339,7 +339,7 @@ export const SimpleHome: React.FC<{
         <div className="relative flex flex-1 items-center px-4 sm:px-6 lg:px-7 py-3.5 min-h-[104px] sm:min-h-[136px] lg:min-h-[148px] [@media(min-width:768px)_and_(max-height:950px)]:min-h-[100px] [@media(min-width:768px)_and_(max-height:950px)]:py-3">
           <div className="min-w-0 max-w-[72%] md:max-w-[62%] lg:max-w-[55%]">
             <p className="text-xs sm:text-sm text-[#5E7491]"><span className="capitalize">{now2}</span><VersionButton className="ml-2 text-[11px] text-slate-400" /></p>
-            <h1 className="font-black text-[clamp(18px,5.7vw,26px)] sm:text-[30px] [@media(min-width:768px)_and_(max-height:950px)]:text-[26px] tracking-tight leading-tight text-[#0B2343] break-words">{hello}, {firstName} <span className="inline-block">👋</span></h1>
+            <h1 className="font-black text-[clamp(18px,5.7vw,26px)] sm:text-[30px] md:text-[25px] lg:text-[30px] [@media(min-width:768px)_and_(max-height:950px)]:text-[26px] tracking-tight leading-tight text-[#0B2343] break-words">{hello}, {firstName} <span className="inline-block">👋</span></h1>
             <p className="text-sm sm:text-[15px] text-[#5E7491]">Bugünün özeti burada.</p>
           </div>
         </div>
@@ -349,7 +349,7 @@ export const SimpleHome: React.FC<{
       {(canQuotes || canMoney) && (
         <div className="flex flex-col md:flex-row md:items-center gap-2.5 sm:gap-3">
           <button onClick={() => onOpenTool('search')} className="hidden md:flex md:flex-1 w-full min-w-0 items-center gap-3 h-12 px-4 rounded-2xl bg-white border border-white text-left text-slate-500 shadow-[0_12px_28px_-20px_rgba(15,60,120,0.7)] hover:border-sky-200">
-            <Search className="w-5 h-5 text-brand-600 shrink-0" /><span className="truncate text-[15px]">Ara ya da tekliflere sor…</span>
+            <Search className="w-5 h-5 text-brand-600 shrink-0" /><span className="truncate text-[15px]"><span className="lg:hidden">Ara, sor…</span><span className="hidden lg:inline">Ara ya da tekliflere sor…</span></span>
           </button>
           <div className="flex items-center gap-2 md:shrink-0">
             <div className="flex flex-1 md:flex-none items-center h-12 rounded-2xl bg-white border border-white shadow-[0_12px_28px_-20px_rgba(15,60,120,0.7)]">
@@ -393,7 +393,7 @@ export const SimpleHome: React.FC<{
               <button key={x.key} onClick={x.on}
                 className={`min-w-0 rounded-2xl sm:rounded-3xl bg-gradient-to-br ${x.tone} border border-white shadow-[0_12px_28px_-22px_rgba(15,60,120,0.7)] px-1 py-2 sm:py-4 xl:py-3 flex flex-col xl:flex-row items-center justify-center gap-1.5 sm:gap-2 xl:gap-3 transition hover:-translate-y-0.5 active:scale-[0.97]`}>
                 <span className={`w-9 h-9 sm:w-12 sm:h-12 xl:w-11 xl:h-11 rounded-xl sm:rounded-2xl ${x.ring} flex items-center justify-center shrink-0 shadow-sm`}><x.icon className="w-5 h-5 sm:w-5.5 sm:h-5.5" /></span>
-                <span className="max-w-full truncate text-xs sm:text-sm font-black text-[#173F73] text-center leading-tight">{x.label}</span>
+                <span className="max-w-full truncate text-[11px] min-[380px]:text-xs sm:text-sm font-black text-[#173F73] text-center leading-tight">{x.label}</span>
               </button>
             ))}
           </div>

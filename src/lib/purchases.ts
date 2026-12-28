@@ -4,7 +4,7 @@
  * (değişen tek kayıt getirilir). Günlük eşitlemeye (db.ts) girmez.
  */
 import { supabase } from './supabase';
-import { onRejoin } from './wake';
+import { joinLive, onRejoin } from './wake';
 import { foldTr } from './materials';
 import type { Quote } from '../types';
 import { CariInfo, CariInfoRow, mergeInfo, nameKey } from './cariInfo';
@@ -162,9 +162,8 @@ export async function removePurchase(id: string): Promise<PurchaseOrder> {
 
 export function subscribePurchases(onChange: (id: string) => void, rejoined?: () => void): () => void {
   const ch = supabase.channel('enyap-purchases')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_orders' }, (p: any) => onChange(p.new?.id || p.old?.id))
-    .subscribe(onRejoin(rejoined));
-  return () => { supabase.removeChannel(ch); };
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'purchase_orders' }, (p: any) => onChange(p.new?.id || p.old?.id));
+  return joinLive(ch, onRejoin(rejoined));
 }
 
 /* ---- Termin hesapları (ekran ve rozet aynı kuralı kullanır) ---- */

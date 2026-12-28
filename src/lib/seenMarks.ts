@@ -5,7 +5,7 @@
  */
 import { useEffect } from 'react';
 import { supabase } from './supabase';
-import { onRejoin, onWake, refresher } from './wake';
+import { joinLive, onRejoin, onWake, refresher } from './wake';
 
 export type Marks = Record<string, string>;
 interface Store { at: string; marks: Marks; wait: Marks } // at: son okunan sunucu saati; wait: henüz gönderilemeyenler
@@ -96,8 +96,9 @@ export function useSeenSync(meId: string) {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'seen_marks', filter: `user_id=eq.${meId}` }, (p: any) => {
         // İmleç ilerlemez: canlı gelen kayıt, ondan önce kaçanı atlatmasın. İlk okuma bitmeden gelen, okumayla gelir.
         if (p.new?.item && owner === meId && st.at) merge([p.new as Row]);
-      }).subscribe(onRejoin(reader.run));
+      });
+    const leave = joinLive(ch, onRejoin(reader.run));
     const offWake = onWake(reader.run);
-    return () => { supabase.removeChannel(ch); offWake(); reader.stop(); };
+    return () => { leave(); offWake(); reader.stop(); };
   }, [meId]);
 }

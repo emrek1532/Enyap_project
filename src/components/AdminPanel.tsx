@@ -91,7 +91,7 @@ const PermEditor: React.FC<{ value: Perms; onChange: (p: Perms) => void; disable
                   <div className="text-sm font-bold text-slate-800">{f.label}</div>
                   <div className="text-[11px] text-slate-500">{f.hint}</div>
                 </div>
-                <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => set(f.key, on ? 'none' : 'edit')}
+                <button type="button" role="switch" aria-label={f.label} aria-checked={on} disabled={disabled} onClick={() => set(f.key, on ? 'none' : 'edit')}
                   className={`relative w-11 h-6 rounded-full shrink-0 transition-colors ${on ? 'bg-emerald-500' : 'bg-slate-300'}`}>
                   <span className={`absolute top-0.5 w-5 h-5 rounded-full bg-white shadow transition-all ${on ? 'left-[22px]' : 'left-0.5'}`} />
                 </button>
