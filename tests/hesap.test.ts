@@ -6,6 +6,7 @@ import { isPassive, isPendingQuote, nextQuoteNumber, nextRev, quoteNo, revBase, 
 import { quoteTry } from '../src/lib/rates';
 import { buildSalesReport, winRate } from '../src/lib/salesReport';
 import { dayOf } from '../src/lib/dates';
+import { workMs } from '../src/lib/workTime';
 import { fileFirm } from '../src/lib/fileFirm';
 import { plainName } from '../src/lib/shareName';
 import type { Quote, QuoteItem } from '../src/types';
@@ -93,4 +94,13 @@ describe('ad ve tarih', () => {
   it('yalnız tarih olan değer kaymaz', () => expect(dayOf('2026-12-28')).toBe('2026-12-28'));
   it('PDF adında firma', () => { expect(fileFirm('Bağcı Ticaret Mehmet Bağcı')).toBe('Bağcı Ticaret'); expect(fileFirm('Umut32 Müh.D.Gaz')).toBe('Umut32 Mühendislik'); });
   it('Windows için düz ad', () => expect(plainName('Bağcı – 1.pdf')).toBe('Bagci - 1.pdf'));
+});
+
+describe('talep hazırlama süresi (hafta sonu tatili sayılmaz)', () => {
+  const h = (a: string, b: string) => workMs(Date.parse(`${a}:00+03:00`), Date.parse(`${b}:00+03:00`)) / 3600000;
+  it('cumartesi 14:00 - pazartesi 08:30 düşülür', () => expect(h('2026-12-26T13:00', '2026-12-28T09:30')).toBe(2));
+  it('tatilde girilen talep pazartesi 08:30\'dan sayılır', () => expect(h('2026-12-27T12:00', '2026-12-28T10:00')).toBe(1.5));
+  it('tatilde başlayıp biten iş 0', () => expect(h('2026-12-26T15:00', '2026-12-27T15:00')).toBe(0));
+  it('hafta içi gece sayılır', () => expect(h('2026-12-23T17:00', '2026-12-24T09:00')).toBe(16));
+  it('birden çok hafta sonu', () => expect(h('2026-12-18T10:00', '2026-12-28T10:00')).toBe(240 - 85));
 });
