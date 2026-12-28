@@ -177,7 +177,7 @@ export const FlowBar: React.FC<{ r: QuoteRequest; f: ReqFlow }> = ({ r, f }) => 
   ];
   if (r.status === 'iptal') return null;
   return (
-    <span className="mt-1.5 grid grid-cols-4 gap-1 max-w-md">
+    <span className="mt-1.5 grid grid-cols-[1fr_1.4fr_1fr_1fr] sm:grid-cols-4 gap-1 max-w-md">
       {steps.map((s, i) => (
         <span key={i} className="min-w-0">
           <span className={`block h-1.5 rounded-full ${s.on ? s.cls : i === 1 && r.status === 'hazirlaniyor' ? (r.checkState === 'bekliyor' ? 'bg-indigo-300' : r.checkState === 'revize' ? 'bg-rose-300' : 'bg-amber-300') : 'bg-slate-200'}`} />

@@ -1,0 +1,57 @@
+// Para, KDV, teklif ve termin kuralları: yanlışlıkla bozulursa yayına çıkmadan yakalansın
+import { describe, expect, it } from 'vitest';
+import { trMoney } from '../src/lib/num';
+import { lineAmounts, round2, sumLines } from '../src/lib/quoteTotals';
+import { isPassive, isPendingQuote, nextQuoteNumber, nextRev, quoteNo, revBase, revOf, supersededMap } from '../src/lib/quoteRules';
+import { dayOf } from '../src/lib/dates';
+import { fileFirm } from '../src/lib/fileFirm';
+import { plainName } from '../src/lib/shareName';
+import type { Quote, QuoteItem } from '../src/types';
+
+const item = (p: Partial<QuoteItem>) => ({ id: 'a', productName: 'Vana', quantity: 1, unit: 'Adet', unitPrice: 0, discount: 0, vatRate: 20, totalPrice: 0, ...p }) as QuoteItem;
+const quote = (p: Partial<Quote>) => ({ id: 'q', quoteNumber: '70000', status: 'gonderildi', items: [], totalAmount: 0, currency: 'TRY', createdAt: '2026-01-01T10:00:00Z', ...p }) as Quote;
+
+describe('para ve KDV', () => {
+  it('para iki hane ve Türkçe yazılır', () => { expect(trMoney(439345.15)).toBe('439.345,15'); expect(trMoney(0)).toBe('0,00'); });
+  it('kuruş yuvarlaması kayan nokta hatası yapmaz', () => { expect(round2(0.795)).toBe(0.8); expect(round2(1.005)).toBe(1.01); });
+  it('iskonto, net, KDV ve genel toplam', () => {
+    const l = lineAmounts(item({ quantity: 500, unitPrice: 23, discount: 28 }), quote({}));
+    expect([l.gross, l.discAmount, l.net]).toEqual([11500, 3220, 8280]);
+    expect(sumLines([l]).TL).toEqual({ gross: 11500, discount: 3220, net: 8280, vat: 1656, grand: 9936 });
+  });
+  it('dövizler birbirine karışmaz', () => {
+    const q = quote({});
+    const t = sumLines([item({ unitPrice: 100, currency: 'USD' }), item({ unitPrice: 50 })].map(i => lineAmounts(i, q)));
+    expect([t.USD.grand, t.TL.grand, t.EUR.grand]).toEqual([120, 60, 0]);
+  });
+});
+
+describe('teklif kuralları', () => {
+  it('revize numarası', () => {
+    expect([revBase('69349-R2'), revOf('69349-R2'), revOf('69349')]).toEqual(['69349', 2, 0]);
+    expect(quoteNo({ quoteNumber: '69349', rev: 1 })).toBe('69349-R1');
+  });
+  it('yalnız kalem ya da tutar değişirse revize artar', () => {
+    const a = quote({ items: [item({ unitPrice: 10 })], totalAmount: 12, rev: 1 });
+    expect(nextRev(a, a)).toBe(1);
+    expect(nextRev(a, { ...a, totalAmount: 13 })).toBe(2);
+    expect(nextRev(undefined, a)).toBe(0);
+  });
+  it('pasif teklif bekleyen sayılmaz, "Müşteri düşünüyor" sayılır', () => {
+    expect(isPassive({ status: 'gonderildi', lostReason: 'Rakip daha ucuz · ABC' })).toBe(true);
+    expect(isPendingQuote({ status: 'gonderildi', lostReason: 'Müşteri düşünüyor' })).toBe(true);
+    expect(isPendingQuote({ status: 'onaylandi' })).toBe(false);
+  });
+  it('eski sürüm geride kalır, revizesiz aynı numara kalmaz', () => {
+    const old = quote({ id: '1', quoteNumber: '63470' }), rev = quote({ id: '2', quoteNumber: '63470-R1' });
+    expect([...supersededMap([old, rev]).keys()]).toEqual(['1']);
+    expect(supersededMap([old, quote({ id: '3', quoteNumber: '63470' })]).size).toBe(0);
+  });
+  it('otomatik numara', () => expect(nextQuoteNumber([{ quoteNumber: 'EK-2026-0007' }], new Date(2026, 5, 1))).toBe('EK-2026-0008'));
+});
+
+describe('ad ve tarih', () => {
+  it('yalnız tarih olan değer kaymaz', () => expect(dayOf('2026-12-28')).toBe('2026-12-28'));
+  it('PDF adında firma', () => { expect(fileFirm('Bağcı Ticaret Mehmet Bağcı')).toBe('Bağcı Ticaret'); expect(fileFirm('Umut32 Müh.D.Gaz')).toBe('Umut32 Mühendislik'); });
+  it('Windows için düz ad', () => expect(plainName('Bağcı – 1.pdf')).toBe('Bagci - 1.pdf'));
+});

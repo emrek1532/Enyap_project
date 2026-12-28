@@ -212,6 +212,8 @@ html, body {
 }
 }
 
+/* Sol menü: sığmayınca altta devamı olduğu görünsün */
+.menu-scroll { scrollbar-width: thin; scrollbar-color: rgba(255,255,255,.35) transparent; }
 .no-scrollbar { scrollbar-width: none; }
 .no-scrollbar::-webkit-scrollbar { display: none; }
 

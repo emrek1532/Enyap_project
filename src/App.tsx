@@ -68,7 +68,7 @@ import { markRequestSeen, useRequestNews } from './lib/requestNews';
 import { markQuoteSeen, useQuoteNews } from './lib/quoteNews';
 import { loadMarks, useSeenSync } from './lib/seenMarks';
 import { isFresh, listLoaded, useFirstIds } from './lib/firstCounts';
-import { lastShown, onWake, type PushSeen } from './lib/wake';
+import { joinLive, lastShown, onWake, type PushSeen } from './lib/wake';
 import { findPdfQuote, readQuotePdf } from './lib/pdfQuote';
 import { AccessContext, Module, Profile, allowed, can, cachedProfile, fetchMyProfile, touchSeen } from './lib/access';
 import { PendingScreen } from './components/PendingScreen';
@@ -185,9 +185,8 @@ function Gate({ session }: { session: Session }) {
     load();
     // Yönetici yetkiyi değiştirince sayfa yenilemeden uygulanır
     const ch = supabase.channel('my-profile')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${session.user.id}` }, () => load())
-      .subscribe();
-    return () => { supabase.removeChannel(ch); };
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles', filter: `id=eq.${session.user.id}` }, () => load());
+    return joinLive(ch);
   }, [load, session.user.id]);
 
   if (profile === undefined || (profile?.status === 'active' && device === undefined)) {

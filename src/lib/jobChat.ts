@@ -9,7 +9,7 @@ import { supabase } from './supabase';
 import { closeChatNotification } from './push';
 import { typingDone } from './typing';
 import { useLiveList } from './liveList';
-import { onRejoin, onWake, shownNotifications } from './wake';
+import { joinLive, onRejoin, onWake, shownNotifications } from './wake';
 import { isFresh, listLoaded, useFirstIds } from './firstCounts';
 import { uploadFile, type ReqFile } from './requests';
 
@@ -65,8 +65,8 @@ const fetchOlder = async (before: string) => (must(await table().select('*').lt(
 /** Canlı gelen satır doğrudan kullanılır (ayrıca sorgu yok); büyük metin eksik geldiyse tek kayıt çekilir */
 const subscribe = (onChange: (id: string) => void, onRow: (m: JobMessage) => void, onGone: (id: string) => void, rejoined: () => void) => {
   const ch = supabase.channel('enyap-job-messages')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.eventType === 'DELETE' ? onGone(p.old?.id) : p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id))).subscribe(onRejoin(rejoined));
-  return () => { supabase.removeChannel(ch); };
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'job_messages' }, (p: any) => (p.eventType === 'DELETE' ? onGone(p.old?.id) : p.new?.id && p.new.body && p.new.created_by && !p.errors?.length ? onRow(fromRow(p.new)) : onChange(p.new?.id || p.old?.id)));
+  return joinLive(ch, onRejoin(rejoined));
 };
 
 export interface NewMessage { body: string; item?: string; isQuestion?: boolean; qkind?: string; replyTo?: string; due?: string; file?: File }

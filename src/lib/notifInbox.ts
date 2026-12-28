@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from './supabase';
-import { onRejoin, onWake, recentPushes, refresher } from './wake';
+import { joinLive, onRejoin, onWake, recentPushes, refresher } from './wake';
 import type { HomeNotif } from '../components/HomeLauncher';
 
 /**
@@ -87,8 +87,9 @@ export function useInbox(userId: string | undefined) {
           if (!old) return p.eventType === 'INSERT' ? [n, ...l].sort((a, b) => Number(b.id) - Number(a.id)).slice(0, 30) : l;
           return l.map(x => (x === old ? { ...n, read: n.read || old.read } : x));
         });
-      }).subscribe(onRejoin(job.run));
-    return () => { offWake(); supabase.removeChannel(ch); job.stop(); };
+      });
+    const leave = joinLive(ch, onRejoin(job.run));
+    return () => { offWake(); leave(); job.stop(); };
   }, [job, userId]);
   const read = useCallback((id?: string) => {
     if (!id) setExtra([]);

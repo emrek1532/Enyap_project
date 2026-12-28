@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import { onRejoin } from './wake';
+import { joinLive, onRejoin } from './wake';
 import { AppData, Customer, Quote, QuickNote, ActivityLog, Collection, Expense } from '../types';
 
 /**
@@ -513,8 +513,5 @@ export function subscribeToChanges(onChange: (e: { table: string; type: string; 
     channel.on('postgres_changes', { event: '*', schema: 'public', table }, (p: any) =>
       onChange({ table, type: p.eventType, id: p.old?.id }));
   }
-  channel.subscribe(onRejoin(rejoined));
-  return () => {
-    supabase.removeChannel(channel);
-  };
+  return joinLive(channel, onRejoin(rejoined));
 }

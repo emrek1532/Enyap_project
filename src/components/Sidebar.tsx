@@ -29,7 +29,7 @@ export const Sidebar: React.FC<{
     const on = active === id;
     return (
       <button key={id} onClick={onClick} aria-current={on ? 'page' : undefined}
-        className={`group relative w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-[14px] font-medium transition-all duration-200 ${on
+        className={`group relative w-full flex items-center gap-3 px-3.5 py-2.5 [@media(max-height:950px)]:py-[7px] rounded-xl text-[14px] font-medium transition-all duration-200 ${on
           ? 'bg-gradient-to-r from-[#087FC8] to-[#006DBB] text-white font-semibold shadow-[0_5px_18px_-7px_rgba(0,159,227,0.65)] ring-1 ring-white/15'
           : 'text-white/90 hover:bg-white/10 hover:text-white'}`}>
         <Icon className="relative w-5 h-5 shrink-0 text-white/95" strokeWidth={1.7} />
@@ -69,11 +69,11 @@ export const Sidebar: React.FC<{
         <path d="M240 330 C150 430 70 600 120 760 C150 860 210 930 240 960" fill="none" stroke="#7FD3FA" strokeOpacity="0.28" strokeWidth="1.2" vectorEffect="non-scaling-stroke" />
       </svg>
       <div aria-hidden className="pointer-events-none absolute -right-16 top-[45%] w-56 h-72 rounded-full bg-[#009FE3]/15 blur-3xl" />
-      <button onClick={onHome} className="relative mx-4 mt-6 mb-5 flex flex-col items-center gap-2.5 px-2 py-2 rounded-2xl hover:bg-white/5 text-center transition-colors" title="Ana Sayfa">
+      <button onClick={onHome} className="relative mx-4 mt-6 mb-5 [@media(max-height:950px)]:mt-3 [@media(max-height:950px)]:mb-2 flex flex-col items-center gap-2.5 px-2 py-2 rounded-2xl hover:bg-white/5 text-center transition-colors" title="Ana Sayfa">
         <img src="/logo-dark.png" alt="ENYAP" draggable={false} className="w-full max-w-[190px] h-auto select-none" />
         <span className="text-[13px] font-medium text-white/90">Isı Sistemleri · Teklif & Satış</span>
       </button>
-      <nav className="relative flex-1 overflow-y-auto overscroll-contain no-scrollbar px-3 pb-2 space-y-1">
+      <nav className="relative flex-1 overflow-y-auto overscroll-contain menu-scroll px-3 pb-2 space-y-1">
         {item('home', 'Ana Sayfa', Home, onHome)}
         {onNotifs && item('notifs', 'Bildirimler', Bell, onNotifs, unread)}
         {([
@@ -85,7 +85,7 @@ export const Sidebar: React.FC<{
         ] as const).map(group => {
           const entries = group.ids.map(id => sections.find(s => s.id === id)).filter((s): s is SideSection => Boolean(s));
           if (!entries.length) return null;
-          return <div key={group.label} className="pt-3 first:pt-1">
+          return <div key={group.label} className="pt-3 [@media(max-height:950px)]:pt-1.5 first:pt-1">
             <div className="flex items-center gap-2 px-3.5 pb-1.5">
               <span className="text-[10px] font-bold tracking-[0.11em] text-[#AFC5DE]">{group.label}</span>
               <span aria-hidden className="h-px flex-1 bg-white/15" />
