@@ -44,10 +44,10 @@ const GUIDE: [string, string[]][] = [
     '"PDF Gönder": listelenen kayıtların PDF\'i önce ekranda gösterilir, sonra Gönder (WhatsApp vb.) veya İndir seçilir.',
   ]],
   ['Rapor', [
-    'Dönem seçilir (Bu ay, Son 3 ay, Bu yıl, Tarih seç); tarihler elle de yazılabilir.',
-    'Özet kutuları, aylık grafikler, teklif durumu, ödeme şekli ve en çok onay alan firmalar görünür.',
-    'En çok satan ürünler ve marka/ürün grubu (kodun ilk 3 harfi) onaylanan teklif kalemlerinden hesaplanır.',
-    '"Raporu Gör ve Gönder": grafikli PDF önce önizlenir, sonra gönderilir veya indirilir.',
+    'Üstten yıl, çeyrek, ay ya da tarih aralığı seçilir; koyu kutudaki rakamlara dokununca kayıtların listesi açılır.',
+    'Her bölümün başlığı sonucu yazar: aylar, geçen yılla karşılaştırma, müşteriler, şehirler, ürünler, satışa dönmeyenler, tahsilat, harcama.',
+    '"Raporu ayarla": PDF\'e girecek sayfalar seçilir, isterseniz kendi değerlendirmeniz yazılır.',
+    '"PDF\'i gör": rapor önce ekranda gösterilir, sonra gönderilir veya indirilir.',
   ]],
   ['Notlar ve Bildirimler', [
     'Notlar bölümünden saha/ofis notu eklenir; hatırlatma tarihi verilirse günü gelince ana sayfada çıkar.',
