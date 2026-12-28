@@ -9,7 +9,7 @@ import { dayOf, localDay } from './dates';
 import { fileFirm } from './fileFirm';
 import { trMoney, trNum } from './num';
 import { isPassive, isPendingQuote, splitReason } from './quoteRules';
-import { Rates, quoteTry } from './rates';
+import { Rates, quoteTry, ratesOf } from './rates';
 import type { Targets } from './settings';
 
 export const MONTHS = ['Ocak', 'Şubat', 'Mart', 'Nisan', 'Mayıs', 'Haziran', 'Temmuz', 'Ağustos', 'Eylül', 'Ekim', 'Kasım', 'Aralık'];
@@ -216,7 +216,7 @@ export function buildSalesReport(input: {
     if (q.items?.length) itemN++;
     (q.items || []).forEach(it => {
       const c = it.currency || q.currency || 'TRY';
-      const v = (it.quantity || 0) * (it.unitPrice || 0) * (1 - (it.discount || 0) / 100) * (1 + (it.vatRate ?? 20) / 100) * (c === 'USD' ? rates.USD : c === 'EUR' ? rates.EUR : 1);
+      const v = (it.quantity || 0) * (it.unitPrice || 0) * (1 - (it.discount || 0) / 100) * (1 + (it.vatRate ?? 20) / 100) * (c === 'USD' ? ratesOf(q, rates).USD : c === 'EUR' ? ratesOf(q, rates).EUR : 1);
       if (!(v > 0)) return;
       const name = it.productName.trim(), k = (it.code || '').trim().toUpperCase() || foldName(name);
       const g = prod.get(k) || { label: name, value: 0, qty: 0, unit: (it.unit || 'Adet').toLocaleLowerCase('tr'), n: 0, ids: new Set<string>() };
@@ -322,7 +322,7 @@ export function buildSalesReport(input: {
   const late = prev ? ([['tahsilat', minDate(cols)], ['harcama', minDate(exps)]] as [string, string][]).filter(([, d]) => d < '9999' && d > prev!.from && d <= prev!.to && prev!.from <= first) : [];
   const notes = [
     'Satış, bu dönemde verilip müşterinin onayladığı tekliflerin KDV dahil tutarıdır; teklifin veriliş tarihine göre aylara yazılır.',
-    `Dövizli teklifler güncel kurla TL'ye çevrilir (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}); kur değişince eski ayların TL tutarı da değişir.`,
+    `Onaylanan dövizli teklifler onaylandıkları günün TCMB kuruyla TL'ye çevrilir ve sonradan değişmez; onaylanmayanlarda güncel kur kullanılır (USD ${trNum(rates.USD, { maximumFractionDigits: 4 })}, EUR ${trNum(rates.EUR, { maximumFractionDigits: 4 })}).`,
     `Satış oranı, verilen tekliflerin satışa dönen yüzdesidir (teklif sayısına göre); tutara göre bu oran ${pct(winAmt)}.`,
     'Tahsilat, dönemde müşterilerden alınan bütün ödemelerdir (iade hariç); önceki dönemin alacağını ve teklifsiz satışları da içerebilir, bu yüzden satışla birebir karşılaştırılmaz.',
     ...(prev ? [`Geçen yılla karşılaştırma uygulamadaki ilk teklifin tarihinden başlar: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}.${late.length ? ` Geçen yılın ${late.map(([n, d]) => `ilk ${n} kaydı ${trDate(d)}`).join(', ')}.` : ''}`] : []),

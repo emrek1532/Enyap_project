@@ -18,7 +18,8 @@ interface CustomersPanelProps {
   quotes: Quote[];
   onSaveCustomer: (customer: Customer) => void;
   onDeleteCustomer: (id: string) => void;
-  onCreateQuoteForCustomer: (customer: Customer) => void;
+  /** Verilmezse (yetki yok) cari kartta "Teklif" düğmesi görünmez */
+  onCreateQuoteForCustomer?: (customer: Customer) => void;
   collections?: Collection[];
   showCollections?: boolean;
   onOpenQuote?: (q: Quote) => void;
@@ -274,7 +275,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
       rates={rates}
       onClose={closeCard}
       onOpenQuote={onOpenQuote}
-      onNewQuote={() => { const c = viewing; closeCard(); onCreateQuoteForCustomer(c); }}
+      onNewQuote={onCreateQuoteForCustomer ? () => onCreateQuoteForCustomer(viewing) : undefined}
       onSaveCollection={onSaveCollection}
       allCollectionRecords={collections}
       customers={customers}

@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Building2, ChevronDown, TrendingUp } from 'lucide-react';
 import { Quote } from '../types';
 import { trMoney, trNum } from '../lib/num';
-import { quoteTry, useRates } from '../lib/rates';
+import { quoteTry, ratesOf, useRates } from '../lib/rates';
 import { dayOf, localDay } from '../lib/dates';
 import { foldTr } from '../lib/materials';
 import { listCard, SearchBox } from './ListUI';
@@ -55,7 +55,7 @@ export const TopSellers: React.FC<{ quotes: Quote[]; onOpenQuote?: (q: Quote) =>
         const key = `${foldTr(it.code?.trim() || name)}|${it.unit || ''}`;
         const cur = it.currency || quote.currency || 'TRY';
         const net = (it.unitPrice || 0) * (1 - (it.discount || 0) / 100);
-        const amount = (it.totalPrice || (it.quantity || 0) * net) * (cur === 'USD' ? rates.USD : cur === 'EUR' ? rates.EUR : 1);
+        const amount = (it.totalPrice || (it.quantity || 0) * net) * (cur === 'USD' ? ratesOf(quote, rates).USD : cur === 'EUR' ? ratesOf(quote, rates).EUR : 1);
         const qty = it.quantity || 0;
         let r = m.get(key);
         if (!r) { r = { name, code: it.code?.trim() || undefined, unit: it.unit, qty: 0, amount: 0, quoteCount: 0, firms: [], last: '', firmMap: new Map(), quoteIds: new Set() }; m.set(key, r); }

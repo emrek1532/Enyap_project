@@ -1,14 +1,15 @@
 import { trNum, trMoney } from '../lib/num';
-import React, { useMemo, useState } from 'react';
+import React, { Suspense, useMemo, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { Building2, CalendarDays, ChevronRight, CircleCheck, Clock3, Database, FileText, Hash, History, IdCard, Landmark, Mail, MapPin, Pencil, Phone, Search, StickyNote, Trash2, User, Wallet, X } from 'lucide-react';
+import { Building2, CalendarDays, ChevronRight, CircleCheck, Clock3, Database, FileText, Hash, History, IdCard, Landmark, Mail, MapPin, Pencil, Phone, Plus, Search, StickyNote, Trash2, User, Wallet, X } from 'lucide-react';
 import { DateInput } from './DateInput';
+import { page } from '../lib/page';
 import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
 import { CustomerInsights } from './CustomerInsights';
 import { CUSTOMER_STATUS, evaluate, statusOf } from '../lib/customerInsights';
 import { CityInput } from './TextSuggest';
 import { isPendingQuote } from '../lib/quoteRules';
-import { Rates, quoteTry } from '../lib/rates';
+import { Rates, quoteTry, ratesOf } from '../lib/rates';
 import { formatQuoteAmount } from '../lib/money';
 import { textMatcher } from '../lib/materials';
 import { quoteNo, viewStatus } from '../lib/quoteRules';
@@ -17,6 +18,7 @@ export { STATUS_LABEL } from '../lib/constants';
 import { STATUS_LABEL, isIade } from '../lib/constants';
 import { addressLine, taxLine } from '../lib/cariInfo';
 
+const NewCollection = page(() => import('./LedgerPanel').then(m => m.NewCollection));
 const isApproved = (q: Quote) => q.status === 'onaylandi';
 const isPending = (q: Quote) => isPendingQuote(q);
 const tl = (n: number) => `${trMoney(n)} TL`;
@@ -42,7 +44,8 @@ export const CustomerAccount: React.FC<{
   showCollections: boolean;
   onClose: () => void;
   onOpenQuote?: (q: Quote) => void;
-  onNewQuote: () => void;
+  /** Teklif girme yetkisi varsa: bu firmaya yeni teklif (form kartın üstünde açılır) */
+  onNewQuote?: () => void;
   /** Tahsilat düzenleme yetkisi varsa: cari içinden yeni tahsilat */
   onSaveCollection?: (c: Collection) => void;
   allCollectionRecords?: Collection[];
@@ -57,7 +60,8 @@ export const CustomerAccount: React.FC<{
   onSaveCustomer?: (c: Customer) => string | null;
   /** Müşteriyi sil (yetki varsa) */
   onDelete?: () => void;
-}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onSetStatus, balance }) => {
+}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onNewQuote, onSaveCollection, allCollectionRecords, customers, currentRole = 'isparta', onSetStatus, balance }) => {
+  const [newCol, setNewCol] = useState(false);
   const ev = useMemo(() => evaluate(allQuotes, allCollections, rates), [allQuotes, allCollections, rates]);
   const cStatus = statusOf(customer);
   const [tab, setTab] = useState<Tab>('info');
@@ -120,7 +124,7 @@ export const CustomerAccount: React.FC<{
       const name = (l.it.productName || '').trim(); if (!name) continue;
       const key = `${fold(l.it.code?.trim() || name)}|${l.it.unit || ''}`;
       const cur = l.cur || 'TRY';
-      const v = (l.it.totalPrice || (l.it.quantity || 0) * l.net) * (cur === 'USD' ? rates.USD : cur === 'EUR' ? rates.EUR : 1);
+      const v = (l.it.totalPrice || (l.it.quantity || 0) * l.net) * (cur === 'USD' ? ratesOf(l.quote, rates).USD : cur === 'EUR' ? ratesOf(l.quote, rates).EUR : 1);
       const e = m.get(key) || { key, name, code: l.it.code, unit: l.it.unit, qty: 0, amount: 0, quotes: new Set<string>(), last: '', months: new Map() };
       e.qty += l.it.quantity || 0; e.amount += v; e.quotes.add(l.quote.id);
       const ym = dayOf(l.quote.createdAt).slice(0, 7);
@@ -227,7 +231,14 @@ export const CustomerAccount: React.FC<{
   );
   const penBtn = onSaveCustomer && !edit && <button onClick={startEdit} title="Düzenle" aria-label="Düzenle" className="w-8 h-8 rounded-lg bg-brand-50 text-brand-700 flex items-center justify-center hover:bg-brand-100"><Pencil className="w-4 h-4" /></button>;
 
-  return (
+  const addBtn = (label: string, onClick: () => void) => (
+    <button type="button" onClick={onClick} className="max-sm:flex-1 h-9 px-3 inline-flex items-center justify-center gap-1.5 rounded-xl bg-white text-[#0b2a4c] hover:bg-sky-50 text-[13px] font-bold whitespace-nowrap">
+      <Plus className="w-4 h-4" /> {label}
+    </button>
+  );
+  const addBtns = <>{onNewQuote && addBtn('Teklif', onNewQuote)}{onSaveCollection && addBtn('Tahsilat', () => setNewCol(true))}</>;
+
+  return (<>
     <div className="fixed inset-0 z-50 bg-slate-900/60 flex items-stretch sm:items-center justify-center sm:p-4" onClick={onClose}>
       <div onClick={e => e.stopPropagation()}
         className="bg-[#F1F6FC] w-full sm:max-w-6xl sm:rounded-3xl shadow-2xl h-full sm:h-auto sm:max-h-[94vh] flex flex-col overflow-hidden">
@@ -245,8 +256,10 @@ export const CustomerAccount: React.FC<{
               </h3>
               <p className="text-xs sm:text-sm text-sky-200/90 flex items-center gap-1 mt-0.5"><MapPin className="w-3.5 h-3.5" />{customer.city || '—'}{customer.contactPerson ? ` · ${customer.contactPerson}` : ''}</p>
             </div>
+            <div className="hidden sm:flex items-center gap-2 shrink-0">{addBtns}</div>
             <button onClick={onClose} className="w-9 h-9 flex items-center justify-center rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-white shrink-0" aria-label="Kapat"><X className="w-5 h-5" /></button>
           </div>
+          {(onNewQuote || onSaveCollection) && <div className="sm:hidden flex gap-2 mt-3">{addBtns}</div>}
         </div>
 
         <div className="p-3 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto flex-1">
@@ -582,7 +595,13 @@ export const CustomerAccount: React.FC<{
         </div>
       </div>
     </div>
-  );
+    {newCol && onSaveCollection && (
+      <Suspense fallback={null}>
+        <NewCollection customer={customer} customers={customers || []} records={allCollectionRecords || allCollections} currentRole={currentRole}
+          onSave={onSaveCollection} onClose={() => setNewCol(false)} onSaved={() => { setNewCol(false); if (showCollections) setTab('collections'); }} />
+      </Suspense>
+    )}
+  </>);
 };
 
 const MONTHS = ['Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz', 'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara'];

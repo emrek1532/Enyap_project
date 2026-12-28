@@ -51,9 +51,14 @@ export function useRates(quotes: Quote[]): Rates {
   return rates;
 }
 
+/** Teklifin kuru: onaylanmışsa onay gününün kuru (sunucu sabitler, `fx_usd/fx_eur`), değilse güncel kur */
+export function ratesOf(q: Quote, r: Rates): Rates {
+  return q.fxUsd && q.fxEur ? { USD: q.fxUsd, EUR: q.fxEur } : r;
+}
+
 /**
  * Teklifin TL karşılığı, Google Sheet'teki "Genel Toplam TL" ile aynı formül:
- * TL + USD × güncel kur + EUR × güncel kur (kırılım yoksa toplam tutar kendi para biriminden çevrilir).
+ * TL + USD × kur + EUR × kur; kur `ratesOf`'tan gelir (kırılım yoksa toplam tutar kendi para biriminden çevrilir).
  */
 export function quoteTry(q: Quote, r: Rates): number {
   let usd = q.amountUsd || 0, eur = q.amountEur || 0, tr = q.amountTry || 0;
@@ -61,7 +66,8 @@ export function quoteTry(q: Quote, r: Rates): number {
     const t = q.totalAmount || 0;
     if (q.currency === 'USD') usd = t; else if (q.currency === 'EUR') eur = t; else tr = t;
   }
-  return tr + usd * r.USD + eur * r.EUR;
+  const k = ratesOf(q, r);
+  return tr + usd * k.USD + eur * k.EUR;
 }
 
 const nf2 = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });

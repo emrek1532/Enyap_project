@@ -9,7 +9,7 @@ import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, quoteAgeInDays, 
 import { localDay } from '../lib/dates';
 import { monthForecast } from '../lib/forecast';
 import { useWide } from './ListUI';
-import { quoteTry, useRates } from '../lib/rates';
+import { quoteTry, ratesOf, useRates } from '../lib/rates';
 import { estimatedBalance } from '../lib/mikroBalance';
 import type { ActiveTab } from './Sections';
 import { HERO_PHOTO } from './Sections';
@@ -216,7 +216,7 @@ export const SimpleHome: React.FC<{
       for (const it of q.items || []) {
         const name = (it.productName || '').trim(); if (!name) continue;
         const cur = it.currency || q.currency || 'TRY';
-        const v = (it.totalPrice || 0) * (cur === 'USD' ? rates.USD : cur === 'EUR' ? rates.EUR : 1);
+        const v = (it.totalPrice || 0) * (cur === 'USD' ? ratesOf(q, rates).USD : cur === 'EUR' ? ratesOf(q, rates).EUR : 1);
         const k = foldKey(name);
         const e = pm.get(k) || { name, v: 0, n: 0 };
         e.v += v; e.n += 1; pm.set(k, e);
