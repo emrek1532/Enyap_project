@@ -622,11 +622,14 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   return pdf;
 }
 
+/** Dosya adı (kullanıcı istedi): "Emre KARAKAYA Yılsonu Raporu 2026"; diğer dönemlerde raporun kendi adı */
+export const reportFileTitle = (r: Pick<SalesReport, 'title' | 'period' | 'from' | 'to'>) => (r.period.kind === 'year' && / Yıl Sonu /.test(r.title) ? `Yılsonu Raporu ${r.period.year}` : `${r.title}${r.period.kind === 'custom' ? ` ${trDate(r.from)}-${trDate(r.to)}` : ''}`);
+
 /** PDF dosyası + ekrandaki önizleme için sayfa resimleri (önizleme PDF'in kendisinden çizilir) */
 export async function buildSalesReportPdf(r: SalesReport, o: ReportPdfOptions, preview = true) {
   const pdf = await drawSalesReport(r, o);
   const buf = pdf.output('arraybuffer');
-  const file = new File([buf], `Enyap ${r.title}${r.period.kind === 'custom' ? ` ${trDate(r.from)}-${trDate(r.to)}` : ''}.pdf`, { type: 'application/pdf' });
+  const file = new File([buf], `${o.by.name} ${reportFileTitle(r)}.pdf`, { type: 'application/pdf' });
   const pages: string[] = [];
   if (preview) {
     const doc = await openPdf(buf.slice(0));
