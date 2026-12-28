@@ -6,7 +6,7 @@ import { isPassive, isPendingQuote, nextQuoteNumber, nextRev, quoteNo, revBase, 
 import { quoteTry } from '../src/lib/rates';
 import { buildSalesReport, winRate } from '../src/lib/salesReport';
 import { dayOf } from '../src/lib/dates';
-import { workMs } from '../src/lib/workTime';
+import { workDur, workMs } from '../src/lib/workTime';
 import { fileFirm } from '../src/lib/fileFirm';
 import { plainName } from '../src/lib/shareName';
 import type { Quote, QuoteItem } from '../src/types';
@@ -96,11 +96,13 @@ describe('ad ve tarih', () => {
   it('Windows için düz ad', () => expect(plainName('Bağcı – 1.pdf')).toBe('Bagci - 1.pdf'));
 });
 
-describe('talep hazırlama süresi (hafta sonu tatili sayılmaz)', () => {
+describe('talep hazırlama süresi (yalnız mesai: hafta içi 08:30-18:00, cumartesi 14:00)', () => {
   const h = (a: string, b: string) => workMs(Date.parse(`${a}:00+03:00`), Date.parse(`${b}:00+03:00`)) / 3600000;
-  it('cumartesi 14:00 - pazartesi 08:30 düşülür', () => expect(h('2026-12-26T13:00', '2026-12-28T09:30')).toBe(2));
-  it('tatilde girilen talep pazartesi 08:30\'dan sayılır', () => expect(h('2026-12-27T12:00', '2026-12-28T10:00')).toBe(1.5));
-  it('tatilde başlayıp biten iş 0', () => expect(h('2026-12-26T15:00', '2026-12-27T15:00')).toBe(0));
-  it('hafta içi gece sayılır', () => expect(h('2026-12-23T17:00', '2026-12-24T09:00')).toBe(16));
-  it('birden çok hafta sonu', () => expect(h('2026-12-18T10:00', '2026-12-28T10:00')).toBe(240 - 85));
+  it('aynı gün', () => expect(h('2026-12-23T10:00', '2026-12-23T12:30')).toBe(2.5));
+  it('hafta içi gece sayılmaz', () => expect(h('2026-12-23T17:00', '2026-12-24T09:00')).toBe(1.5));
+  it('gece yarısından sonra girilen talep 08:30\'dan sayılır', () => expect(h('2026-12-24T01:00', '2026-12-24T09:30')).toBe(1));
+  it('hafta sonu tatili sayılmaz', () => expect(h('2026-12-26T13:00', '2026-12-28T09:30')).toBe(2));
+  it('mesai dışında başlayıp biten iş 0', () => expect(h('2026-12-26T15:00', '2026-12-27T15:00')).toBe(0));
+  it('tam hafta 53 saat', () => expect(h('2026-12-21T00:00', '2026-12-28T00:00')).toBe(53));
+  it('yazılış hep saat', () => expect([workDur(30 * 3600000), workDur(95 * 60000), workDur(0)]).toEqual(['30 sa', '1 sa 35 dk', '0 dk']));
 });
