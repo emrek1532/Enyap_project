@@ -35,6 +35,13 @@ const { CustomerAccount } = await import('../src/components/CustomerAccount');
 const { pageStats } = await import('../src/lib/pageStats');
 const { useRates } = await import('../src/lib/rates');
 const noop = () => {};
+// Rapor: firmaya dokununca müşteri kartı raporun dönemiyle üstte açılır
+const ReportsCard = () => {
+  const [card, setCard] = React.useState<any>(null);
+  return h(React.Fragment, null,
+    h(ReportsPanel, { quotes, collections, expenses, customers, onOpenCustomer: (name: string, range?: any) => setCard({ name, range }) }),
+    card && h(CustomersPanel, { focusName: card.name, cardRange: card.range, onCardClose: () => setCard(null), customers, quotes, collections, showCollections: true, onSaveCustomer: noop, onDeleteCustomer: noop, currentRole: 'isparta' } as any));
+};
 // Talepler denemesi (&p=requests, &req=form|1|2): örnek talepler
 const { RequestsPanel } = await import('../src/components/RequestsPanel');
 // Satın Alma denemesi (&p=purchases, &po=form|p1)
@@ -200,7 +207,7 @@ const App = () => {
       (p === 'collections' || p === 'expenses') && h(LedgerPanel, { key: p, kind: p, records: p === 'collections' ? collections : demoExp, customers, currentRole: 'isparta' as any, onSave: noop, onDelete: noop, onViewChange: setLv }),
       p === 'messages' && h(MessagesDemo),
       p === 'notes' && h(QuickNotesPanel, { notes, currentRole: 'isparta' as any, onSaveNote: noop, onDeleteNote: noop }),
-      p === 'reports' && h(ReportsPanel, { quotes, collections, expenses, customers }),
+      p === 'reports' && h(ReportsCard),
       p === 'admin' && h(AdminPanel, { meId: 'x', activities, quotes: qs.map((x: any) => ({ ...x, ownerId: 'y' })), onOpenQuote: noop, newRequest: q.get('modal') === 'adduser' ? 1 : 0, demoUsers: [
         { ...admin, createdAt: '2026-01-02T09:00:00Z', lastSeen: '2026-11-07T07:00:00Z' },
         { id: 'y', email: 'ali@enyap.com', fullName: 'Ali Yılmaz', isAdmin: false, status: 'active', perms: { quotes: 'edit', materials: 'view', notes: 'edit' }, lastSeen: '2026-11-06T15:20:00Z', createdAt: '2026-03-01T09:00:00Z' },

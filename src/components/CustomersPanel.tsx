@@ -7,7 +7,7 @@ import { estimatedBalance } from '../lib/mikroBalance';
 import { Collection, Customer, CustomerStatus, Quote, UserRole } from '../types';
 import { CUSTOMER_STATUS, statusOf } from '../lib/customerInsights';
 import { findCustomer } from '../lib/customers';
-import { CustomerAccount } from './CustomerAccount';
+import { CardRange, CustomerAccount } from './CustomerAccount';
 import { CityInput } from './TextSuggest';
 import { isPendingQuote } from '../lib/quoteRules';
 import { quoteTry, useRates } from '../lib/rates';
@@ -30,6 +30,8 @@ interface CustomersPanelProps {
   onFocusHandled?: () => void;
   /** Verilirse liste çizilmez: yalnız focusName'in cari kartı (başka sayfanın üstünde), kapanınca çağrılır */
   onCardClose?: () => void;
+  /** Kart bu dönemle açılır (rapordan) */
+  cardRange?: CardRange;
   /** Ana sayfadan "Mikro bakiyesi yükle" ile gelindiyse yükleme penceresi açılır */
   /** true: Mikro bakiyesi penceresini aç; File: paylaşılan dosyayla aç */
   openMikro?: boolean | File;
@@ -90,6 +92,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
   focusName,
   onFocusHandled,
   onCardClose,
+  cardRange,
   openMikro,
   onMikroHandled,
   newRequest,
@@ -274,6 +277,7 @@ export const CustomersPanel: React.FC<CustomersPanelProps> = ({
       showCollections={showCollections}
       rates={rates}
       onClose={closeCard}
+      initialRange={cardRange}
       onOpenQuote={onOpenQuote}
       onNewQuote={onCreateQuoteForCustomer ? () => onCreateQuoteForCustomer(viewing) : undefined}
       onSaveCollection={onSaveCollection}

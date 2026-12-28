@@ -274,11 +274,11 @@ export const LikelyWinsCard: React.FC<Common> = ({ quotes, rates, onOpen }) => {
   );
 };
 
-/** E. Hedef koçu: hedefe kalan, iş günü başına gereken, bekleyenlerden karşılayabilecek olanlar */
+/** E. Hedef koçu (ay = teklif tarihi; Aylık Hedef kartı ve raporla aynı kural): hedefe kalan, iş günü başına gereken, bekleyenlerden karşılayabilecek olanlar */
 export const TargetCoachCard: React.FC<Common> = ({ quotes, rates, d }) => {
   const now = new Date();
   const ym = ymd(now).slice(0, 7);
-  const done = quotes.filter(q => q.status === 'onaylandi' && dayOf(q.approvedAt || q.createdAt).startsWith(ym)).reduce((a, q) => a + quoteTry(q, rates), 0);
+  const done = quotes.filter(q => q.status === 'onaylandi' && dayOf(q.createdAt).startsWith(ym)).reduce((a, q) => a + quoteTry(q, rates), 0);
   const left = Math.max(0, d.target - done);
   let work = 0; for (let x = new Date(now); x.getMonth() === now.getMonth(); x.setDate(x.getDate() + 1)) if (x.getDay() !== 0) work++;
   const pend = quotes.filter(isPendingQuote).map(q => quoteTry(q, rates)).sort((a, b) => b - a);

@@ -49,6 +49,7 @@ import { keepItems } from './lib/mikroNames';
 import { AuthScreen } from './components/AuthScreen';
 import { Header, BandTools } from './components/Header';
 import type { ActiveTab } from './components/Sections';
+import type { CardRange } from './components/CustomerAccount';
 import { HERO_IMG, PageHeader, SECTION_META, SECTION_SUB } from './components/Sections';
 import { Sidebar } from './components/Sidebar';
 import { isOrderWaiting, nextRev, quoteNo, supersededMap, isReviseAsked } from './lib/quoteRules';
@@ -267,6 +268,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const [focusCustomer, setFocusCustomer] = useState<string | null>(null);
   /** Teklifler'de müşteri adına dokununca cari kartı sayfanın üstünde açılır */
   const [overCustomer, setOverCustomer] = useState<string | null>(null);
+  const [overRange, setOverRange] = useState<CardRange | undefined>();
   const [openMikro, setOpenMikro] = useState<boolean | File>(false); // File: paylaşılan Mikro bakiye dosyası
   // Ana sayfadan "Tahsilat / Harcama Ekle" ile gelince form açık başlasın
   const [ledgerStartNew, setLedgerStartNew] = useState<'collections' | 'expenses' | null>(null);
@@ -1249,9 +1251,9 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const userName = profile.fullName || userEmail.split('@')[0] || 'Kullanıcı';
   const roleLabel = profile.isAdmin ? 'Yönetici' : 'Kullanıcı';
   // Cari kartı bulunulan sayfanın üstünde açar (kapanınca sayfa yerinde kalır); kayıtlı müşteri değilse Müşteriler'e gider
-  const openCustomerOver = (name: string) => {
+  const openCustomerOver = (name: string, range?: CardRange) => {
     const c = findCustomer(data.customers, name);
-    if (c) setOverCustomer(c.name); else { setFocusCustomer(name); setActiveTab('customers'); }
+    if (c) { setOverRange(range); setOverCustomer(c.name); } else { setFocusCustomer(name); setActiveTab('customers'); }
   };
   const toolAllow = { quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') };
   const tools = toolList(tabAllowed('quotes'));
@@ -1469,7 +1471,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             revised={quoteNews}
             requests={requests}
             onOpenRequestOf={canReq ? openRequestOf : undefined}
-            onOpenCustomer={name => { const c = tabAllowed('customers') ? findCustomer(data.customers, name) : undefined; if (c) setOverCustomer(c.name); return !!c; }}
+            onOpenCustomer={name => { const c = tabAllowed('customers') ? findCustomer(data.customers, name) : undefined; if (c) { setOverRange(undefined); setOverCustomer(c.name); } return !!c; }}
             currentRole={currentRole}
             onOpenNewQuote={() => setIsNewQuoteOpen(true)}
             canNew={toolAllow.quote}
@@ -1753,7 +1755,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       {/* Cari kartı, Teklifler ve Rapor'un üstünde (kapanınca liste yerinde kalır) */}
       {overCustomer && (
         <Suspense fallback={null}>
-          <CustomersPanel key={overCustomer} focusName={overCustomer} onCardClose={() => setOverCustomer(null)}
+          <CustomersPanel key={overCustomer} focusName={overCustomer} cardRange={overRange} onCardClose={() => setOverCustomer(null)}
             customers={data.customers || []} quotes={liveQuotes} collections={data.collections || []}
             showCollections={can(profile, 'collections') && allowed(profile, 'balances')} canEdit={canCustomers} canRemove={canRemove}
             currentRole={currentRole} onOpenQuote={showQuote} onSaveCustomer={handleSaveCustomer} onDeleteCustomer={handleDeleteCustomer}
