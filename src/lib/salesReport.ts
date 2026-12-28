@@ -120,7 +120,8 @@ export function buildSalesReport(input: {
   const { rates, period, targets, customers } = input;
   const today = input.today || localDay();
   const val = (q: Quote) => quoteTry(q, rates);
-  const all = input.quotes.map(q => ({ q, d: dayOf(q.createdAt), v: val(q), ok: q.status === 'onaylandi' })).filter(x => x.d);
+  // İptal edilen teklif hiçbir sayıya ve tutara girmez (ana sayfayla aynı kural); adedi yalnız dipnotta yazılır
+  const all = input.quotes.filter(q => q.status !== 'iptal').map(q => ({ q, d: dayOf(q.createdAt), v: val(q), ok: q.status === 'onaylandi' })).filter(x => x.d);
   const cols = input.collections.filter(c => !isIade(c) && isTry(c));
   const exps = input.expenses.filter(isTry);
   const firstQuote = all.reduce((m, x) => (x.d < m ? x.d : m), '9999-12-31');
@@ -232,7 +233,8 @@ export function buildSalesReport(input: {
   const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 10), byQty: prods.filter(p => p.unit === 'adet').sort((a, b) => b.qty - a.qty).slice(0, 10), itemN, count: prods.length };
 
   // Satışa dönmeyenler
-  const pending = qs.filter(x => isPendingQuote(x.q)), passive = qs.filter(x => isPassive(x.q)), cancelled = qs.filter(x => x.q.status === 'iptal');
+  const pending = qs.filter(x => isPendingQuote(x.q)), passive = qs.filter(x => isPassive(x.q));
+  const cancelled = input.quotes.filter(q => { const d = q.status === 'iptal' ? dayOf(q.createdAt) : ''; return !!d && d >= from && d <= to; });
   const reasonMap = new Map<string, ReasonRow>();
   // Yalnız artık beklenmeyenler (pasif): karar bekleyen teklif kaybedilmiş sayılmaz
   passive.forEach(x => {
@@ -243,7 +245,7 @@ export function buildSalesReport(input: {
   const reasons = [...reasonMap.values()].sort((a, b) => Number(b.known) - Number(a.known) || b.value - a.value);
   const open = {
     pendingN: pending.length, pendingAmt: sum(pending, x => x.v), passiveN: passive.length, passiveAmt: sum(passive, x => x.v),
-    cancelledN: cancelled.length, cancelledAmt: sum(cancelled, x => x.v), reasons,
+    reasons,
     n: pending.length + passive.length,
   };
 
@@ -327,6 +329,7 @@ export function buildSalesReport(input: {
   const late = prev ? ([['tahsilat', minDate(cols)], ['harcama', minDate(exps)]] as [string, string][]).filter(([, d]) => d < '9999' && d > prev!.from && d <= prev!.to && prev!.from <= first) : [];
   const notes = [
     'Satış, bu dönemde verilip müşterinin onayladığı tekliflerin KDV dahil tutarıdır; teklifin veriliş tarihine göre aylara yazılır.',
+    ...(cancelled.length ? [`İptal edilen ${trNum(cancelled.length)} teklif (${tl(sum(cancelled, val))}) bu rapordaki sayılara ve tutarlara girmez.`] : []),
     "Dövizli teklifler onaylandıkları günün, onaylanmayanlar verildikleri günün TCMB kuruyla TL'ye çevrilir; sonradan değişmez.",
     `Satış oranı, verilen tekliflerin satışa dönen yüzdesidir (teklif sayısına göre); tutara göre bu oran ${pct(winAmt)}.`,
     'Tahsilat, dönemde müşterilerden alınan bütün ödemelerdir (iade hariç); önceki dönemin alacağını ve teklifsiz satışları da içerebilir, bu yüzden satışla birebir karşılaştırılmaz.',

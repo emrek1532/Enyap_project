@@ -244,7 +244,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
   ];
   const status = [
     { label: 'Satışa döndü', n: cur.okN, v: cur.okAmt, c: BLUE }, { label: 'Karar bekliyor', n: open.pendingN, v: open.pendingAmt, c: '#6FB1E0' },
-    { label: 'Beklenmiyor', n: open.passiveN, v: open.passiveAmt, c: '#C3CEDA' }, { label: 'İptal', n: open.cancelledN, v: open.cancelledAmt, c: '#C2410C' },
+    { label: 'Beklenmiyor', n: open.passiveN, v: open.passiveAmt, c: '#C3CEDA' },
   ].filter(x => x.n);
 
   return (
