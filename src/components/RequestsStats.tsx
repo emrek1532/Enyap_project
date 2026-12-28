@@ -9,6 +9,7 @@ import type { Quote } from '../types';
 import { isHeld, type QuoteRequest } from '../lib/requests';
 import { ChipRow } from './ListUI';
 import { quoteNo } from '../lib/quoteRules';
+import { workMs } from '../lib/workTime';
 
 export type Period = 'today' | 'yesterday' | 'week' | 'month';
 export const PERIODS: { key: Period; label: string }[] = [
@@ -29,7 +30,7 @@ export const METRIC_LABEL: Record<Metric, string> = {
 };
 
 /** Talebin aşama zamanları (ms; olmamışsa undefined) */
-export interface ReqFlow { created: number; done?: number; /** Hazırlama süresi (ms): talepten teklifin hazırlanmasına; kontrol beklemesi sayılmaz */ prep?: number; approved?: number; ordered?: number; cancelled?: number; quote?: Quote; poCount: number }
+export interface ReqFlow { created: number; done?: number; /** Hazırlama süresi (ms): talepten teklifin hazırlanmasına; kontrol beklemesi ve hafta sonu tatili sayılmaz */ prep?: number; approved?: number; ordered?: number; cancelled?: number; quote?: Quote; poCount: number }
 
 export const buildFlow = (r: QuoteRequest, quotes: Map<string, Quote>, po: Map<string, number[]>): ReqFlow => {
   const created = Date.parse(r.createdAt);
@@ -37,7 +38,7 @@ export const buildFlow = (r: QuoteRequest, quotes: Map<string, Quote>, po: Map<s
   const t = (s?: string | null) => (s ? Math.max(created, Date.parse(s)) : undefined);
   // Teklifi yüklendikten sonra iptal olan talep de "yüklendi" sayılır (teklif iptali talebi de iptal eder)
   const done = r.status === 'yuklendi' || (r.status === 'iptal' && quote && r.checkState !== 'bekliyor' && r.checkState !== 'revize') ? t(r.loadedAt) ?? t(quote?.createdAt) ?? t(r.updatedAt) : undefined;
-  const prep = done === undefined ? undefined : Math.min(done, t(quote?.createdAt) ?? done) - created;
+  const prep = done === undefined ? undefined : workMs(created, Math.min(done, t(quote?.createdAt) ?? done));
   const approved = quote?.status === 'onaylandi' || quote?.approvedAt ? t(quote?.approvedAt) ?? t(quote?.updatedAt) : undefined;
   const poTimes = (r.quoteId && po.get(r.quoteId)) || [];
   const ordered = t(quote?.processedAt) ?? (poTimes.length ? Math.max(created, Math.min(...poTimes)) : undefined);

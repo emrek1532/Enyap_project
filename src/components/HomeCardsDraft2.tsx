@@ -7,6 +7,7 @@ import type { PurchaseOrder } from '../lib/purchases';
 import { isOpenPo, daysLeft, STAGES, stageOf } from '../lib/purchases';
 import { REQUEST_STATUS, type QuoteRequest } from '../lib/requests';
 import { isOrderWaiting, isPendingQuote, quoteNo } from '../lib/quoteRules';
+import { workMs } from '../lib/workTime';
 import { quoteTry, type Rates } from '../lib/rates';
 import { estimatedBalance } from '../lib/mikroBalance';
 import { dayOf } from '../lib/dates';
@@ -355,7 +356,7 @@ export const LateForCustomerCard: React.FC<Common> = ({ d, onOpen }) => {
 
 /** I. Talep hızı: talepten teklife ortalama süre ve en uzun bekleyen açık talepler */
 export const RequestSpeedCard: React.FC<Common> = ({ quotes, d, onOpen }) => {
-  const done = d.requests.filter(r => r.quoteId).map(r => { const q = quotes.find(x => x.id === r.quoteId); return q ? (new Date(q.createdAt).getTime() - new Date(r.createdAt).getTime()) / 3600000 : null; }).filter((h): h is number => h != null && h >= 0);
+  const done = d.requests.filter(r => r.quoteId).map(r => { const q = quotes.find(x => x.id === r.quoteId); const a = Date.parse(r.createdAt), b = q ? Date.parse(q.createdAt) : NaN; return b >= a ? workMs(a, b) / 3600000 : null; }).filter((h): h is number => h != null && h >= 0);
   const avg = done.length ? done.reduce((a, b) => a + b, 0) / done.length : null;
   const open = d.requests.filter(r => r.status === 'yeni' || r.status === 'hazirlaniyor').sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const hrs = (iso: string) => Math.round((Date.now() - new Date(iso).getTime()) / 3600000);
