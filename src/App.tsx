@@ -897,8 +897,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     // Onaya giden teklif: Talepler'de kalınır, talep detayı açılır
     if (held) { setActiveTab('requests'); return; }
     // Kaydettikten sonra Teklifler sayfasına geç: yeni teklif en üstte görünsün
-    setQuoteFilter('all');
-    setActiveTab('quotes');
+    // Cari karttan girildiyse kart yerinde kalır, teklif kartın listesinde görünür
+    if (!(quoteCustomer && (overCustomer || activeTab === 'customers'))) {
+      setQuoteFilter('all');
+      setActiveTab('quotes');
+    }
     // Teklif çıktısı hemen açılır: buradan PDF'i WhatsApp ile gönderebilir ya da yazdırabilirsiniz
     if (newQuote.items?.length) setPrintableQuote({ ...newQuote, quoteNumber: quoteNo(newQuote) });
   };
@@ -991,8 +994,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     const now = new Date().toISOString();
     // Onaylayan/zaman sunucuda yazılır; ekranda hemen görünsün diye burada da doldurulur
     const approval = status === 'onaylandi' && target.status !== 'onaylandi'
-      ? { approvedAt: now, approvedBy: profile.fullName || session.user.email || null }
-      : status === 'gonderildi' ? { approvedAt: null, approvedBy: null } : {};
+      ? { approvedAt: now, approvedBy: profile.fullName || session.user.email || null, fxUsd: null, fxEur: null }
+      : status === 'gonderildi' ? { approvedAt: null, approvedBy: null, fxUsd: null, fxEur: null } : {};
     if (status === 'onaylandi' && target.status !== 'onaylandi' || status === 'gonderildi') Object.assign(approval, { processedAt: null, processedBy: null });
     const updated: Quote = { ...target, ...approval, status, lostReason: lostReason !== undefined ? (lostReason || undefined) : status === target.status ? target.lostReason : undefined, updatedAt: now };
     const activity = logActivity(
@@ -1017,7 +1020,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const reviseQuote = async (q: Quote, note: string) => {
     const req = requests.find(r => r.quoteId === q.id && r.status !== 'iptal' && !r.deletedAt) ?? await fetchRequestByQuote(q.id);
     const approved = q.status === 'onaylandi';
-    const back: Partial<Quote> = approved ? { status: 'gonderildi', lostReason: undefined, approvedAt: null, approvedBy: null, processedAt: null, processedBy: null } : {};
+    const back: Partial<Quote> = approved ? { status: 'gonderildi', lostReason: undefined, approvedAt: null, approvedBy: null, fxUsd: null, fxEur: null, processedAt: null, processedBy: null } : {};
     if (req && req.status !== 'iptal' && !req.deletedAt) {
       if (approved) {
         await requestQuoteRevise(q.id, note);
@@ -1502,10 +1505,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onFocusHandled={() => setFocusCustomer(null)}
             openMikro={openMikro}
             onMikroHandled={() => setOpenMikro(false)}
-            onCreateQuoteForCustomer={(customer) => {
-              setQuoteCustomer(customer);
-              setIsNewQuoteOpen(true);
-            }}
+            onCreateQuoteForCustomer={toolAllow.quote ? c => { setQuoteCustomer(c); setIsNewQuoteOpen(true); } : undefined}
           />
         )}
 
@@ -1638,6 +1638,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           customers={data.customers || []}
           quotes={data.quotes}
           initialCustomer={quoteCustomer}
+          raised={!!overCustomer}
           draft={quoteDraft}
           initialPdf={sharedPdf}
           pdfNotice={pdfNotice}
@@ -1749,7 +1750,8 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             customers={data.customers || []} quotes={liveQuotes} collections={data.collections || []}
             showCollections={can(profile, 'collections') && allowed(profile, 'balances')} canEdit={canCustomers} canRemove={canRemove}
             currentRole={currentRole} onOpenQuote={showQuote} onSaveCustomer={handleSaveCustomer} onDeleteCustomer={handleDeleteCustomer}
-            onCreateQuoteForCustomer={c => { setQuoteCustomer(c); setIsNewQuoteOpen(true); }} />
+            onSaveCollection={toolAllow.collection ? handleSaveCollection : undefined}
+            onCreateQuoteForCustomer={toolAllow.quote ? c => { setQuoteCustomer(c); setIsNewQuoteOpen(true); } : undefined} />
         </Suspense>
       )}
 

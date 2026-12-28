@@ -83,6 +83,16 @@ html, body {
   overflow-x: hidden;
 }
 
+/* Pencere açıkken arkadaki sayfa kaymaz (lib/modalBack.ts lockPage); yazdırmada geçerli değil */
+@media screen {
+  html.modal-open {
+    overflow: hidden;
+  }
+  html.modal-open body {
+    padding-right: var(--scrollbar, 0px);
+  }
+}
+
 /* Odak çerçevesi: tarayıcının varsayılan (mobilde turuncu) rengi yerine kurumsal mavi */
 :where(input, select, textarea, button, a):focus-visible {
   outline: 2px solid var(--color-brand-500);

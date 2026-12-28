@@ -141,6 +141,8 @@ export const rowToQuote = (r: Row): Quote => ({
   reviseAt: r.revise_at ?? null,
   approvedAt: r.approved_at ?? null,
   approvedBy: r.approved_by ?? null,
+  fxUsd: r.fx_usd ? Number(r.fx_usd) : null,
+  fxEur: r.fx_eur ? Number(r.fx_eur) : null,
   processedAt: r.processed_at ?? null,
   processedBy: r.processed_by ?? null,
   discountNote: r.discount_note ?? null,

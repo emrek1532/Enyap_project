@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { trMoney } from '../src/lib/num';
 import { lineAmounts, round2, sumLines } from '../src/lib/quoteTotals';
 import { isPassive, isPendingQuote, nextQuoteNumber, nextRev, quoteNo, revBase, revOf, supersededMap } from '../src/lib/quoteRules';
+import { quoteTry } from '../src/lib/rates';
 import { dayOf } from '../src/lib/dates';
 import { fileFirm } from '../src/lib/fileFirm';
 import { plainName } from '../src/lib/shareName';
@@ -23,6 +24,16 @@ describe('para ve KDV', () => {
     const q = quote({});
     const t = sumLines([item({ unitPrice: 100, currency: 'USD' }), item({ unitPrice: 50 })].map(i => lineAmounts(i, q)));
     expect([t.USD.grand, t.TL.grand, t.EUR.grand]).toEqual([120, 60, 0]);
+  });
+});
+
+describe('döviz kuru', () => {
+  const now = { USD: 50, EUR: 55 };
+  it('onaylanan teklif onay gününün kuruyla kalır', () => {
+    expect(quoteTry(quote({ status: 'onaylandi', amountUsd: 100, amountEur: 10, amountTry: 5, fxUsd: 40, fxEur: 45 }), now)).toBe(4455);
+  });
+  it('onaylanmayan teklif güncel kurla çevrilir', () => {
+    expect(quoteTry(quote({ currency: 'USD', totalAmount: 100, fxUsd: null, fxEur: null }), now)).toBe(5000);
   });
 });
 
