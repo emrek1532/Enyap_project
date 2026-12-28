@@ -10,6 +10,7 @@ import { STATUS_LABEL } from '../lib/constants';
 import { useRates } from '../lib/rates';
 import { MONTHS, MonthRow, PDF_PARTS, PdfPart, ReportPeriod, SalesReport, buildSalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate } from '../lib/salesReport';
 import { Targets, useSetting } from '../lib/settings';
+import type { CardRange } from './CustomerAccount';
 import { DateInput } from './DateInput';
 import { PREPARER, PrintSection, sendReportFile, useReportSender } from './ReportPrint';
 
@@ -21,7 +22,7 @@ interface ReportsPanelProps {
   /** Listedeki teklife dokununca teklif penceresi */
   onOpenQuote?: (q: Quote) => void;
   /** Firmaya dokununca Müşteriler'de cari kartı */
-  onOpenCustomer?: (name: string) => void;
+  onOpenCustomer?: (name: string, range?: CardRange) => void;
 }
 
 const BLUE = '#006DBB', PALE = '#BFD3E6';
@@ -226,6 +227,8 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
   const [q, setQ] = useState('');
   const [allFirms, setAllFirms] = useState(false);
+  // Müşteri kartı raporun dönemiyle açılır: onaylanan tutar iki yerde aynı çıkar
+  const cardRange: CardRange | undefined = period.kind === 'all' ? undefined : { key: period.kind === 'year' ? String(period.year) : 'custom', from: r.from, to: r.to };
   const firms = useMemo(() => { const f = foldName(q); return f ? r.firms.filter(x => foldName(x.name).includes(f) || foldName(x.city).includes(f)) : r.firms; }, [r.firms, q]);
   const [byQty, setByQty] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
@@ -366,7 +369,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           <div className="divide-y divide-[#E8EEF5]">
             <div className="hidden lg:grid grid-cols-[2rem_minmax(0,1fr)_7rem_6rem_9rem_9rem_3.5rem] gap-3 pb-2 text-xs text-[#5E7491]"><span /><span>Firma</span><span>Şehir</span><span className="text-right">Teklif / satış</span><span className="text-right">Tahsilat</span><span className="text-right">Satış</span><span className="text-right">Pay</span></div>
             {(allFirms || q ? firms.slice(0, 300) : firms.slice(0, 10)).map(f => (
-              <button key={f.name} type="button" disabled={!onOpenCustomer} onClick={() => onOpenCustomer?.(f.name)} className="w-full text-left py-2.5 enabled:hover:bg-[#F4F8FC] text-sm tabular-nums">
+              <button key={f.name} type="button" disabled={!onOpenCustomer} onClick={() => onOpenCustomer?.(f.name, cardRange)} className="w-full text-left py-2.5 enabled:hover:bg-[#F4F8FC] text-sm tabular-nums">
                 <span className="hidden lg:grid grid-cols-[2rem_minmax(0,1fr)_7rem_6rem_9rem_9rem_3.5rem] gap-3 items-center">
                   <span className="text-[#5E7491]">{r.firms.indexOf(f) + 1}</span>
                   <span className="min-w-0 break-words font-semibold text-[#0B2343]">{f.name}{f.isNew && <span className="ml-2 text-xs font-bold text-[#00806C]">Yeni</span>}</span>

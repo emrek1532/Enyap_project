@@ -32,6 +32,10 @@ type Tab = 'info' | 'summary' | 'timeline' | 'quotes' | 'items' | 'collections';
 const CARD = 'bg-white rounded-3xl border border-white shadow-[0_14px_34px_-24px_rgba(15,60,120,0.55)]';
 type QFilter = 'all' | 'approved' | 'pending' | 'cancelled';
 
+/** Karttaki tarih süzgeci; key: 'all' | 'month' | 'custom' | yıl */
+export type CardRange = { key: string; from: string; to: string };
+const ALL_TIME: CardRange = { key: 'all', from: '', to: '' };
+
 /**
  * Cari hesap: firmaya ait her şey tek ekranda — özet, teklifler (tıklayınca açılır),
  * teklif kalemlerinden malzeme geçmişi (aranabilir) ve tahsilatlar.
@@ -43,6 +47,8 @@ export const CustomerAccount: React.FC<{
   rates: Rates;
   showCollections: boolean;
   onClose: () => void;
+  /** Rapordan açıldıysa raporun dönemi: karttaki rakamlar rapordaki satırla aynı olsun */
+  initialRange?: CardRange;
   onOpenQuote?: (q: Quote) => void;
   /** Teklif girme yetkisi varsa: bu firmaya yeni teklif (form kartın üstünde açılır) */
   onNewQuote?: () => void;
@@ -60,7 +66,7 @@ export const CustomerAccount: React.FC<{
   onSaveCustomer?: (c: Customer) => string | null;
   /** Müşteriyi sil (yetki varsa) */
   onDelete?: () => void;
-}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onNewQuote, onSaveCollection, allCollectionRecords, customers, currentRole = 'isparta', onSetStatus, balance }) => {
+}> = ({ onSaveCustomer, onDelete, customer, quotes: allQuotes, collections: allCollections, rates, showCollections, onClose, onOpenQuote, onNewQuote, onSaveCollection, allCollectionRecords, customers, currentRole = 'isparta', onSetStatus, balance, initialRange }) => {
   const [newCol, setNewCol] = useState(false);
   const ev = useMemo(() => evaluate(allQuotes, allCollections, rates), [allQuotes, allCollections, rates]);
   const cStatus = statusOf(customer);
@@ -75,7 +81,7 @@ export const CustomerAccount: React.FC<{
   const [limit, setLimit] = useState(60);
 
   // Tarih filtresi: teklifler (teklif tarihi) ve tahsilatlar (tahsilat tarihi) birlikte süzülür
-  const [range, setRange] = useState<{ key: string; from: string; to: string }>({ key: 'all', from: '', to: '' });
+  const [range, setRange] = useState<CardRange>(initialRange || ALL_TIME);
   const years = useMemo(() => {
     const ys = new Set<string>();
     allQuotes.forEach(x => x.createdAt && ys.add(dayOf(x.createdAt).slice(0, 4)));
@@ -93,14 +99,14 @@ export const CustomerAccount: React.FC<{
     const n = new Date(); const ym = `${n.getFullYear()}-${String(n.getMonth() + 1).padStart(2, '0')}`;
     setRange({ key: 'month', from: `${ym}-01`, to: `${ym}-31` });
   };
-  const rangeLabel = range.key === 'all' ? 'tüm zamanlar' : range.key === 'month' ? 'bu ay' : range.key === 'custom' ? `${day(range.from)} – ${day(range.to)}` : range.key;
+  const rangeLabel = range.key === 'all' ? 'tüm yıllar' : range.key === 'month' ? 'bu ay' : range.key === 'custom' ? `${day(range.from)} – ${day(range.to)}` : range.key;
 
   const approved = quotes.filter(isApproved);
   const pending = quotes.filter(isPending);
   const cancelled = quotes.filter(x => x.status === 'iptal');
   const sumTry = (l: Quote[]) => l.reduce((s, x) => s + quoteTry(x, rates), 0);
   const colTry = collections.filter(c => c.currency === 'TRY' && !isIade(c)).reduce((s, c) => s + c.amount, 0);
-  const lastBuy = approved[0]?.createdAt;
+  const lastBuy = allQuotes.find(isApproved)?.createdAt;
 
   // Teklif kalemleri → malzeme geçmişi (en yeni önce)
   const lines = useMemo(() => quotes.flatMap(qt => (qt.items || []).map((it, i) => ({
@@ -263,15 +269,21 @@ export const CustomerAccount: React.FC<{
         </div>
 
         <div className="p-3 sm:p-5 space-y-3 sm:space-y-4 overflow-y-auto flex-1">
-          {/* Özet rakamlar */}
+          {/* Özet rakamlar: seçili döneme göre (cari bakiye ve son teklif her zaman güncel) */}
+          {(years.length > 1 || range.key !== 'all') && (
+            <p className="px-1 text-xs text-slate-600">
+              Teklif rakamları: <b className="text-slate-900">{rangeLabel}</b>
+              {range.key !== 'all' && <button type="button" onClick={() => setRange(ALL_TIME)} className="ml-2 font-bold text-brand-700 underline underline-offset-2">Tüm yılları göster</button>}
+            </p>
+          )}
           <div className="grid grid-cols-2 lg:grid-cols-[1fr_1fr_1fr_1.4fr_1fr] gap-2 sm:gap-3">
-            {stat(FileText, 'Toplam teklif', trNum(allQuotes.length), `${allQuotes.filter(x => x.status === 'iptal').length} iptal/arşiv`, 'bg-sky-50 text-sky-700', 'text-slate-900', () => { setTab('quotes'); setQFilter('all'); })}
-            {stat(CircleCheck, 'Onaylanan', trNum(allQuotes.filter(isApproved).length), tl(sumTry(allQuotes.filter(isApproved))), 'bg-emerald-50 text-emerald-600', 'text-slate-900', () => { setTab('quotes'); setQFilter('approved'); })}
-            <div className="hidden sm:block">{stat(Clock3, 'Beklemede', trNum(allQuotes.filter(isPending).length), tl(sumTry(allQuotes.filter(isPending))), 'bg-amber-50 text-amber-600', 'text-slate-900', () => { setTab('quotes'); setQFilter('pending'); })}</div>
+            {stat(FileText, 'Toplam teklif', trNum(quotes.length), `${cancelled.length} iptal/arşiv`, 'bg-sky-50 text-sky-700', 'text-slate-900', () => { setTab('quotes'); setQFilter('all'); })}
+            {stat(CircleCheck, 'Onaylanan', trNum(approved.length), tl(sumTry(approved)), 'bg-emerald-50 text-emerald-600', 'text-slate-900', () => { setTab('quotes'); setQFilter('approved'); })}
+            <div className="hidden sm:block">{stat(Clock3, 'Beklemede', trNum(pending.length), tl(sumTry(pending)), 'bg-amber-50 text-amber-600', 'text-slate-900', () => { setTab('quotes'); setQFilter('pending'); })}</div>
             <div className="max-sm:col-span-2">{showCollections && balance
               ? stat(Database, 'Cari bakiye', tl(balance.estimate), balance.estimate < 0 ? 'firma alacaklı' : balance.estimate > 0 ? 'firmanın borcu' : 'bakiye yok', 'bg-rose-50 text-rose-600', balance.estimate < 0 ? 'text-rose-600' : 'text-slate-900', () => setTab('info'))
               : showCollections
-                ? stat(Wallet, 'Tahsilat', tl(allCollections.filter(c => c.currency === 'TRY' && !isIade(c)).reduce((t, c) => t + c.amount, 0)), `${allCollections.length} kayıt`, 'bg-teal-50 text-teal-600', 'text-slate-900', () => setTab('collections'))
+                ? stat(Wallet, 'Tahsilat', tl(colTry), `${collections.length} kayıt`, 'bg-teal-50 text-teal-600', 'text-slate-900', () => setTab('collections'))
                 : stat(Wallet, 'Son alım', lastBuy ? day(lastBuy) : '—', 'son onaylanan teklif', 'bg-teal-50 text-teal-600', 'text-slate-900')}</div>
             <div className="col-span-2 lg:col-span-1">{stat(CalendarDays, 'Son teklif', lastQuote ? day(lastQuote) : '—', ev.lastQuoteDays != null ? (ev.lastQuoteDays === 0 ? 'bugün' : `${ev.lastQuoteDays} gün önce`) : 'teklif yok', 'bg-indigo-50 text-indigo-600', 'text-slate-900')}</div>
           </div>
@@ -371,7 +383,7 @@ export const CustomerAccount: React.FC<{
           {tab !== 'info' && tab !== 'summary' && (
             <div className="flex flex-col lg:flex-row lg:items-center gap-2">
               <div className="flex flex-wrap items-center gap-1.5">
-                {[{ k: 'all', label: 'Tümü', on: () => setRange({ key: 'all', from: '', to: '' }) },
+                {[{ k: 'all', label: 'Tümü', on: () => setRange(ALL_TIME) },
                   { k: 'month', label: 'Bu ay', on: pickMonth },
                   ...years.map(y => ({ k: y, label: y, on: () => pickYear(y) }))].map(o => (
                   <button key={o.k} onClick={() => { o.on(); setLimit(60); }}
