@@ -40,7 +40,7 @@ import {
   subscribeToChanges,
   PendingOp,
   setQuoteReviewed,
-  requestQuoteRevise, undoQuoteReviewed,
+  requestQuoteRevise, undoQuoteReviewed, undoQuoteRevision,
   resubmitQuote,
 } from './lib/db';
 import { findCustomer } from './lib/customers';
@@ -1051,6 +1051,15 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
     await undoQuoteReviewed(q.id);
     patchReview(q.id, { reviewPending: true });
   };
+  // Yanlış revize: teklif eski hâline döner ya da ara revize kaldırılır (sunucu yapar, sonuç yerine yazılır)
+  const undoRevision = async (q: Quote, rev: number, back: boolean) => {
+    if (loadOutbox().some(op => op.kind === 'upsert' && op.entity === 'quotes' && op.record.id === q.id)) {
+      performSync();
+      throw new Error('Son değişiklik henüz kaydediliyor; internet bağlantısını kontrol edip birazdan tekrar deneyin.');
+    }
+    const fresh = await undoQuoteRevision(q, rev, back);
+    mutate(d => ({ ...d, quotes: d.quotes.map(x => (x.id === fresh.id ? fresh : x)) }));
+  };
   const resubmit = async (q: Quote) => {
     await resubmitQuote(q.id);
     patchReview(q.id, { reviewPending: true, reviewBy: profile.id });
@@ -1488,6 +1497,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
             onMarkReviewed={markReviewed}
             onRevise={reviseQuote}
             onUndoReview={undoReview}
+            onUndoRevision={undoRevision}
             onResubmit={resubmit}
             onMarkProcessed={markProcessed}
             readOnly={!can(profile, 'quotes', 'edit')}
@@ -1785,6 +1795,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
           onMarkReviewed={markReviewed}
           onRevise={reviseQuote}
             onUndoReview={undoReview}
+            onUndoRevision={undoRevision}
           onResubmit={resubmit}
           onMarkProcessed={markProcessed}
           onOpenCustomer={name => { setDetailQuote(null); if (activeTab === 'reports') { openCustomerOver(name); return; } setOverCustomer(null); setFocusCustomer(name); setActiveTab('customers'); }}

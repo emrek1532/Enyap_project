@@ -351,6 +351,16 @@ export async function fetchQuoteRevisions(quoteId: string): Promise<QuoteRevisio
   }));
 }
 
+/**
+ * Revizeyi geri al / sil (`quote_revision_undo`). `rev` = `quote_revisions` satırı: k. satır teklifin R(k-1) hâlidir.
+ * `back`: teklif o hâle döner, sonraki revizeler kalkar; değilse yalnız o ara revize kalkar. Güncel teklif döner.
+ */
+export async function undoQuoteRevision(q: Quote, rev: number, back: boolean): Promise<Quote> {
+  const { data, error } = await supabase.rpc('quote_revision_undo', { p_id: q.id, p_rev: rev, p_now: q.rev || 0, p_back: back });
+  if (error) throw error;
+  return rowToQuote(data as Row);
+}
+
 /** Her düzeltmenin numarası ve kaydedildiği an (kalemler okunmaz) */
 export async function fetchRevisionTimes(quoteId: string): Promise<{ rev: number; at: string }[]> {
   const { data, error } = await supabase.from('quote_revisions').select('rev, created_at').eq('quote_id', quoteId).order('rev', { ascending: true }).limit(100);
