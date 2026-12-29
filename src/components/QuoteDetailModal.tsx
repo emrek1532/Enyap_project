@@ -45,6 +45,8 @@ export interface QuoteDetailProps {
   onRevise?: (q: Quote, note: string) => Promise<void>;
   /** Yönetici: yanlışlıkla denen "Kontrol ettim"i geri alır */
   onUndoReview?: (q: Quote) => Promise<void>;
+  /** Yanlış revizeyi geri al (`back`) ya da ara revizeyi sil */
+  onUndoRevision?: (q: Quote, rev: number, back: boolean) => Promise<void>;
   /** Hazırlayan: değiştirmeden yeniden kontrole gönderir */
   onResubmit?: (q: Quote) => Promise<void>;
   onMarkProcessed?: (q: Quote) => Promise<boolean>;
@@ -54,7 +56,7 @@ export interface QuoteDetailProps {
 
 export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
   quote, quotes, requests, raised = false, readOnly = false, rates: ratesIn, priceChanges, older,
-  onClose, onUpdateQuoteStatus, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onRevise, onUndoReview, onResubmit, onMarkProcessed, onOpenCustomer,
+  onClose, onUpdateQuoteStatus, onDeleteQuote, onPrintQuote, onEditQuote, onMarkReviewed, onRevise, onUndoReview, onUndoRevision, onResubmit, onMarkProcessed, onOpenCustomer,
 }) => {
   // Açık teklifin güncel hâli (durum/takip değişince pencere de güncellenir)
   const q = quotes.find(x => x.id === quote.id) ?? quote;
@@ -252,7 +254,7 @@ export const QuoteDetailModal: React.FC<QuoteDetailProps> = ({
 
           <QuoteItems q={q} />
 
-          <RevisionsBox quote={q} rates={ratesOf(q, rates)} older={older} onPrint={onPrintQuote} />
+          <RevisionsBox quote={q} rates={ratesOf(q, rates)} older={older} onPrint={onPrintQuote} onUndo={readOnly ? undefined : onUndoRevision} />
 
           <QuoteFiles quote={q} requests={requests} />
 
