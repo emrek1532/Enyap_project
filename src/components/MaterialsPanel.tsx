@@ -1,5 +1,6 @@
 import { trNum, trMoney } from '../lib/num';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useKept } from '../lib/kept';
 import { ChevronRight, FileSpreadsheet, Loader2, Package, PackageSearch, Plus, SlidersHorizontal, Wallet, Warehouse, X } from 'lucide-react';
 import { MaterialImport } from './MaterialImport';
 import { LastImport, fetchLastImport } from '../lib/materialImport';
@@ -74,6 +75,14 @@ const OwnMaterials: React.FC<{
   // Sayfadaki malzemelerin firma kalemleri (iskonto, grup, fotoğraf): sayfa başına tek sorgu
   const [links, setLinks] = useState<Record<string, SupLink[]>>({});
   const reqId = useRef(0);
+  // Süzgeçsiz ilk sayfanın son hâli hemen görünür (iskonto ve fotoğraf bağlarıyla), güncel hâli arkadan gelir
+  const [kept, keep] = useKept<{ items: Material[]; total: number; links: Record<string, SupLink[]> }>('materials');
+  const plain = !query.trim() && !activeFilters && sort.key === 'default' && page === 0;
+  const landed = useRef(false);
+  useEffect(() => {
+    if (!kept || landed.current || !plain) return;
+    setItems(kept.items); setTotal(kept.total); if (canSup) setLinks(kept.links);
+  }, [kept]); // eslint-disable-line react-hooks/exhaustive-deps
   // Mikro'dan Excel ile toplu güncelleme (düğme başlıkta: "Excel'den Malzeme Aktar")
   const [importing, setImporting] = useState(false);
   useEffect(() => { if (importRequest) { setImporting(true); onConsumed?.('import'); } }, [importRequest]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -88,10 +97,12 @@ const OwnMaterials: React.FC<{
         limit: PAGE, offset, field: 'all', filters, sortKey: sort.key, sortDir: sort.dir,
       });
       if (id !== reqId.current) return;
+      landed.current = true;
       setItems(prev => (append ? [...prev, ...r.items] : r.items));
       setTotal(r.total);
       setError('');
-      if (canSup) fetchLinks(r.items.map(m => m.code)).then(l => { if (id === reqId.current) setLinks(l); }, () => undefined);
+      if (canSup) fetchLinks(r.items.map(m => m.code)).then(l => { if (id !== reqId.current) return; setLinks(l); if (plain && !append) keep({ items: r.items, total: r.total, links: l }); }, () => undefined);
+      else if (plain && !append) keep({ items: r.items, total: r.total, links: {} });
     } catch {
       if (id !== reqId.current) return;
       setError('Malzeme listesi yüklenemedi. İnternet bağlantısını kontrol edin.');
@@ -102,7 +113,7 @@ const OwnMaterials: React.FC<{
   };
 
   useEffect(() => {
-    const t = window.setTimeout(() => load(page * PAGE, false), page ? 0 : 250);
+    const t = window.setTimeout(() => load(page * PAGE, false), page || plain ? 0 : 250);
     return () => window.clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [query, filters, sort, reload, page]);

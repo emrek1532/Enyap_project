@@ -176,6 +176,9 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
   }), []);
   // "Daha eskileri getir" buradan sürer: ilk liste sınıra takıldıysa son gelen mesajdan, takılmadıysa 14 gün öncesinden
   const oldest = useRef<string | null>(null);
+  // Cihazdaki son hâlinden gösterilen mesajlar: ilk okumada gelmeyen (silinmiş ya da eskimiş) listeden çıkar
+  const kept = useRef(new Set<string>());
+  const keepRows = useMemo(() => [...map.values()].filter(m => !m.local && !m.deletedAt).sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, FIRST), [map]);
   // Silinen mesajın boş kaydı da kaldırıldı (gece temizliği): sorgu yapmadan bellekten çıkar
   const gone = (id?: string) => { if (id) setMap(m => { if (!m.has(id)) return m; const n = new Map(m); n.delete(id); return n; }); };
   const refresh = useLiveList<JobMessage>(enabled, { all: fetchAll, since: fetchSince, one: fetchOne, subscribe: (f, rejoined) => subscribe(f, m => { if (m.deletedAt) closeChatNotification(m.thread).catch(() => undefined); if (Date.now() - Date.parse(m.createdAt) < 10000 && m.updatedAt === m.createdAt) typingDone(m.createdBy); put([m]); }, gone, rejoined),
@@ -184,8 +187,12 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
       // Uzun aradan sonra bellektekiler atılır (arada silinip kaydı kalkan mesaj ekranda kalmasın); gönderilmeyi bekleyenler durur
       if (again) { loaded.current.clear(); oldest.current = null; setMap(m => new Map([...m].filter(([, x]) => x.local))); }
       if (rows.length >= FIRST) oldest.current = rows[FIRST - 1].createdAt;
+      const now = new Set(rows.map(r => r.id)), old = [...kept.current].filter(id => !now.has(id));
+      kept.current.clear();
+      if (old.length) setMap(m => { const n = new Map(m); old.forEach(id => n.delete(id)); return n; });
       put(rows);
-    }, upsert: r => put([r]), done: at => { listLoaded('messages', at); reads.current++; setReady(true); readAt.current = Date.now(); sweepSoon(); setShown(s => (s.length ? [] : s)); } });
+    }, upsert: r => put([r]), done: at => { listLoaded('messages', at); reads.current++; setReady(true); readAt.current = Date.now(); sweepSoon(); setShown(s => (s.length ? [] : s)); },
+    kept: { name: 'messages', owner: meId, rows: keepRows, seed: rows => { rows.forEach(r => { if (!mapRef.current.has(r.id)) kept.current.add(r.id); }); put(rows); } } });
   // Ekranda bildirimi duran ama mesajı henüz inmemiş konuşmalar: kırmızı sayı ağı beklemez.
   // Yalnız son indirmeden sonra gelen ya da o an okunmamış olan sayılır (okunmuş mesajın asılı kalan bildirimi sayılmaz)
   useEffect(() => {
@@ -246,7 +253,7 @@ export function useJobChatStore(meId: string, enabled: boolean, isAdmin = false)
     const k = `${j.quoteId || ''}|${j.requestId || ''}|${j.purchaseId || ''}`;
     if (loaded.current.has(k)) return;
     loaded.current.add(k);
-    try { put(await fetchJob(j)); } catch (e) { loaded.current.delete(k); throw e; }
+    try { const rows = await fetchJob(j); rows.forEach(r => kept.current.delete(r.id)); put(rows); } catch (e) { loaded.current.delete(k); throw e; }
   }, [put]);
   const send = useCallback(async (j: JobRef, m: NewMessage) => {
     const file = m.file ? await uploadFile('chat', m.file) : null;

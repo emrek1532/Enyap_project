@@ -59,6 +59,7 @@ import { RequestsPanel, RequestOverlay, SharedRequestInput } from './components/
 import { PurchaseOrder, PoPerson, fetchPurchases, fetchPurchasesSince, fetchPurchase, fetchPurchaseAssignees, subscribePurchases, isUrgentFor, lateReasonsOf } from './lib/purchases';
 import { Assignee, QuoteRequest, fetchAssignees, fetchRequest, fetchRequestByQuote, fetchRequests, fetchRequestsSince, patchRequest, subscribeRequests, addRequestFile, isHeld } from './lib/requests';
 import { useLiveList } from './lib/liveList';
+import { useKept } from './lib/kept';
 import { ChatProvider, type ChatCounts } from './components/ChatProvider';
 import { MessagesPanel } from './components/MessagesPanel';
 import { BottomNav, notifApp } from './components/BottomNav';
@@ -231,6 +232,13 @@ const MENU_TITLE: Partial<Record<ActiveTab, string>> = { collections: 'Tahsilat'
 // Kayıt türü → yetki bölümü (müşteriler ve hareketler tüm aktif kullanıcılara açık)
 const ENTITY_MODULE: Record<string, Module | undefined> = {
   quotes: 'quotes', collections: 'collections', expenses: 'expenses', notes: 'notes',
+};
+
+const NOBODY: never[] = [];
+/** Cihazdaki son liste eldekilere eklenir; bu arada gelen kayıt ezilmez */
+const withKept = <T extends { id: string; createdAt: string }>(now: T[], kept: T[]): T[] => {
+  const ids = new Set(now.map(x => x.id));
+  return [...now, ...kept.filter(x => !ids.has(x.id))].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
 };
 
 /** Bildirimin açtığı kayıt: yalnız başlığı `re`ye uyanlar */
@@ -779,14 +787,19 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
 
   // ---- Talepler: liste açılışta tek sorguyla, sonra canlı güncelleme ----
   const canReq = can(profile, 'quotes');
+  // Son listeler cihazda durur, açılışta hemen görünür; yetkisi değişen kişi eski listeyi görmez
+  const listOwner = `${profile.id}|${profile.isAdmin}|${allowed(profile, 'others')}`;
   const [requests, setRequests] = useState<QuoteRequest[]>([]);
-  const [assignees, setAssignees] = useState<Assignee[]>([]);
+  // Kişi adları da cihazdaki son hâliyle başlar (açılışta adların yeri boş kalmasın)
+  const [keptAssignees, setAssignees] = useKept<Assignee[]>('assignees');
+  const assignees = keptAssignees || NOBODY;
   const [openRequestId, setOpenRequestId] = useState<string | null>(null);
   const [sharedReq, setSharedReq] = useState<SharedRequestInput | null>(null);
   const [reqReady, setReqReady] = useState(false);
   const linkReqRef = useRef<string | null>(null);
   const upsertReq = useCallback((r: QuoteRequest) => setRequests(list => [...(r.deletedAt ? [] : [r]), ...list.filter(x => x.id !== r.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
-  const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq, done: at => { setReqReady(true); listLoaded('requests', at); } });
+  const refreshRequests = useLiveList(canReq, { all: fetchRequests, since: fetchRequestsSince, one: fetchRequest, subscribe: subscribeRequests, setAll: setRequests, upsert: upsertReq, done: at => { setReqReady(true); listLoaded('requests', at); },
+    kept: { name: 'requests', owner: listOwner, rows: requests, seed: l => setRequests(o => withKept(o, l)) } });
   useEffect(() => { if (requests.length > 1) saveLocalRequests(profile.id, requests); }, [requests, profile.id]);
   useEffect(() => {
     if (canReq) fetchAssignees().then(setAssignees).catch(() => undefined);
@@ -802,10 +815,12 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
   const canPo = can(profile, 'purchases');
   const [purchases, setPurchases] = useState<PurchaseOrder[]>([]);
   const [poReady, setPoReady] = useState(false);
-  const [poPeople, setPoPeople] = useState<PoPerson[]>([]);
+  const [keptPeople, setPoPeople] = useKept<PoPerson[]>('po-people');
+  const poPeople = keptPeople || NOBODY;
   const [openPurchaseId, setOpenPurchaseId] = useState<string | null>(null);
   const upsertPo = useCallback((p: PurchaseOrder) => setPurchases(list => [...(p.deletedAt ? [] : [p]), ...list.filter(x => x.id !== p.id)].sort((a, b) => b.createdAt.localeCompare(a.createdAt))), []);
-  const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo, done: at => { setPoReady(true); listLoaded('purchases', at); } });
+  const refreshPurchases = useLiveList(canPo, { all: fetchPurchases, since: fetchPurchasesSince, one: fetchPurchase, subscribe: subscribePurchases, setAll: setPurchases, upsert: upsertPo, done: at => { setPoReady(true); listLoaded('purchases', at); },
+    kept: { name: 'purchases', owner: listOwner, rows: purchases, seed: l => setPurchases(o => withKept(o, l)) } });
   useEffect(() => {
     if (canPo) fetchPurchaseAssignees().then(setPoPeople).catch(() => undefined);
   }, [canPo]);
@@ -1218,7 +1233,11 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
         if (y.quoteId && !data.quotes.some(z => z.id === y.quoteId)) performSync();
       }).catch(() => undefined);
     } else if (po && canPo) {
-      if (purchases.some(y => y.id === po)) setNotifPo(po);
+      if (purchases.some(y => y.id === po)) {
+        setNotifPo(po);
+        // Cihazdaki son hâli gösteriliyor: liste inmeden güncel hâli de istenir
+        if (!poReady) openedPurchase(po).then(y => { if (y) upsertPo(y); }).catch(() => undefined);
+      }
       else openedPurchase(po).then(y => { if (y) { upsertPo(y); setNotifPo(po); } }).catch(() => undefined);
     } else if (nt) setNotifNote(nt);
   };
@@ -1830,7 +1849,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
       </Suspense>
 
       {/* Geciken siparişin sebebi yazılmadan uygulama kullanılamaz (yönetici hariç) */}
-      {!profile.isAdmin && can(profile, 'purchases', 'edit') && lateReasonsOf(purchases, profile.id).length > 0 && (
+      {!profile.isAdmin && poReady && can(profile, 'purchases', 'edit') && lateReasonsOf(purchases, profile.id).length > 0 && (
         <Suspense fallback={null}><LateReasonGate orders={purchases} meId={profile.id} meName={profile.fullName} onSaved={upsertPo} /></Suspense>
       )}
     </div>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useKept } from '../lib/kept';
 import { CheckCircle2, Clock3, Loader2, ReceiptText, Trash2 } from 'lucide-react';
 import { Collection } from '../types';
 import { listCard, SearchBox, theadCls, WideOnly, NarrowOnly } from './ListUI';
@@ -13,7 +14,7 @@ const fmtDate = (s?: string) => (s ? s.slice(0, 10).split('-').reverse().join('.
 const fold = (s: string) => s.toLocaleLowerCase('tr').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/ı/g, 'i');
 
 export const ReceiptsPanel: React.FC<{ collections: Collection[]; userName: string; canSign: boolean; canRemove?: boolean }> = ({ collections, userName, canSign, canRemove }) => {
-  const [rows, setRows] = useState<ReceiptRow[] | null>(null);
+  const [rows, setRows, fresh] = useKept<ReceiptRow[]>('receipts');
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const [open, setOpen] = useState<ReceiptRow | null>(null);
@@ -73,12 +74,12 @@ export const ReceiptsPanel: React.FC<{ collections: Collection[]; userName: stri
             <input type="checkbox" checked={showCancelled} onChange={e => setShowCancelled(e.target.checked)} /> Silinenleri göster ({cancelledCount})
           </label>
         )}
-        <div className="text-xs text-slate-500 font-semibold px-1">{rows ? `${filtered.length} makbuz` : ''}</div>
+        <div className="text-xs text-slate-500 font-semibold px-1">{!rows ? '' : fresh ? `${filtered.length} makbuz` : err ? '' : 'Güncelleniyor…'}</div>
       </div>
 
-      {!rows && !err && <div className="flex justify-center py-10 text-slate-500"><Loader2 className="w-6 h-6 animate-spin" /></div>}
+      {(!rows || (!fresh && !filtered.length)) && !err && <div className="flex justify-center py-10 text-slate-500"><Loader2 className="w-6 h-6 animate-spin" /></div>}
       {err && <p className="text-sm text-slate-600 px-1">{err}</p>}
-      {rows && !filtered.length && (
+      {rows && fresh && !filtered.length && (
         <div className={`${listCard} p-8 text-center text-sm text-slate-500`}>
           <ReceiptText className="w-8 h-8 mx-auto mb-2 text-slate-300" />
           {rows.length ? 'Aramaya uyan makbuz yok.' : 'Henüz makbuz verilmedi. Tahsilatlar sayfasında satırdaki "Makbuz" düğmesiyle verebilirsiniz.'}

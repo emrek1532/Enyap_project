@@ -1,4 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useState } from 'react';
+import { useKept } from '../lib/kept';
 import { Loader2, PackageX, Paperclip, Plus, Search } from 'lucide-react';
 import { Collection, Customer, Quote, UserRole } from '../types';
 import { trMoney } from '../lib/num';
@@ -26,7 +27,7 @@ export const ReturnsPanel: React.FC<{
   onLocalAdd: (c: Collection) => void;
   newRequest?: number;
 }> = ({ customers, quotes, userName, currentRole, canEdit, onLocalAdd, newRequest }) => {
-  const [rows, setRows] = useState<ReturnRow[] | null>(null);
+  const [rows, setRows, fresh] = useKept<ReturnRow[]>('returns');
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const [reason, setReason] = useState('all');
@@ -68,7 +69,7 @@ export const ReturnsPanel: React.FC<{
         )}
       </div>
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-      {!rows && !err ? (
+      {(!rows || (!fresh && !list.length)) && !err ? (
         <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
       ) : !rows ? null : list.length === 0 ? (
         <div className={`${card} p-8 text-center text-sm text-slate-500`}>
@@ -77,7 +78,7 @@ export const ReturnsPanel: React.FC<{
         </div>
       ) : (
         <>
-          <p className="text-xs text-slate-500 px-1">{list.length} form{totals ? ` · ${totals}` : ''}</p>
+          <p className="text-xs text-slate-500 px-1">{fresh ? `${list.length} form` : 'Güncelleniyor…'}{fresh && totals ? ` · ${totals}` : ''}</p>
           <div className={`${card} overflow-hidden`}>
             <div className={`hidden lg:grid ${GRID} gap-3 px-5 py-3 text-[12.5px] text-slate-400 border-b border-[#EEF2F7]`}>
               <span>Form no</span><span>Tarih</span><span>Firma</span><span>Neden</span><span className="text-right">Kalem</span><span className="text-right">Tutar</span><span>Fatura</span>

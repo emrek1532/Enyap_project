@@ -1,6 +1,7 @@
 import { AskItem, ChatSplit, ChatTag } from './JobChat';
 import type { JobRef } from '../lib/jobChat';
 import React, { createContext, useContext, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useKept } from '../lib/kept';
 import { createPortal, flushSync } from 'react-dom';
 import { AlarmClock, CheckCircle2, ChevronLeft, ChevronRight, Factory, MessageCircle, Paperclip, Pencil, Phone, Warehouse, Loader2, PackageCheck, Plus, Search, Trash2, Truck, X } from 'lucide-react';
 import { useRates } from '../lib/rates';
@@ -16,7 +17,7 @@ import type { Material } from '../lib/materials';
 import { ChoiceInput } from './ChoiceInput';
 import { DateInput } from './DateInput';
 import { DecimalInput } from './DecimalInput';
-import { ListWait, rowCls, theadCls, useWide } from './ListUI';
+import { ListWait, OfflineNote, rowCls, theadCls, useWide } from './ListUI';
 import { addressLine, taxLine } from '../lib/cariInfo';
 import {
   DueChange, FILE_KINDS, FollowNote, LANES, Lane, PoCost, PoCurrency, PoFile, PoFileKind, PoInput, PoItem, PoPerson, PoSupplier, PurchaseOrder,
@@ -92,7 +93,8 @@ export const PurchasesPanel: React.FC<{
   useEffect(() => { if ((formOpen || detailId) && people.length < 2) fetchPurchaseAssignees().then(setFetched, () => undefined); }, [formOpen, detailId]); // eslint-disable-line react-hooks/exhaustive-deps
   const names = useMemo(() => new Map(people.map(p => [p.id, p.fullName])), [people]);
   // Tedarikçi kartları: sayfa açılınca bir kez (küçük liste)
-  const [suppliers, setSuppliers] = useState<PoSupplier[]>([]);
+  const [keptSuppliers, setSuppliers] = useKept<PoSupplier[]>('po-suppliers');
+  const suppliers = keptSuppliers || NO_SUPPLIERS;
   useEffect(() => { fetchPoSuppliers().then(setSuppliers, () => undefined); }, []);
   const rates = useRates(quotes);
 
@@ -173,6 +175,7 @@ export const PurchasesPanel: React.FC<{
       </div>
 
       {/* Açık siparişler: gruplara ayrılmış liste (bilgisayarda tablo, telefonda satır) */}
+      {!ready && <OfflineNote />}
       {view === 'open' && (
         grouped.length === 0 ? !ready ? <ListWait /> : (
           <Empty icon={Truck} text={open.length ? 'Bu aramaya uyan sipariş yok.' : 'Açık sipariş yok. Tedarikçiye sipariş verdiğinizde "Sipariş gir" ile ekleyin; terminine göre hatırlatırız.'} />
@@ -1207,6 +1210,7 @@ const LateReasonForm: React.FC<{ o: PurchaseOrder; days: number; phone?: string;
  * Geciken siparişin sebebi yazılana kadar uygulamayı kilitler (yönetici olmayan takipçi). Çıkış: sebep ya da "Malzeme geldi".
  * Kayıt hata verirse (internet yok) 5 dakikalığına geçilebilir; yoksa kişi uygulamaya hiç giremezdi.
  */
+const NO_SUPPLIERS: PoSupplier[] = [];
 export const LateReasonGate: React.FC<{ orders: PurchaseOrder[]; meId: string; meName?: string; onSaved: (o: PurchaseOrder) => void }> = ({ orders, meId, meName, onSaved }) => {
   const list = lateReasonsOf(orders, meId);
   const o = list[0];
@@ -1707,7 +1711,7 @@ export const PoSuppliersPanel: React.FC<{
   const names = useMemo(() => new Map(people.map(p => [p.id, p.fullName])), [people]);
   const rates = useRates(quotes || []);
   const order = orderId ? orders.find(o => o.id === orderId) || null : null;
-  const [cards, setCards] = useState<PoSupplier[] | null>(null);
+  const [cards, setCards, cardsFresh] = useKept<PoSupplier[]>('po-suppliers');
   const [err, setErr] = useState('');
   const [q, setQ] = useState('');
   const dq = useDeferredValue(q);
@@ -1768,7 +1772,7 @@ export const PoSuppliersPanel: React.FC<{
         )}
       </div>
       {err && <div className="text-xs text-rose-700 bg-rose-50 rounded-lg px-3 py-2">{err}</div>}
-      {(!cards || !ready) && !err ? <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
+      {(!cards || (!ready && !orders.length) || (!cardsFresh && !rows.length)) && !err ? <div className="text-sm text-slate-400 inline-flex items-center gap-2 px-2"><Loader2 className="w-4 h-4 animate-spin" /> Yükleniyor…</div>
         : rows.length === 0 && err ? null : rows.length === 0 ? <Empty icon={Factory} text={q ? 'Bu aramaya uyan tedarikçi yok.' : 'Henüz tedarikçi yok. "Tedarikçi ekle" ile ekleyin.'} />
         : (
           <div className={`${card} overflow-hidden`}>
@@ -2131,7 +2135,8 @@ export const PurchaseOverlay: React.FC<{
   const people = fetched && fetched.length > given.length ? fetched : given;
   useEffect(() => { if (people.length < 2) fetchPurchaseAssignees().then(setFetched, () => undefined); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const names = useMemo(() => new Map(people.map(p => [p.id, p.fullName])), [people]);
-  const [suppliers, setSuppliers] = useState<PoSupplier[]>([]);
+  const [keptSuppliers, setSuppliers] = useKept<PoSupplier[]>('po-suppliers');
+  const suppliers = keptSuppliers || NO_SUPPLIERS;
   useEffect(() => { fetchPoSuppliers().then(setSuppliers, () => undefined); }, []);
   const rates = useRates(quotes);
   // "Bu teklifin diğer siparişleri"ne dokununca aynı pencerede o siparişe geçer

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { useKept } from '../lib/kept';
 import { Activity, Bell, BellOff, Check, ChevronDown, Copy, ExternalLink, History, KeyRound, Loader2, Pause, Play, Pencil, RefreshCw, ShieldCheck, ShieldOff, Smartphone, Trash2, Undo2, UserPlus, UserRound, Users, X } from 'lucide-react';
 import { ActivityLog, Quote } from '../types';
 import { FLAGS, Level, MODULES, PRESETS, Profile, createUser, levelOf, listProfiles, removeUser, renameUser, setUserPassword, updateProfile } from '../lib/access';
@@ -345,14 +346,18 @@ const AuditItem: React.FC<{ a: AuditRow; names: Map<string, string>; showActor: 
 const AuditList: React.FC<{ actor?: string; names: Map<string, string>; users?: Profile[]; onOpenQuote?: (id: string) => void; compact?: boolean }> = ({ actor: fixedActor, names, users, onOpenQuote, compact }) => {
   const [actor, setActor] = useState('');
   const [entity, setEntity] = useState('');
-  const [rows, setRows] = useState<AuditRow[] | null>(null);
+  const [loaded, setRows] = useState<AuditRow[] | null>(null);
+  // Süzgeçsiz ilk sayfanın son hâli hemen görünür
+  const [kept, keep] = useKept<AuditRow[]>('admin-audit');
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const who = fixedActor || actor || undefined;
+  const plain = !who && !entity;
+  const rows = loaded ?? (plain && kept?.length ? kept : null);
   useEffect(() => {
     setRows(null); setErr('');
-    fetchAudit({ actor: who, entity: entity || undefined }).then(r => { setRows(r); setMore(r.length >= 80); }).catch(e => { setErr(e?.message || 'Hareketler alınamadı.'); setRows([]); });
+    fetchAudit({ actor: who, entity: entity || undefined }).then(r => { setRows(r); if (plain) keep(r); setMore(r.length >= 80); }).catch(e => { setErr(e?.message || 'Hareketler alınamadı.'); setRows([]); });
   }, [who, entity]);
   const loadMore = () => {
     if (!rows?.length) return;
@@ -387,14 +392,16 @@ const AuditList: React.FC<{ actor?: string; names: Map<string, string>; users?: 
 /** Gönderilen bildirimler: kime, ne, kaç cihaza ulaştı */
 const NotifList: React.FC<{ user?: string; names: Map<string, string>; users?: Profile[]; onOpenQuote?: (id: string) => void; compact?: boolean }> = ({ user: fixedUser, names, users, onOpenQuote, compact }) => {
   const [user, setUser] = useState('');
-  const [rows, setRows] = useState<NotifRow[] | null>(null);
+  const [loaded, setRows] = useState<NotifRow[] | null>(null);
+  const [kept, keep] = useKept<NotifRow[]>('admin-notifs');
   const [more, setMore] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const who = fixedUser || user || undefined;
+  const rows = loaded ?? (!who && kept?.length ? kept : null);
   useEffect(() => {
     setRows(null); setErr('');
-    fetchNotifications({ user: who }).then(r => { setRows(r); setMore(r.length >= 80); }).catch(e => { setErr(e?.message || 'Bildirimler alınamadı.'); setRows([]); });
+    fetchNotifications({ user: who }).then(r => { setRows(r); if (!who) keep(r); setMore(r.length >= 80); }).catch(e => { setErr(e?.message || 'Bildirimler alınamadı.'); setRows([]); });
   }, [who]);
   const loadMore = () => {
     if (!rows?.length) return;
@@ -542,7 +549,7 @@ type DevFilter = UserDevice['status'] | 'all';
 
 /** Cihazlar: kim hangi cihazdan giriyor; onayla / onayı kaldır / engelle / adını değiştir / sil (sayfa açılınca tek sorgu) */
 const DeviceList: React.FC<{ users: Profile[]; names: Map<string, string>; onCount: (n: number) => void; demo?: UserDevice[] }> = ({ users, names, onCount, demo }) => {
-  const [rows, setRows] = useState<UserDevice[] | null>(demo || null);
+  const [rows, setRows] = useKept<UserDevice[]>('admin-devices', demo);
   const [filter, setFilter] = useState<DevFilter | null>(null);
   const [q, setQ] = useState('');
   const [busy, setBusy] = useState('');
@@ -683,7 +690,7 @@ type MainTab = 'people' | 'acts' | 'notifs' | 'devices';
 
 /** Yönetim: kişiler (yetki, hareket, bildirim, giriş, teklif), tüm hareketler ve tüm bildirimler (sadece yönetici görür) */
 export const AdminPanel: React.FC<{ meId: string; activities?: ActivityLog[]; newRequest?: number; demoUsers?: Profile[]; demoDevices?: UserDevice[]; initialTab?: MainTab; quotes?: Quote[]; onOpenQuote?: (id: string) => void }> = ({ meId, newRequest, demoUsers, demoDevices, initialTab, quotes = [], onOpenQuote }) => {
-  const [users, setUsers] = useState<Profile[] | null>(demoUsers || null);
+  const [users, setUsers] = useKept<Profile[]>('admin-users', demoUsers);
   const [main, setMain] = useState<MainTab>(initialTab || 'people');
   const [open, setOpen] = useState<string | null>(null);
   const [ptab, setPtab] = useState<PTab>('perms');

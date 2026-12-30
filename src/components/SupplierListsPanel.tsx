@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useKept } from '../lib/kept';
 import { CheckCircle2, ChevronDown, ChevronRight, FileUp, ImagePlus, Link2, Pencil, Loader2, Plus, Search, X, XCircle } from 'lucide-react';
 import { MaterialPicker } from './MaterialPicker';
 import { supabase } from '../lib/supabase';
@@ -200,7 +201,7 @@ export const SupplierListsPanel: React.FC<{ onOpen: (t: DetailTarget) => void }>
   const photo = useProductPhotos();
   // "Liste işlemleri": iskonto, liste bilgisi, logo, Excel, eşleştirme, silme (kapalı gelir)
   const [tools, setTools] = useState(false);
-  const [lists, setLists] = useState<SupplierList[] | null>(null);
+  const [lists, setLists] = useKept<SupplierList[]>('supplier-lists');
   const [active, setActive] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [items, setItems] = useState<SupplierItem[]>([]);

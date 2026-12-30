@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { onWake, refresher } from './wake';
+import { loadList, saveList } from './storage';
 
 const OVERLAP = 60_000; // aynı anda yazılan kayıt atlanmasın diye son 1 dakika yeniden okunur
 const LONG_GAP = 20 * 3600_000; // bu kadar uzak kalan cihaz listeyi baştan alır
@@ -17,6 +18,8 @@ export function useLiveList<T extends { updatedAt: string }>(enabled: boolean, s
   reloadAfterGap?: boolean;
   /** Her başarılı okumadan sonra (okumanın başladığı an) */
   done?: (startedAt: number) => void;
+  /** Son liste cihazda durur ve açılışta sunucu beklenmeden gösterilir (`seed`: eldekilere ekler, ezmez; `done` çağrılmaz) */
+  kept?: { name: string; owner: string; rows: T[]; seed: (rows: T[]) => void };
 }): () => void {
   const ref = useRef(src);
   ref.current = src;
@@ -33,6 +36,14 @@ export function useLiveList<T extends { updatedAt: string }>(enabled: boolean, s
     last.current = Date.now();
     s.done?.(startedAt);
   }));
+  const { name, owner, rows } = src.kept || {};
+  useEffect(() => {
+    if (!enabled || !name || !owner) return;
+    let off = false;
+    loadList<T[]>(name, owner).then(l => { if (!off && l?.length && !last.current) ref.current.kept?.seed(l); });
+    return () => { off = true; };
+  }, [enabled, name, owner]);
+  useEffect(() => { if (enabled && name && owner && rows && last.current) saveList(name, owner, rows); }, [enabled, name, owner, rows]);
   const refresh = useCallback(() => { if (enabled) job.run(); }, [enabled, job]);
 
   useEffect(() => {
