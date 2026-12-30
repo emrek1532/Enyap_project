@@ -232,7 +232,7 @@ export function buildSalesReport(input: {
     });
   });
   const prods: ProductRow[] = [...prod.values()].map(({ ids: _ids, ...g }) => g);
-  const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 10), byQty: prods.filter(p => p.unit === 'adet').sort((a, b) => b.qty - a.qty).slice(0, 10), itemN, count: prods.length };
+  const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 20), itemN, count: prods.length };
 
   // Satışa dönmeyenler
   const pending = qs.filter(x => isPendingQuote(x.q)), passive = qs.filter(x => isPassive(x.q));
@@ -244,7 +244,8 @@ export function buildSalesReport(input: {
     const g = reasonMap.get(label) || { label, n: 0, value: 0, list: [], known: label !== 'Diğer' };
     g.n++; g.value += x.v; g.list.push(x.q); reasonMap.set(label, g);
   });
-  const reasons = [...reasonMap.values()].sort((a, b) => Number(b.known) - Number(a.known) || b.value - a.value);
+  // Ayrı nedeni olmayanlar raporda "Diğer" diye değil, ne olduğu anlaşılır adla yazılır
+  const reasons = [...reasonMap.values()].sort((a, b) => Number(b.known) - Number(a.known) || b.value - a.value).map(g => (g.known ? g : { ...g, label: 'Neden yazılmamış' }));
   const open = {
     pendingN: pending.length, pendingAmt: sum(pending, x => x.v), passiveN: passive.length, passiveAmt: sum(passive, x => x.v),
     reasons,
@@ -299,17 +300,19 @@ export function buildSalesReport(input: {
   // Önümüzdeki dönem: yalnız rakamın gösterdiği fırsatlar; raporu hazırlayanın ağzından (kullanıcı istedi)
   const plan: PlanItem[] = [];
   const doneMonths = months.filter(m => m.ym < today.slice(0, 7) || to >= `${m.ym}-${lastDay(Number(m.ym.slice(0, 4)), Number(m.ym.slice(5, 7)))}`);
-  let base: { avg: number; last6: number } | null = null;
+  let base: { avg: number; last6: number; last6Text: string } | null = null;
   if (doneMonths.length >= 6) {
     const avg = ratio(sum(doneMonths, m => m.okAmt), doneMonths.length), l6 = ratio(sum(doneMonths.slice(-6), m => m.okAmt), 6);
-    base = { avg, last6: l6 };
-    plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Tamamlanan aylarda ortalama satış ${tl(avg)}, son 6 ayda ${tl(l6)}. Yeni hedefimi bu iki rakama göre belirleyeceğim.` });
+    const six = doneMonths.slice(-6), monthName = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1];
+    const last6Text = `${monthName(six[0].ym)}–${monthName(six[5].ym)}`;
+    base = { avg, last6: l6, last6Text };
+    plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Tamamlanan aylarda ortalama satış ${tl(avg)}, son 6 ayda (${last6Text}) ${tl(l6)}. Yeni hedefimi bu iki rakama göre belirleyeceğim.` });
   }
   // Kullanıcının sahadaki tespiti (nakliye, depo); Antalya'nın oranı genelin altındayken rakamıyla yazılır
   const ant = smallBy.get(foldName('Antalya')), others = { n: small.n - (ant?.n || 0), amt: small.amt - (ant?.amt || 0), okAmt: small.okAmt - (ant?.okAmt || 0) };
   const depot = !!ant && ant.n >= 10 && others.n > 0 && winRate(ant) < winRate(others);
   if (depot) {
-    plan.push({ title: "Antalya'da depo talebi", text: `Müşterilerim Antalya'da depomuzun olmasını istiyor. 1 milyon TL altındaki işlerde Antalya'ya verdiğim ${trNum(ant!.n)} teklifin tutarca ${pctOf(winRate(ant!))} satışa döndü, diğer şehirlerde bu oran ${pct(winRate(others))}. Antalya'da depo açılmasını öneriyorum.` });
+    plan.push({ title: "Antalya'da depo talebi", text: `Müşterilerim Antalya'da depomuzun olmasını istiyor; bu talebe dayanarak Antalya'da depo açılmasını öneriyorum. Ek bilgi: 1 milyon TL altındaki ${trNum(ant!.n)} Antalya teklifimin tutarca ${pctOf(winRate(ant!))} satışa döndü (diğer şehirlerin toplamında ${pct(winRate(others))}).` });
     plan.push({ title: 'Küçük müşteride nakliye farkı', text: 'Sahada gördüğüm, küçük çaplı müşterilerin genelde nakliye dahil fiyat veren firmaları tercih ettiği. Bu firmaların yanında fiyatımız yüksek kalıyor. Küçük siparişte nakliyeyi yeniden değerlendirmemizi öneriyorum.' });
   }
   if (open.pendingN) plan.push({ title: 'Karar bekleyen teklifler', text: `${trNum(open.pendingN)} teklifim (${tl(open.pendingAmt)}) hâlâ müşteride karar bekliyor. Önceliğim bu teklifleri sonuçlandırmak.` });
@@ -359,7 +362,7 @@ export function compareRows(p: NonNullable<SalesReport['prev']>): { label: strin
   return [
     row('Onaylanan satış', a.okAmt, b.okAmt, tl),
     row('Satışa dönen teklif', a.okN, b.okN, n),
-    { label: 'Satış oranı', a: one(wa), b: one(wb), d: `${pts >= 0 ? '+' : '−'}${trNum(Math.abs(pts), { maximumFractionDigits: 1 })} puan`, good: pts === 0 ? null : pts > 0 },
+    { label: 'Satış oranı (tutara göre)', a: one(wa), b: one(wb), d: `${pts >= 0 ? '+' : '−'}${trNum(Math.abs(pts), { maximumFractionDigits: 1 })} puan`, good: pts === 0 ? null : pts > 0 },
     row('Verilen teklif', a.n, b.n, n),
     row('Verilen teklif tutarı', a.amt, b.amt, tl),
     row('Ortalama satış (teklif başına)', ratio(a.okAmt, a.okN), ratio(b.okAmt, b.okN), tl),
