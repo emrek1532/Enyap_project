@@ -230,6 +230,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
   // Müşteri kartı raporun dönemiyle açılır: onaylanan tutar iki yerde aynı çıkar
   const cardRange: CardRange | undefined = period.kind === 'all' ? undefined : { key: period.kind === 'year' ? String(period.year) : 'custom', from: r.from, to: r.to };
   const firms = useMemo(() => { const f = foldName(q); return f ? r.firms.filter(x => foldName(x.name).includes(f) || foldName(x.city).includes(f)) : r.firms; }, [r.firms, q]);
+  const [byQty, setByQty] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
   const many = r.months.length > 14;
   const showQuotes = (l: Quote[]) => [...l].sort((a, b) => r.amountOf(b) - r.amountOf(a)).slice(0, 15);
@@ -389,8 +390,9 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
           <Section name="Şehirler" title={r.headline.cities}>
             <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, satış oranı ${pct(winRate(c))}` }))} />
           </Section>
-          <Section name="Ürünler" title="En çok satan 20 ürün">
-            <Bars rows={r.products.byValue.map((p, i) => ({ key: p.label + i, label: p.label, value: p.value, right: tl(p.value), sub: `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}, ${trNum(p.n)} teklif` }))} />
+          <Section name="Ürünler" title="En çok satan 10 ürün" right={
+            <div className="flex rounded-xl border border-[#DCE6F0] p-0.5 text-sm font-bold">{[false, true].map(v => <button key={String(v)} type="button" aria-pressed={byQty === v} onClick={() => setByQty(v)} className={`h-9 px-3 rounded-[10px] ${byQty === v ? 'bg-[#0B2343] text-white' : 'text-[#17365D]'}`}>{v ? 'Adet' : 'Tutar'}</button>)}</div>}>
+            <Bars key={String(byQty)} rows={(byQty ? r.products.byQty : r.products.byValue).map((p, i) => { const qty = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`; return { key: p.label + i, label: p.label, value: byQty ? p.qty : p.value, right: byQty ? qty : tl(p.value), sub: `${byQty ? tl(p.value) : qty}, ${trNum(p.n)} teklif` }; })} />
           </Section>
         </div>
 

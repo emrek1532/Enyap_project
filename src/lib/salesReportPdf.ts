@@ -379,7 +379,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   pdf.setProperties({ title: `Enyap Isı ${r.title}`, author: o.by.name, creator: 'Enyap Isı' });
   const [, logo, banner] = await Promise.all([addJakarta(pdf), crop('/teklif-logo.jpg', 0, 0, 1, 2264 / 687), coverBanner()]);
   const k = new Kit(pdf);
-  if (k.missing(r.products.byValue.map(p => p.label).concat(r.firms.map(f => f.name), r.cities.map(c => c.label), r.categories.map(c => c.label), o.note || '', o.by.name, o.by.title))) await addArimo(pdf);
+  if (k.missing([...r.products.byValue, ...r.products.byQty].map(p => p.label).concat(r.firms.map(f => f.name), r.cities.map(c => c.label), r.categories.map(c => c.label), o.note || '', o.by.name, o.by.title))) await addArimo(pdf);
   const on = (p: PdfPart) => !o.parts || o.parts.includes(p);
   cover(k, r, o, banner);
 
@@ -505,17 +505,21 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   // ---- Ürünler ----
   if (on('products') && r.products.byValue.length) {
     let y = page('Ürünlere Göre Satış');
-    const list = r.products.byValue, rh = Math.min(12.6, (BOT - y - 17.5) / list.length), max = list[0].value;
-    k.card(L, y, CW, 17.5 + rh * list.length);
-    let ty = head(k, 'box', IX, y + 4, 'En çok satan ürünler', `En çok ciro getiren ${list.length} ürün; onaylanan tekliflerin kalemlerinden, KDV dahil.`, true) + 0.6;
-    list.forEach((p, i) => {
-      const cy = ty + rh / 2, right = tl(p.value), info = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit} · ${trNum(p.n)} teklif`;
-      k.rect(IX, cy - 2.7, 5.4, 5.4, i < 3 ? TEAL : TRACK, 1.4); k.mid(String(i + 1), IX + 2.7, cy, { size: 7.4, w: 'bold', color: i < 3 ? WHITE : NAVY, align: 'center' });
-      const rw = k.width(right, 8.6, 'bold'), iw = k.width(info, 7.2), name = k.fit(p.label, IW - 8 - rw - iw - 7, 8.2, 'semi');
-      k.mid(name, IX + 8, cy - 1.7, { size: 8.2, w: 'semi' }); k.mid(info, IX + 8 + k.width(name, 8.2, 'semi') + 2.5, cy - 1.7, { size: 7.2, color: MUTE });
-      k.mid(right, IX + IW, cy - 1.7, { size: 8.6, w: 'bold', align: 'right' });
-      k.bar(IX + 8, cy + 2.4, IW - 8, p.value / max, TEAL, 1.7);
-      ty += rh;
+    const sets = ([[r.products.byValue, 'En çok satan ürünler (tutar bazında)', 'En çok ciro getiren 10 ürün; onaylanan tekliflerin kalemlerinden, KDV dahil.', TEAL, false], [r.products.byQty, 'En çok satan ürünler (miktar bazında)', 'En çok adet satılan 10 ürün; yalnız birimi adet olan kalemler sayılır.', BLUE, true]] as [typeof r.products.byValue, string, string, string, boolean][]).filter(s => s[0].length);
+    const avail = (BOT - y - GAP * (sets.length - 1) - 17.5 * sets.length) / sets.reduce((a, s) => a + s[0].length, 0), rh = Math.min(11.6, avail);
+    sets.forEach(([list, title, sub, color, qty]) => {
+      const h = 17.5 + rh * list.length, max = qty ? list[0].qty : list[0].value; k.card(L, y, CW, h);
+      let ty = head(k, 'box', IX, y + 4, title, sub, !qty) + 0.6;
+      list.forEach((p, i) => {
+        const cy = ty + rh / 2, amount = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`, right = qty ? amount : tl(p.value), info = `${qty ? tl(p.value) : amount} · ${trNum(p.n)} teklif`;
+        k.rect(IX, cy - 2.7, 5.4, 5.4, i < 3 ? color : TRACK, 1.4); k.mid(String(i + 1), IX + 2.7, cy, { size: 7.4, w: 'bold', color: i < 3 ? WHITE : NAVY, align: 'center' });
+        const rw = k.width(right, 8.6, 'bold'), iw = k.width(info, 7.2), name = k.fit(p.label, IW - 8 - rw - iw - 7, 8.2, 'semi');
+        k.mid(name, IX + 8, cy - 1.7, { size: 8.2, w: 'semi' }); k.mid(info, IX + 8 + k.width(name, 8.2, 'semi') + 2.5, cy - 1.7, { size: 7.2, color: MUTE });
+        k.mid(right, IX + IW, cy - 1.7, { size: 8.6, w: 'bold', align: 'right' });
+        k.bar(IX + 8, cy + 2.4, IW - 8, (qty ? p.qty : p.value) / max, color, 1.7);
+        ty += rh;
+      });
+      y += h + GAP;
     });
   }
 
@@ -586,8 +590,8 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     if (r.base) {
       k.fade(L, y, CW, 21, NAVY, BLUE);
       k.icon('trend', L + 6, y + 6.7, 7.6, WHITE);
-      k.text(r.period.kind === 'year' ? `${r.period.year + 1} satış hedefi` : 'Yeni satış hedefi', L + 18, y + 10, { size: 14.5, w: 'bold', color: WHITE }); k.text('Hedefimi bu ortalamalara göre belirleyeceğim.', L + 18, y + 15, { size: 7.8, color: '#D5E6F5' });
-      ([['Tamamlanan ayların ortalaması', r.base.avg], [`Son 6 ay (${r.base.last6Text})`, r.base.last6]] as [string, number][]).forEach(([a, v], i) => { const x = L + 98 + i * 49; k.rect(x - 4, y + 5, 0.5, 11, '#5FD9C6'); k.text(a, x, y + 8.6, { size: 7.4, color: '#D5E6F5' }); k.text(tl(v), x, y + 14.6, { size: 12, w: 'bold', color: WHITE }); });
+      k.text(r.period.kind === 'year' ? `${r.period.year} aylık satışım` : 'Aylık satışım', L + 18, y + 10, { size: 14.5, w: 'bold', color: WHITE }); k.text(`${r.period.kind === 'year' ? `${r.period.year + 1}` : 'Yeni'} hedefimi bu rakamlara göre belirleyeceğim.`, L + 18, y + 15, { size: 7.8, color: '#D5E6F5' });
+      ([[`${r.base.allText} (${r.base.allN} ay) ortalaması`, r.base.avg], [`Son 6 ay (${r.base.last6Text}) ortalaması`, r.base.last6]] as [string, number][]).forEach(([a, v], i) => { const x = L + 98 + i * 49; k.rect(x - 4, y + 5, 0.5, 11, '#5FD9C6'); k.text(a, x, y + 8.6, { size: 7.4, color: '#D5E6F5' }); k.text(`${tl(v)} / ay`, x, y + 14.6, { size: 12, w: 'bold', color: WHITE }); });
       y += 21 + GAP;
     }
     const noteL = r.notes.map(n => k.lines(n, CW - 2, 7.8).length), noteH = 6.5 + noteL.reduce((a, n) => a + n * 3.8 + 0.7, 0);
