@@ -236,7 +236,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
   const facts: { label: string; value: string; sub: string; list: ListKey }[] = [
     { label: 'Verilen teklif', value: tl(cur.amt), sub: `${trNum(cur.n)} teklif, ${trNum(cur.firms)} firma`, list: 'quotes' },
-    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · tutar oranı ${pct(r.winAmt)}`, list: 'approved' },
+    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · satış oranı ${pct(r.winAmt)}`, list: 'approved' },
     { label: 'Tahsilat', value: tl(cur.col), sub: `${trNum(cur.colN)} kayıt`, list: 'collections' },
     { label: 'Karar bekleyen', value: tl(open.pendingAmt), sub: `${trNum(open.pendingN)} teklif`, list: 'pending' },
     { label: 'Saha harcaması', value: tl(cur.exp), sub: `${trNum(cur.expN)} kayıt`, list: 'expenses' },
@@ -387,7 +387,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
         <div className="grid gap-3 lg:gap-4 lg:grid-cols-2">
           <Section name="Şehirler" title={r.headline.cities}>
-            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, tutar oranı ${pct(winRate(c))}` }))} />
+            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, satış oranı ${pct(winRate(c))}` }))} />
           </Section>
           <Section name="Ürünler" title="En çok satan 20 ürün">
             <Bars rows={r.products.byValue.map((p, i) => ({ key: p.label + i, label: p.label, value: p.value, right: tl(p.value), sub: `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}, ${trNum(p.n)} teklif` }))} />
@@ -397,7 +397,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
         <Section name="Satışa dönmeyen teklifler" title={r.headline.sizes}>
           <div className="grid gap-8 lg:grid-cols-2">
             <div className="min-w-0">
-              <h4 className="mb-3 text-sm font-bold text-[#0B2343]">İş büyüklüğüne göre tutar oranı</h4>
+              <h4 className="mb-3 text-sm font-bold text-[#0B2343]">İş büyüklüğüne göre satış oranı</h4>
               <Bars full={1} rows={r.sizes.map(s => ({ key: s.label, label: s.label, value: winRate(s), right: s.n ? pct(winRate(s)) : '–', sub: `${trNum(s.n)} teklif, ${trNum(s.okN)} satış · ${tl(s.okAmt)}` }))} />
             </div>
             <div className="min-w-0">
