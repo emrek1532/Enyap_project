@@ -1369,7 +1369,7 @@ function Portal({ session, profile }: { session: Session; profile: Profile }) {
               onOpenQuoteOver={showQuote}
               onShowQuote={showQuote}
               canAdd={{ quote: can(profile, 'quotes', 'edit'), collection: can(profile, 'collections', 'edit'), expense: can(profile, 'expenses', 'edit') }}
-              onNewQuote={() => setIsNewQuoteOpen(true)}
+              onNewRequest={() => { setSharedReq({}); setActiveTab('requests'); }}
               onNewCollection={() => { setLedgerStartNew('collections'); setActiveTab('collections'); }}
               onNewExpense={() => { setLedgerStartNew('expenses'); setActiveTab('expenses'); }}
               onOpenCustomer={name => { setFocusCustomer(name); setActiveTab('customers'); }}

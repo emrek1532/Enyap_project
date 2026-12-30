@@ -3,7 +3,7 @@ import { VersionButton } from './UpdateBanner';
 import { trNum } from '../lib/num';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { dayOf } from '../lib/dates';
-import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, FileText, Receipt, Search, Wallet, X, BarChart3, FilePlus2, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
+import { ArrowRight, ClipboardList, CalendarDays, Check, ChevronLeft, ChevronRight, Clock, FileText, Receipt, Search, Wallet, X, BarChart3, TrendingDown, TrendingUp, Target, Percent, Inbox, PauseCircle, Phone, Zap, History, ArrowDownLeft, BellRing, Package, Layers, Coins, Truck, ListChecks, PackageCheck, CalendarClock, Sun, DollarSign, UserX } from 'lucide-react';
 import { Collection, Customer, Expense, Quote, QuoteStatus, SyncStatus } from '../types';
 import { PENDING_STATUSES, quoteNo, viewStatus, isPendingQuote, quoteAgeInDays, plusDays, isReviseAsked } from '../lib/quoteRules';
 import { localDay } from '../lib/dates';
@@ -74,7 +74,8 @@ export const SimpleHome: React.FC<{
   /** Teklif penceresini ana sayfadaki pencerenin üstünde açar (sayfa değişmez) */
   onOpenQuoteOver?: (q: Quote) => void;
   canAdd: { quote: boolean; collection: boolean; expense: boolean };
-  onNewQuote: () => void;
+  /** Hızlı İşlemler "Yeni Talep": Talepler açılır, Talep gir formu gelir */
+  onNewRequest: () => void;
   onNewCollection: () => void;
   onNewExpense: () => void;
   onOpenCustomer?: (name: string) => void;
@@ -103,7 +104,7 @@ export const SimpleHome: React.FC<{
   launcher?: { apps: LaunchApp[]; notifs?: HomeNotif[]; onOpenNotifs?: () => void; onOpenApp: (id: string) => void;
     /** Yeni kartlar (v1.47.0; Düzenle'den kapatılabilir) */
     draft?: Omit<DraftData, 'target'> };
-}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, onOpenQuoteOver, canAdd, onNewQuote, onNewCollection, onNewExpense, onOpenCustomer, userName, onOpenTool, onSignOut, userEmail }) => {
+}> = ({ launcher, purchases, meId, onOpenPurchase, onSetStatus, reviewQuotes = [], myRequests = [], onOpenRequest, quotes, customers, showBalances, collections, expenses, sections, onOpen, onOpenQuotes, onOpenQuote, onShowQuote, onOpenQuoteOver, canAdd, onNewRequest, onNewCollection, onNewExpense, onOpenCustomer, userName, onOpenTool, onSignOut, userEmail }) => {
   const rates = useRates(quotes);
   const [targets] = useSetting<Targets>('targets', { sales: 0, collection: 0 });
   const now = new Date();
@@ -281,7 +282,7 @@ export const SimpleHome: React.FC<{
 
   const hasInbox = myRequests.length > 0 || reviewQuotes.length > 0;
   const quick = [
-    canAdd.quote && { key: 'q', label: 'Yeni Teklif', icon: FilePlus2, on: onNewQuote, tone: 'from-[#D9ECFB] to-[#F1F6FC] text-[#006DBB]', ring: 'bg-white/80' },
+    canAdd.quote && { key: 'q', label: 'Yeni Talep', icon: Inbox, on: onNewRequest, tone: 'from-[#D9ECFB] to-[#F1F6FC] text-[#006DBB]', ring: 'bg-white/80' },
     sections.includes('materials') && { key: 'm', label: 'Malzemeler', icon: Package, on: () => onOpen('materials'), tone: 'from-[#D3F2EC] to-[#EEFAF7] text-[#00B49A]', ring: 'bg-white/80' },
     canAdd.collection && { key: 'c', label: 'Tahsilat', icon: Wallet, on: onNewCollection, tone: 'from-[#D3EEFB] to-[#EFF9FE] text-[#009FE3]', ring: 'bg-white/80' },
     canAdd.expense && { key: 'e', label: 'Harcama', icon: Receipt, on: onNewExpense, tone: 'from-[#D8F1F0] to-[#F0F9FA] text-[#008F79]', ring: 'bg-white/80' },
