@@ -112,11 +112,14 @@ export function SuggestInput<T>({
         : { position: 'fixed', left, width, top: r.bottom + 2, maxHeight, zIndex: 80, display: 'flex', flexDirection: 'column' });
     };
     place();
+    // Pencere açılırken kutuya odaklanınca ölçü animasyonun ortasında alınıyor; pencere yerine oturunca yeniden ölç
+    window.addEventListener('animationend', place, true);
     window.addEventListener('scroll', place, true);
     window.addEventListener('resize', place);
     window.visualViewport?.addEventListener('resize', place);
     window.visualViewport?.addEventListener('scroll', place);
     return () => {
+      window.removeEventListener('animationend', place, true);
       window.removeEventListener('scroll', place, true);
       window.removeEventListener('resize', place);
       window.visualViewport?.removeEventListener('resize', place);
