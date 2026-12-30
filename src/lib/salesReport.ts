@@ -362,7 +362,7 @@ export function compareRows(p: NonNullable<SalesReport['prev']>): { label: strin
   return [
     row('Onaylanan satış', a.okAmt, b.okAmt, tl),
     row('Satışa dönen teklif', a.okN, b.okN, n),
-    { label: 'Satış oranı (tutara göre)', a: one(wa), b: one(wb), d: `${pts >= 0 ? '+' : '−'}${trNum(Math.abs(pts), { maximumFractionDigits: 1 })} puan`, good: pts === 0 ? null : pts > 0 },
+    { label: 'Satış oranı', a: one(wa), b: one(wb), d: `${pts >= 0 ? '+' : '−'}${trNum(Math.abs(pts), { maximumFractionDigits: 1 })} puan`, good: pts === 0 ? null : pts > 0 },
     row('Verilen teklif', a.n, b.n, n),
     row('Verilen teklif tutarı', a.amt, b.amt, tl),
     row('Ortalama satış (teklif başına)', ratio(a.okAmt, a.okN), ratio(b.okAmt, b.okN), tl),
