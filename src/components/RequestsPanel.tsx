@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Camera, CheckCircle2, PencilLine, RotateCcw, ShieldCheck, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, Inbox, Loader2, Paperclip, Send, Trash2, X } from 'lucide-react';
 import { ReviseForm, reviseApprovedHint } from './ReviseForm';
 import type { Customer, Quote } from '../types';
-import { ListWait, listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
+import { ListWait, OfflineNote, listCard, SearchBox, UnderlineTabs, NewButton } from './ListUI';
 import { foldTr } from '../lib/materials';
 import { findCustomer } from '../lib/customers';
 import { SuggestInput } from './SuggestInput';
@@ -196,6 +196,7 @@ export const RequestsPanel: React.FC<{
         ]} />
       )}
       {!list.length && !ready && <ListWait />}
+      {!!list.length && !ready && <OfflineNote />}
       {!list.length && ready && (
         <div className="py-10 text-center text-sm text-slate-500">
           <Inbox className="w-8 h-8 mx-auto mb-2 text-slate-300" />

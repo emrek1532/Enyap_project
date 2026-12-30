@@ -22,6 +22,9 @@ export const useWide = (from: Bp = 'xl') => {
 export const ListWait: React.FC<{ className?: string }> = ({ className = 'py-10' }) => (
   <p role="status" className={`${className} text-center text-sm text-slate-500`}>{navigator.onLine ? 'Yükleniyor…' : 'İnternet yok; liste bağlantı gelince yüklenir.'}</p>
 );
+/** İnternet yokken cihazdaki son liste gösterildiğinde */
+export const OfflineNote: React.FC = () => (navigator.onLine ? null
+  : <p role="status" className="text-center text-xs text-slate-500">İnternet yok; en son inen liste gösteriliyor.</p>);
 /**
  * Sayfa ilk açılırken yalnız ekrana sığan satırlar çizilir (geçiş takılmasın), kalanlar geçiş bitince eklenir.
  * Sonraki sayfa / süzgeç değişikliklerinde hep tamamı çizilir.

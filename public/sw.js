@@ -203,7 +203,7 @@ const logPush = (d) => (logging = logging.then(async () => {
   const c = await caches.open(SHARE_CACHE);
   const hit = await c.match('/pushes');
   const old = hit ? await hit.json().catch(() => []) : [];
-  await c.put('/pushes', new Response(JSON.stringify([...old, { url: d.url || '/', title: d.title || '', at: Date.now() }].slice(-30))));
+  await c.put('/pushes', new Response(JSON.stringify([...old, { url: d.url || '/', title: d.title || '', body: d.body || '', tag: d.tag || '', at: Date.now() }].slice(-30))));
 }).catch(() => undefined));
 
 // Bildirim (teklif hatırlatma): sunucudan gelir, uygulama kapalıyken de gösterilir

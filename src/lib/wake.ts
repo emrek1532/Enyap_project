@@ -83,14 +83,14 @@ export function joinLive(ch: RealtimeChannel, onStatus?: (status: string) => voi
 }
 
 /** Ekranda duran bildirimler (ağ beklenmez): kırmızı işaret veri inmeden yanabilsin */
-export async function shownNotifications(): Promise<{ url: string; at: number; close: () => void }[]> {
+export async function shownNotifications(): Promise<(PushSeen & { close: () => void })[]> {
   try {
     const reg = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : undefined;
-    return ((await reg?.getNotifications()) || []).map(n => ({ url: String(n.data?.url || ''), at: Number(n.data?.at) || (n as Notification & { timestamp?: number }).timestamp || 0, close: () => n.close() }));
+    return ((await reg?.getNotifications()) || []).map(n => ({ url: String(n.data?.url || ''), title: n.title, body: n.body, tag: n.tag, at: Number(n.data?.at) || (n as Notification & { timestamp?: number }).timestamp || 0, close: () => n.close() }));
   } catch { return []; }
 }
 
-export interface PushSeen { url: string; at: number; title?: string }
+export interface PushSeen { url: string; at: number; title?: string; body?: string; tag?: string }
 /** `since`ten sonra bu cihaza düşen bildirimler: ekranda duranlar + service worker'ın yazdıkları (kaydırılıp kapatılanlar da) */
 export async function recentPushes(since: number): Promise<PushSeen[]> {
   let log: PushSeen[] = [];

@@ -2,6 +2,10 @@ import { AppData, Quote } from '../types';
 import type { PendingOp } from './db';
 import type { QuoteRequest } from './requests';
 
+/** Bellekte tutulan sayfa listeleri (lib/kept.ts) */
+export const keptMemory = new Map<string, unknown>();
+const clearKept = () => keptMemory.clear();
+
 const LOCAL_STORAGE_KEY = 'enyap_isi_portal_db_v1';
 const OUTBOX_KEY = 'enyap_isi_outbox_v1';
 
@@ -104,7 +108,7 @@ export function saveLocalData(data: AppData): void {
 
 if (typeof window !== 'undefined') {
   // Uygulama arka plana geçerken bekleyen yazmayı hemen yap
-  const now = () => { clearTimeout(saveTimer); flush(); };
+  const now = () => { clearTimeout(saveTimer); flush(); flushLists(); };
   window.addEventListener('pagehide', now);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') now(); });
 }
@@ -135,6 +139,32 @@ export function loadLocalRequest(uid: string, id: string): QuoteRequest | null {
     const c: { uid: string; list: QuoteRequest[] } | null = JSON.parse(localStorage.getItem(REQ_KEY) || 'null');
     return (c?.uid === uid && c.list.find(r => r.id === id)) || null;
   } catch { return null; }
+}
+
+/**
+ * Sayfa listelerinin son hâli (Talepler, Satın Alma, sohbet, makbuzlar…): açılışta sunucu beklenmeden gösterilir,
+ * liste inince yerine geçer. Kişiye ve sürüme bağlıdır, çıkışta silinir. Tam bilgi sayılmaz: 0, borç, "yok" buradan yazılmaz.
+ */
+const listTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>();
+const LIST = 'list-';
+const stamp = (owner: string) => `${owner}|${__APP_VERSION__}`;
+export function saveList(name: string, owner: string, value: unknown): void {
+  clearTimeout(listTimers.get(name)?.timer);
+  const run = () => { listTimers.delete(name); idbPut(LIST + name, { owner: stamp(owner), value }).catch(() => undefined); };
+  listTimers.set(name, { run, timer: setTimeout(run, 1000) });
+}
+export async function loadList<T>(name: string, owner: string): Promise<T | null> {
+  try {
+    const v = await idbGet<{ owner: string; value: T }>(LIST + name);
+    return v?.owner === stamp(owner) ? v.value : null;
+  } catch { return null; }
+}
+const flushLists = () => [...listTimers.values()].forEach(x => { clearTimeout(x.timer); x.run(); });
+async function clearLists() {
+  listTimers.forEach(x => clearTimeout(x.timer));
+  listTimers.clear();
+  const d = await db();
+  d.transaction(IDB_STORE, 'readwrite').objectStore(IDB_STORE).delete(IDBKeyRange.bound(LIST, LIST + '\uffff'));
 }
 
 /** Çevrimdışıyken sunucuya yazılamayan değişiklikler kuyruğu */
@@ -170,6 +200,8 @@ export function clearLocalCache(): void {
   localStorage.removeItem(OUTBOX_KEY);
   clearTimeout(reqTimer);
   idbPut(IDB_KEY, undefined).catch(() => undefined);
+  clearKept();
+  clearLists().catch(() => undefined);
   localStorage.removeItem(REQ_KEY);
   if (typeof caches !== 'undefined') caches.open('enyap-share').then(c => c.delete('/pushes')).catch(() => undefined);
 }
