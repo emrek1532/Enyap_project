@@ -230,21 +230,20 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
   // Müşteri kartı raporun dönemiyle açılır: onaylanan tutar iki yerde aynı çıkar
   const cardRange: CardRange | undefined = period.kind === 'all' ? undefined : { key: period.kind === 'year' ? String(period.year) : 'custom', from: r.from, to: r.to };
   const firms = useMemo(() => { const f = foldName(q); return f ? r.firms.filter(x => foldName(x.name).includes(f) || foldName(x.city).includes(f)) : r.firms; }, [r.firms, q]);
-  const [byQty, setByQty] = useState(false);
   const [reason, setReason] = useState<string | null>(null);
   const many = r.months.length > 14;
   const showQuotes = (l: Quote[]) => [...l].sort((a, b) => r.amountOf(b) - r.amountOf(a)).slice(0, 15);
 
   const facts: { label: string; value: string; sub: string; list: ListKey }[] = [
     { label: 'Verilen teklif', value: tl(cur.amt), sub: `${trNum(cur.n)} teklif, ${trNum(cur.firms)} firma`, list: 'quotes' },
-    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · satış oranı ${pct(r.winAmt)}`, list: 'approved' },
+    { label: 'Satışa dönen', value: trNum(cur.okN), sub: `teklif · tutar oranı ${pct(r.winAmt)}`, list: 'approved' },
     { label: 'Tahsilat', value: tl(cur.col), sub: `${trNum(cur.colN)} kayıt`, list: 'collections' },
     { label: 'Karar bekleyen', value: tl(open.pendingAmt), sub: `${trNum(open.pendingN)} teklif`, list: 'pending' },
     { label: 'Saha harcaması', value: tl(cur.exp), sub: `${trNum(cur.expN)} kayıt`, list: 'expenses' },
   ];
   const status = [
     { label: 'Satışa döndü', n: cur.okN, v: cur.okAmt, c: BLUE }, { label: 'Karar bekliyor', n: open.pendingN, v: open.pendingAmt, c: '#6FB1E0' },
-    { label: 'Beklenmiyor', n: open.passiveN, v: open.passiveAmt, c: '#C3CEDA' },
+    { label: 'Satışı beklenmiyor', n: open.passiveN, v: open.passiveAmt, c: '#C3CEDA' },
   ].filter(x => x.n);
 
   return (
@@ -388,18 +387,17 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
 
         <div className="grid gap-3 lg:gap-4 lg:grid-cols-2">
           <Section name="Şehirler" title={r.headline.cities}>
-            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, oran ${pct(winRate(c))}` }))} />
+            <Bars rows={r.cities.map(c => ({ key: c.label, label: c.label, value: c.okAmt, right: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, tutar oranı ${pct(winRate(c))}` }))} />
           </Section>
-          <Section name="Ürünler" title="En çok satan 10 ürün" right={
-            <div className="flex rounded-xl border border-[#DCE6F0] p-0.5 text-sm font-bold">{[false, true].map(v => <button key={String(v)} type="button" aria-pressed={byQty === v} onClick={() => setByQty(v)} className={`h-9 px-3 rounded-[10px] ${byQty === v ? 'bg-[#0B2343] text-white' : 'text-[#17365D]'}`}>{v ? 'Adet' : 'Tutar'}</button>)}</div>}>
-            <Bars key={String(byQty)} rows={(byQty ? r.products.byQty : r.products.byValue).map((p, i) => { const qty = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`; return { key: p.label + i, label: p.label, value: byQty ? p.qty : p.value, right: byQty ? qty : tl(p.value), sub: `${byQty ? tl(p.value) : qty}, ${trNum(p.n)} teklif` }; })} />
+          <Section name="Ürünler" title="En çok satan 20 ürün">
+            <Bars rows={r.products.byValue.map((p, i) => ({ key: p.label + i, label: p.label, value: p.value, right: tl(p.value), sub: `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}, ${trNum(p.n)} teklif` }))} />
           </Section>
         </div>
 
         <Section name="Satışa dönmeyen teklifler" title={r.headline.sizes}>
           <div className="grid gap-8 lg:grid-cols-2">
             <div className="min-w-0">
-              <h4 className="mb-3 text-sm font-bold text-[#0B2343]">İş büyüklüğüne göre satış oranı</h4>
+              <h4 className="mb-3 text-sm font-bold text-[#0B2343]">İş büyüklüğüne göre tutar oranı</h4>
               <Bars full={1} rows={r.sizes.map(s => ({ key: s.label, label: s.label, value: winRate(s), right: s.n ? pct(winRate(s)) : '–', sub: `${trNum(s.n)} teklif, ${trNum(s.okN)} satış · ${tl(s.okAmt)}` }))} />
             </div>
             <div className="min-w-0">
@@ -407,7 +405,7 @@ export const ReportsPanel: React.FC<ReportsPanelProps> = ({ quotes, collections,
               <div className="flex gap-0.5 h-7">{status.map(s => <i key={s.label} title={`${s.label}: ${tl(s.v)}`} className="rounded" style={{ background: s.c, flex: `${Math.max(0.004, ratio(s.v, cur.amt))} 1 0` }} />)}</div>
               <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">{status.map(s => <div key={s.label}><dt className="flex items-center gap-1.5 text-xs text-[#334E6E]"><i className="w-2.5 h-2.5 rounded-[3px]" style={{ background: s.c }} />{s.label}</dt><dd className="font-bold text-[#0B2343] tabular-nums">{tl(s.v)}</dd><dd className="text-xs text-[#5E7491]">{trNum(s.n)} teklif, {pct(ratio(s.v, cur.amt))}</dd></div>)}</dl>
               {open.reasons.length > 0 && <>
-                <h4 className="mt-6 mb-1 text-sm font-bold text-[#0B2343]">Artık beklenmeyen tekliflerin nedeni</h4>
+                <h4 className="mt-6 mb-1 text-sm font-bold text-[#0B2343]">Satışı beklenmeyen tekliflerin nedeni</h4>
                 <div className="divide-y divide-[#E8EEF5]">
                   {open.reasons.map(g => (
                     <div key={g.label}>

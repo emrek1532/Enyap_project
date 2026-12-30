@@ -14,7 +14,7 @@ import { trMoney, trNum } from './num';
 import { REPORT_ICONS, ReportIcon } from './reportIcons';
 import { MONTHS, MonthRow, PartRow, PdfPart, SalesReport, compact, compareRows, deltaShort, pct, ratio, tl, trDate, winRate } from './salesReport';
 
-const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', RED = '#DC5F65', PALE = '#BBD5EA';
+const NAVY = '#102A4E', BLUE = '#0879BF', TEAL = '#07A892', SKY = '#66B3E6', GREY = '#B7C8DB', PALE = '#BBD5EA';
 const TEXT = '#33496A', MUTE = '#63768F', EDGE = '#DCE7F2', LINE = '#E8EEF5', SOFT = '#F3F8FD', TRACK = '#E9EFF5';
 const GOOD = '#00806C', BAD = '#C2410C', WHITE = '#FFFFFF';
 const W = 210, H = 297, L = 9, R = W - 9, CW = R - L, TOP = 20, BOT = 283.5, GAP = 3.2;
@@ -379,7 +379,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   pdf.setProperties({ title: `Enyap Isı ${r.title}`, author: o.by.name, creator: 'Enyap Isı' });
   const [, logo, banner] = await Promise.all([addJakarta(pdf), crop('/teklif-logo.jpg', 0, 0, 1, 2264 / 687), coverBanner()]);
   const k = new Kit(pdf);
-  if (k.missing([...r.products.byValue, ...r.products.byQty].map(p => p.label).concat(r.firms.map(f => f.name), r.cities.map(c => c.label), r.categories.map(c => c.label), o.note || '', o.by.name, o.by.title))) await addArimo(pdf);
+  if (k.missing(r.products.byValue.map(p => p.label).concat(r.firms.map(f => f.name), r.cities.map(c => c.label), r.categories.map(c => c.label), o.note || '', o.by.name, o.by.title))) await addArimo(pdf);
   const on = (p: PdfPart) => !o.parts || o.parts.includes(p);
   cover(k, r, o, banner);
 
@@ -425,9 +425,9 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     }
     const rows = r.months.slice(-30), h = BOT - y, y0 = y + 15.5, rh = Math.min(9.4, (h - 15.5 - 6.6 - 4) / (rows.length + 1));
     k.card(L, y, CW, 15.5 + 6.6 + rh * (rows.length + 1) + 4);
-    head(k, 'calendar', IX, y + 4, 'Aylık özet', `Oran: onaylanan satışın verilen teklif tutarına oranı. Tutarlar TL${many > rows.length ? `. Son ${rows.length} ay` : ''}`, true);
+    head(k, 'calendar', IX, y + 4, 'Aylık özet', `Tutar oranı: onaylanan satışın verilen teklif tutarına oranı. Tutarlar TL${many > rows.length ? `. Son ${rows.length} ay` : ''}`, true);
     const line = (label: string, m: { n: number; okN: number; amt: number; okAmt: number; col: number; exp: number }) => [label, trNum(m.n), trNum(m.okN), m.amt > 0 ? pct(winRate(m)) : '–', trMoney(m.amt), trMoney(m.okAmt), trMoney(m.col), trMoney(m.exp)];
-    table(k, IX, y0, IW, [{ label: 'Ay', x: IX + 2.5, w: 'semi' }, { label: 'Teklif', x: IX + 36, right: true, color: TEXT }, { label: 'Satış', x: IX + 47, right: true, color: TEXT }, { label: 'Oran', x: IX + 59, right: true, w: 'bold' }, { label: 'Teklif tutarı', x: IX + 91, right: true, color: TEXT }, { label: 'Onaylanan satış', x: IX + 122, right: true, w: 'bold' }, { label: 'Tahsilat', x: IX + 153, right: true, color: TEXT }, { label: 'Harcama', x: IX + IW - 2.5, right: true, color: TEXT }],
+    table(k, IX, y0, IW, [{ label: 'Ay', x: IX + 2.5, w: 'semi' }, { label: 'Teklif', x: IX + 36, right: true, color: TEXT }, { label: 'Satış', x: IX + 45, right: true, color: TEXT }, { label: 'Tutar oranı', x: IX + 63, right: true, w: 'bold' }, { label: 'Teklif tutarı', x: IX + 91, right: true, color: TEXT }, { label: 'Onaylanan satış', x: IX + 122, right: true, w: 'bold' }, { label: 'Tahsilat', x: IX + 153, right: true, color: TEXT }, { label: 'Harcama', x: IX + IW - 2.5, right: true, color: TEXT }],
       rows.map(m => line(m.label, m)), { rh, size: 8.6, foot: line('Toplam', cur) });
   }
 
@@ -436,7 +436,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     let y = page('Geçen Yılla Karşılaştırma');
     const ya = prev.from.slice(0, 4), yb = prev.curFrom.slice(0, 4), rows = compareRows(prev), sh = goal ? 36 : 0, h = BOT - y - (sh ? sh + GAP : 0), rh = 8.4, th = 6.6 + rows.length * rh;
     k.card(L, y, CW, h);
-    let cy = head(k, 'swap', IX, y + 4, r.headline.compare, `İki yılın aynı günleri yan yana: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}. Grafik milyon TL.`);
+    let cy = head(k, 'swap', IX, y + 4, r.headline.compare, prev.full ? `İki yılın aynı günleri yan yana: ${trDate(prev.from)} – ${trDate(prev.to)} ile ${trDate(prev.curFrom)} – ${trDate(prev.curTo)}. Grafik milyon TL.` : `Kayıtlar ${trDate(prev.from)} tarihinde başlıyor; iki yılda da ${trDate(prev.curFrom).slice(0, 5)} – ${trDate(prev.curTo).slice(0, 5)} arası. Grafik milyon TL.`);
     legend(k, IX, cy + 1, [{ label: `${ya} onaylanan satış`, color: PALE }, { label: `${yb} onaylanan satış`, color: BLUE }]);
     cy += 4.5; const ty = y + h - th - 4;
     columns(k, IX, cy, IW, ty - cy - 2.5, prev.months.map(m => (prev.months.length > 7 ? m.label.slice(0, 3) : m.label)), [{ color: PALE, values: prev.months.map(m => m.a.okAmt) }, { color: BLUE, values: prev.months.map(m => m.b.okAmt) }]);
@@ -460,11 +460,11 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     const y0 = head(k, 'users', L, y, r.headline.firms, `${rest.length ? `Öne çıkan ${list.length} firma, satışa` : 'Satışa'} göre sıralı. Pay: toplam satıştaki yüzdesi. "Yeni": bu dönemde kazanılan firma. Tutarlar TL.`, false, CW) + 0.5;
     // Listede olmayanların toplamı tek satırda: tablo dönem toplamına ulaşsın (neden listede olmadıkları yazılmaz)
     const left = { n: cur.n - list.reduce((a, f) => a + f.n, 0), amt: cur.amt - list.reduce((a, f) => a + f.amt, 0), okN: cur.okN - list.reduce((a, f) => a + f.okN, 0), okAmt: cur.okAmt - list.reduce((a, f) => a + f.okAmt, 0) };
-    // Kullanıcı istedi: satış ile tahsilatın neden tutmadığı sayfanın sonunda kırmızı yıldızla yazılır
-    const why = "* Onaylanan satış ile tahsilat arasında kur farkı olabilir. Fatura tarihleri sistemde bilinmediği için dövizli teklifler, onaylandıkları günün kuruyla TL'ye çevrilir; fatura ise kesildiği günün kuruyla düzenlenir. Bu nedenle iki tutar birebir tutmayabilir.";
+    // Sayfa sonunda kısa gri not: boş tahsilat hücresi ve satış–tahsilat farkı
+    const why = '* "–": bu dönemde firmadan tahsilat kaydı yok. Kur farkı nedeniyle satış ile tahsilat birebir tutmayabilir.';
     const extra = left.n > 0, rh = Math.min(8.6, (BOT - y0 - 6.6 - 0.6 - 11) / (list.length + (extra ? 2 : 1)));
     const line = (a: string, b: string, c: string, v: { n: number; amt: number; okN: number; okAmt: number }, col: string) => [a, b, c, trNum(v.n), trNum(v.okN), v.amt > 0 ? pct(winRate(v)) : '–', trMoney(v.okAmt), pct(ratio(v.okAmt, cur.okAmt)), col];
-    table(k, L, y0, CW, [{ label: '#', x: L + 4, w: 'semi', color: MUTE }, { label: 'Firma', x: L + 10, w: 'semi' }, { label: 'Şehir', x: L + 61, color: TEXT, max: 26 }, { label: 'Teklif', x: L + 98, right: true, color: TEXT }, { label: 'Satış', x: L + 109, right: true, color: TEXT }, { label: 'Oran', x: L + 121, right: true }, { label: 'Onaylanan satış', x: L + 151, right: true, w: 'bold' }, { label: 'Pay', x: L + 163, right: true, color: TEXT }, { label: 'Tahsilat', x: R - 1.5, right: true, color: TEXT }],
+    table(k, L, y0, CW, [{ label: '#', x: L + 4, w: 'semi', color: MUTE }, { label: 'Firma', x: L + 10, w: 'semi' }, { label: 'Şehir', x: L + 61, color: TEXT, max: 26 }, { label: 'Teklif', x: L + 95, right: true, color: TEXT }, { label: 'Satış', x: L + 104, right: true, color: TEXT }, { label: 'Tutar oranı', x: L + 122, right: true }, { label: 'Onaylanan satış', x: L + 151, right: true, w: 'bold' }, { label: 'Pay', x: L + 163, right: true, color: TEXT }, { label: 'Tahsilat', x: R - 1.5, right: true, color: TEXT }],
       [...list.map((f, i) => line(String(i + 1), f.name, f.city || '–', f, f.col > 0 ? trMoney(f.col) : '–')), ...(extra ? [line('', 'Listede olmayan diğer firmalar', '', left, '')] : [])], { rh, size: 8.7, foot: line('', 'Toplam', '', cur, ''), cell: (ri, c, cx, ty) => {
         const f = list[ri]; if (!f) return false;
         if (c === 0) { if (ri < 3) k.rect(cx - 2.4, ty - 2.4, 4.8, 4.8, BLUE, 1.2); k.mid(String(ri + 1), cx, ty, { size: 7.4, w: 'semi', color: ri < 3 ? WHITE : MUTE, align: 'center' }); return true; }
@@ -474,7 +474,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
         if (f.isNew) { const nx = cx + k.width(s, 9, 'semi') + 1.8; k.rect(nx, ty - 1.9, 7.8, 3.8, '#E5F6F2', 1.2); k.mid('Yeni', nx + 3.9, ty, { size: 6.8, w: 'bold', color: GOOD, align: 'center' }); }
         return true;
       } });
-    k.para(why, L, BOT - 4.6, CW, { size: 8, w: 'thinItalic', color: RED });
+    k.para(why, L, BOT - 4.6, CW, { size: 8, color: MUTE });
   }
 
   // ---- Şehirler ----
@@ -485,7 +485,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     if (top3.length === 3) { tiles(k, y, 21, top3.map((c, i) => ({ label: `${i + 1}. şehir: ${c.label}`, value: tl(c.okAmt), sub: `${trNum(c.n)} teklif, ${trNum(c.okN)} satış, satıştaki payı ${pct(ratio(c.okAmt, cur.okAmt))}`, color: [TEAL, BLUE, SKY][i] })), { bottom: true }); y += 21 + GAP; }
     const rates = r.cityRates.slice(0, 10), rr2 = Math.ceil(rates.length / 2), ch = rates.length > 1 ? 18 + rr2 * 7 : 0;
     const list = r.cities.slice(0, 18), rh = Math.min(10, (BOT - y - 6.6 - (ch ? ch + GAP : 0) - 0.5) / list.length);
-    y = table(k, L, y, CW, [{ label: '#', x: L + 4 }, { label: 'Şehir', x: L + 9, w: 'semi' }, { label: 'Teklif', x: L + 68, right: true, color: TEXT }, { label: 'Satış', x: L + 82, right: true, color: TEXT }, { label: 'Teklif tutarı', x: L + 118, right: true, color: TEXT }, { label: 'Onaylanan satış', x: L + 153, right: true, w: 'bold' }, { label: 'Satış oranı', x: R - 2.5, right: true }],
+    y = table(k, L, y, CW, [{ label: '#', x: L + 4 }, { label: 'Şehir', x: L + 9, w: 'semi' }, { label: 'Teklif', x: L + 68, right: true, color: TEXT }, { label: 'Satış', x: L + 82, right: true, color: TEXT }, { label: 'Teklif tutarı', x: L + 118, right: true, color: TEXT }, { label: 'Onaylanan satış', x: L + 153, right: true, w: 'bold' }, { label: 'Tutar oranı', x: R - 2.5, right: true }],
       list.map(c => ['', c.label, trNum(c.n), trNum(c.okN), trMoney(c.amt), trMoney(c.okAmt), '']), { rh, size: 9, cell: (ri, c, cx, ty) => {
         if (c === 0) { k.mid(String(ri + 1), cx, ty, { size: 7.4, w: 'semi', color: MUTE, align: 'center' }); return true; }
         if (c !== 6) return false;
@@ -505,28 +505,24 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
   // ---- Ürünler ----
   if (on('products') && r.products.byValue.length) {
     let y = page('Ürünlere Göre Satış');
-    const sets = ([[r.products.byValue, 'En çok satan ürünler (tutar bazında)', 'En çok ciro getiren 10 ürün; onaylanan tekliflerin kalemlerinden, KDV dahil.', TEAL, false], [r.products.byQty, 'En çok satan ürünler (miktar bazında)', 'En çok adet satılan 10 ürün; yalnız birimi adet olan kalemler sayılır.', BLUE, true]] as [typeof r.products.byValue, string, string, string, boolean][]).filter(s => s[0].length);
-    const avail = (BOT - y - GAP * (sets.length - 1) - 17.5 * sets.length) / sets.reduce((a, s) => a + s[0].length, 0), rh = Math.min(11.6, avail);
-    sets.forEach(([list, title, sub, color, qty]) => {
-      const h = 17.5 + rh * list.length, max = qty ? list[0].qty : list[0].value; k.card(L, y, CW, h);
-      let ty = head(k, 'box', IX, y + 4, title, sub, !qty) + 0.6;
-      list.forEach((p, i) => {
-        const cy = ty + rh / 2, amount = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit}`, right = qty ? amount : tl(p.value), info = `${qty ? tl(p.value) : amount} · ${trNum(p.n)} teklif`;
-        k.rect(IX, cy - 2.7, 5.4, 5.4, i < 3 ? color : TRACK, 1.4); k.mid(String(i + 1), IX + 2.7, cy, { size: 7.4, w: 'bold', color: i < 3 ? WHITE : NAVY, align: 'center' });
-        const rw = k.width(right, 8.6, 'bold'), iw = k.width(info, 7.2), name = k.fit(p.label, IW - 8 - rw - iw - 7, 8.2, 'semi');
-        k.mid(name, IX + 8, cy - 1.7, { size: 8.2, w: 'semi' }); k.mid(info, IX + 8 + k.width(name, 8.2, 'semi') + 2.5, cy - 1.7, { size: 7.2, color: MUTE });
-        k.mid(right, IX + IW, cy - 1.7, { size: 8.6, w: 'bold', align: 'right' });
-        k.bar(IX + 8, cy + 2.4, IW - 8, (qty ? p.qty : p.value) / max, color, 1.7);
-        ty += rh;
-      });
-      y += h + GAP;
+    const list = r.products.byValue, rh = Math.min(12.6, (BOT - y - 17.5) / list.length), max = list[0].value;
+    k.card(L, y, CW, 17.5 + rh * list.length);
+    let ty = head(k, 'box', IX, y + 4, 'En çok satan ürünler', `En çok ciro getiren ${list.length} ürün; onaylanan tekliflerin kalemlerinden, KDV dahil.`, true) + 0.6;
+    list.forEach((p, i) => {
+      const cy = ty + rh / 2, right = tl(p.value), info = `${trNum(p.qty, { maximumFractionDigits: 2 })} ${p.unit} · ${trNum(p.n)} teklif`;
+      k.rect(IX, cy - 2.7, 5.4, 5.4, i < 3 ? TEAL : TRACK, 1.4); k.mid(String(i + 1), IX + 2.7, cy, { size: 7.4, w: 'bold', color: i < 3 ? WHITE : NAVY, align: 'center' });
+      const rw = k.width(right, 8.6, 'bold'), iw = k.width(info, 7.2), name = k.fit(p.label, IW - 8 - rw - iw - 7, 8.2, 'semi');
+      k.mid(name, IX + 8, cy - 1.7, { size: 8.2, w: 'semi' }); k.mid(info, IX + 8 + k.width(name, 8.2, 'semi') + 2.5, cy - 1.7, { size: 7.2, color: MUTE });
+      k.mid(right, IX + IW, cy - 1.7, { size: 8.6, w: 'bold', align: 'right' });
+      k.bar(IX + 8, cy + 2.4, IW - 8, p.value / max, TEAL, 1.7);
+      ty += rh;
     });
   }
 
   // ---- Teklif durumu ----
   if (on('lost') && cur.n) {
     let y = page('Tekliflerin Durumu');
-    const parts = [{ label: 'Satışa döndü', sub: 'Müşteri onayladı', n: cur.okN, v: cur.okAmt, c: TEAL }, { label: 'Karar bekliyor', sub: 'Müşteri karar verecek', n: op.pendingN, v: op.pendingAmt, c: BLUE }, { label: 'Beklenmiyor', sub: 'Takipten çıkan teklifler', n: op.passiveN, v: op.passiveAmt, c: GREY }].filter(p => p.n);
+    const parts = [{ label: 'Satışa döndü', sub: 'Müşteri onayladı', n: cur.okN, v: cur.okAmt, c: TEAL }, { label: 'Karar bekliyor', sub: 'Müşteri karar verecek', n: op.pendingN, v: op.pendingAmt, c: BLUE }, { label: 'Satışı beklenmiyor', sub: 'Takipten çıkan teklifler', n: op.passiveN, v: op.passiveAmt, c: GREY }].filter(p => p.n);
     const reasons = [...op.reasons].slice(0, 7), a1 = r.ages.length, a2 = reasons.length, sz = 50;
     const fixed = 68 + (a1 ? 17 + 5.5 + 3.5 + GAP : 0) + (a2 ? 17 + 5.5 + 3.5 + GAP : 0) + (sz ? sz + GAP : 0), rh = Math.min(13.5, (BOT - y - fixed) / Math.max(1, (a1 ? a1 + 1 : 0) + (a2 ? a2 + 1 : 0)));
     k.card(L, y, CW, 68);
@@ -549,7 +545,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
     }
     if (a2) {
       const h = 17 + detailH(a2, rh) + 3.5; k.card(L, y, CW, h);
-      detail(k, IX, head(k, 'help', IX, y + 4, 'Neden beklenmiyor?', `Takipten çıkan ${trNum(op.passiveN)} teklif.${op.reasons.some(g => !g.known) ? ' "Diğer": ayrı bir neden yazılmamış teklifler' : ''}`, true) + 1.5, IW, reasons, ['Neden', 'Teklif', 'Ortalama teklif'], [BLUE, NAVY, TEAL, SKY, GREY], rh); y += h + GAP;
+      detail(k, IX, head(k, 'help', IX, y + 4, 'Satışı neden beklenmiyor?', `Takipten çıkan ${trNum(op.passiveN)} teklif.`, true) + 1.5, IW, reasons, ['Neden', 'Teklif', 'Ortalama teklif'], [BLUE, NAVY, TEAL, SKY, GREY], rh); y += h + GAP;
     }
     sizesCard(y, BOT - y > sz + 30 ? sz + 12 : BOT - y);
   }
@@ -591,7 +587,7 @@ export async function drawSalesReport(r: SalesReport, o: ReportPdfOptions): Prom
       k.fade(L, y, CW, 21, NAVY, BLUE);
       k.icon('trend', L + 6, y + 6.7, 7.6, WHITE);
       k.text(r.period.kind === 'year' ? `${r.period.year + 1} satış hedefi` : 'Yeni satış hedefi', L + 18, y + 10, { size: 14.5, w: 'bold', color: WHITE }); k.text('Hedefimi bu ortalamalara göre belirleyeceğim.', L + 18, y + 15, { size: 7.8, color: '#D5E6F5' });
-      ([['Tamamlanan ayların ortalaması', r.base.avg], ['Son 6 ayın ortalaması', r.base.last6]] as [string, number][]).forEach(([a, v], i) => { const x = L + 98 + i * 49; k.rect(x - 4, y + 5, 0.5, 11, '#5FD9C6'); k.text(a, x, y + 8.6, { size: 7.4, color: '#D5E6F5' }); k.text(tl(v), x, y + 14.6, { size: 12, w: 'bold', color: WHITE }); });
+      ([['Tamamlanan ayların ortalaması', r.base.avg], [`Son 6 ay (${r.base.last6Text})`, r.base.last6]] as [string, number][]).forEach(([a, v], i) => { const x = L + 98 + i * 49; k.rect(x - 4, y + 5, 0.5, 11, '#5FD9C6'); k.text(a, x, y + 8.6, { size: 7.4, color: '#D5E6F5' }); k.text(tl(v), x, y + 14.6, { size: 12, w: 'bold', color: WHITE }); });
       y += 21 + GAP;
     }
     const noteL = r.notes.map(n => k.lines(n, CW - 2, 7.8).length), noteH = 6.5 + noteL.reduce((a, n) => a + n * 3.8 + 0.7, 0);
