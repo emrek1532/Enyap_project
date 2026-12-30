@@ -232,7 +232,7 @@ export function buildSalesReport(input: {
     });
   });
   const prods: ProductRow[] = [...prod.values()].map(({ ids: _ids, ...g }) => g);
-  const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 20), itemN, count: prods.length };
+  const products = { byValue: [...prods].sort((a, b) => b.value - a.value).slice(0, 10), byQty: prods.filter(p => p.unit === 'adet').sort((a, b) => b.qty - a.qty).slice(0, 10), itemN, count: prods.length };
 
   // Satışa dönmeyenler
   const pending = qs.filter(x => isPendingQuote(x.q)), passive = qs.filter(x => isPassive(x.q));
@@ -300,13 +300,14 @@ export function buildSalesReport(input: {
   // Önümüzdeki dönem: yalnız rakamın gösterdiği fırsatlar; raporu hazırlayanın ağzından (kullanıcı istedi)
   const plan: PlanItem[] = [];
   const doneMonths = months.filter(m => m.ym < today.slice(0, 7) || to >= `${m.ym}-${lastDay(Number(m.ym.slice(0, 4)), Number(m.ym.slice(5, 7)))}`);
-  let base: { avg: number; last6: number; last6Text: string } | null = null;
+  let base: { avg: number; last6: number; last6Text: string; allText: string; allN: number } | null = null;
   if (doneMonths.length >= 6) {
     const avg = ratio(sum(doneMonths, m => m.okAmt), doneMonths.length), l6 = ratio(sum(doneMonths.slice(-6), m => m.okAmt), 6);
     const six = doneMonths.slice(-6), monthName = (ym: string) => MONTHS[Number(ym.slice(5, 7)) - 1];
     const last6Text = `${monthName(six[0].ym)}–${monthName(six[5].ym)}`;
-    base = { avg, last6: l6, last6Text };
-    plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Tamamlanan aylarda ortalama satış ${tl(avg)}, son 6 ayda (${last6Text}) ${tl(l6)}. Yeni hedefimi bu iki rakama göre belirleyeceğim.` });
+    const allText = `${monthName(doneMonths[0].ym)}–${monthName(doneMonths[doneMonths.length - 1].ym)}`;
+    base = { avg, last6: l6, last6Text, allText, allN: doneMonths.length };
+    plan.push({ title: 'Satış hedefi için başlangıç noktası', text: `Aylık satış ortalamam ${allText} döneminde (${doneMonths.length} ay) ${tl(avg)}, son 6 ayda (${last6Text}) ${tl(l6)}. Yeni hedefimi bu iki rakama göre belirleyeceğim.` });
   }
   // Kullanıcının sahadaki tespiti (nakliye, depo); Antalya'nın oranı genelin altındayken rakamıyla yazılır
   const ant = smallBy.get(foldName('Antalya')), others = { n: small.n - (ant?.n || 0), amt: small.amt - (ant?.amt || 0), okAmt: small.okAmt - (ant?.okAmt || 0) };
