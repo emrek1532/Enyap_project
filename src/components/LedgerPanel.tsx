@@ -1277,7 +1277,7 @@ const MultiCollectionForm: React.FC<{
                 const due = HAS_DUE.includes(r.method);
                 const cek = r.method === 'Çek';
                 return (
-                  <div key={r.key} data-row className={`crow max-md:!grid max-md:!grid-cols-2 max-md:gap-2 max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:my-2 max-md:p-3 px-2 py-1.5 ${i % 2 ? 'bg-slate-50/70' : 'bg-white'} focus-within:bg-brand-50/50`}>
+                  <div key={r.key} data-row className={`crow ${cek ? '' : due ? 'crow-senet' : 'crow-sade'} max-md:gap-2 max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:my-2 max-md:p-3 px-2 py-1.5 ${i % 2 ? 'bg-slate-50/70' : 'bg-white'} focus-within:bg-brand-50/50`}>
                     <span className="text-[11px] font-bold text-slate-500 tabular-nums self-center">{i + 1}.</span>
                     <ChoiceInput value={r.method} options={opts(methods)} onChange={v => setRow(i, { method: v })} className={c} title="Ödeme şekli (harf yazın)" />
                     <input disabled={!due} placeholder={due ? 'Borçlu' : '—'} value={due ? r.drawer || '' : ''} onChange={e => setRow(i, { drawer: e.target.value })} className={c} title="Borçlu (çeki/senedi veren)" />
@@ -1449,7 +1449,7 @@ const MultiExpenseForm: React.FC<{
             </div>
             <div ref={tableRef} className="divide-y divide-slate-200" onKeyDownCapture={onKeyDown}>
               {rows.map((r, i) => (
-                <div key={r.key} data-row className={`erow max-md:!grid max-md:!grid-cols-2 max-md:gap-2 max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:my-2 max-md:p-3 px-2 py-1.5 ${i % 2 ? 'bg-slate-50/70' : 'bg-white'} focus-within:bg-brand-50/50`}>
+                <div key={r.key} data-row className={`erow max-md:gap-2 max-md:rounded-xl max-md:border max-md:border-slate-200 max-md:my-2 max-md:p-3 px-2 py-1.5 ${i % 2 ? 'bg-slate-50/70' : 'bg-white'} focus-within:bg-brand-50/50`}>
                   <span className="text-[11px] font-bold text-slate-500 tabular-nums self-center">{i + 1}.</span>
                   <DateInput value={r.date} onChange={v => setRow(i, { date: v })} className={c} title="Tarih" />
                   <TextSuggest dataAttrs={{ 'data-cat': '' }} options={categories} placeholder="Kategori" value={r.category} onChange={v => setRow(i, { category: v })} className={c} title="Kategori" />
